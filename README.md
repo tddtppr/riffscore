@@ -1,5 +1,7 @@
 # Riff Score
 
+[![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-blue.svg)](LICENSE) · **[Open the app →](http://riffscore.pasky.dev)**
+
 **Record a riff. Get a rough lead sheet.**
 
 Riff Score listens to something you play on piano, guitar, bass or anything else through your microphone and makes a best guess at its **tempo, time signature, key, chords and melody**. You can then save it as **MusicXML, MIDI, PDF or JSON** for later. It's a musical notepad, not a precise transcription tool.
@@ -72,4 +74,6 @@ When you change any app file, bump `CACHE` in `sw.js` so installed copies pick u
 
 ## License
 
-Code is [AGPL-3.0](LICENSE). The instrument samples in [`sounds/`](sounds) come from the FluidR3 GM soundfont (Frank Wen) via [midi-js-soundfonts](https://github.com/gleitz/midi-js-soundfonts), under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/us/). See [`sounds/README.md`](sounds/README.md).
+Riff Score is free and open source under the [GNU Affero General Public License v3.0](LICENSE) (AGPL-3.0). You can use, study, change and share it. If you distribute it, or run a changed version as an online service, you must share your source code under the same license.
+
+The code is AGPL-3.0. The instrument samples in [`sounds/`](sounds) come from the FluidR3 GM soundfont (Frank Wen) via [midi-js-soundfonts](https://github.com/gleitz/midi-js-soundfonts), under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/us/). See [`sounds/README.md`](sounds/README.md).
