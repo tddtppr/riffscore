@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Riff Score</title>
+  <meta name="description" content="Record a riff and get a rough lead sheet: tempo, time signature, chords and melody. Export to MusicXML, MIDI or PDF.">
+  <meta name="theme-color" content="#ffffff">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/icon-180.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <link rel="stylesheet" href="css/style.css">
+  <script type="module" src="js/app.js"></script>
+</head>
+<body>
+  <header class="top">
+    <div class="brand"><img src="icons/icon.svg" alt="">Riff Score</div>
+    <nav class="tabs" aria-label="Views">
+      <button data-view="record" class="active">Record</button>
+      <button data-view="library">Library</button>
+    </nav>
+  </header>
+
+  <main>
+    <section id="view-record">
+      <div class="card recorder no-print" id="recorder">
+        <div class="rec-options">
+          <label class="field">Instrument
+            <select id="instrument"></select>
+          </label>
+          <label class="check"><input type="checkbox" id="metro-on"> Metronome</label>
+          <label class="inline check" id="metro-opts" hidden>
+            <input type="number" id="metro-bpm" value="100" min="40" max="240" aria-label="Metronome BPM"> BPM
+            <select id="metro-meter" aria-label="Beats per bar">
+              <option value="4">4/4</option><option value="3">3/4</option><option value="2">2/4</option>
+            </select>
+          </label>
+        </div>
+        <button class="rec-btn" id="rec-btn" aria-label="Start recording">Record</button>
+        <div class="rec-time" id="rec-time">0:00</div>
+        <canvas id="meter" width="320" height="10" aria-hidden="true"></canvas>
+        <p class="file-open">or <label>open an audio file<input type="file" id="file-in" accept="audio/*" hidden></label></p>
+        <p class="hint">Tip: play close to the mic in a quiet room. Single-note lines give the best melody; for strummed parts, turn Melody off for a clean chord chart.</p>
+      </div>
+
+      <div id="busy" class="busy no-print" hidden><div class="spinner"></div><span id="busy-text">Analyzing…</span></div>
+
+      <div id="result" hidden>
+        <div class="card no-print">
+          <input id="title" class="title-input" type="text" placeholder="Untitled riff" aria-label="Title">
+          <audio id="player" controls></audio>
+          <div class="controls-grid">
+            <label class="field">Tempo (BPM)
+              <span class="inline"><input type="number" id="tempo" min="30" max="260"><button class="btn small" id="tempo-auto" title="Detect automatically">Auto</button></span>
+            </label>
+            <label class="field">Time
+              <select id="meter-sel">
+                <option value="0">Auto</option><option value="4">4/4</option><option value="3">3/4</option><option value="2">2/4</option>
+              </select>
+            </label>
+            <label class="field">Key <select id="key-sel"></select></label>
+            <label class="field">Rhythm
+              <select id="grid-sel"><option value="2">8th notes</option><option value="4">16th notes</option></select>
+            </label>
+            <label class="field">Chords every
+              <select id="chord-sel"><option value="beat">Beat</option><option value="half">Half bar</option><option value="bar">Bar</option></select>
+            </label>
+            <label class="field">Bar lines
+              <span class="inline"><button class="btn small" id="shift-left" aria-label="Shift bar lines earlier">◀</button><button class="btn small" id="shift-right" aria-label="Shift bar lines later">▶</button></span>
+            </label>
+            <label class="check"><input type="checkbox" id="melody-on" checked> Melody</label>
+          </div>
+          <p class="detected" id="detected"></p>
+          <div class="actions">
+            <button class="btn primary" id="play-btn">▶ Play transcription</button>
+            <button class="btn" id="save-btn">Save</button>
+            <button class="btn" id="xml-btn">MusicXML</button>
+            <button class="btn" id="midi-btn">MIDI</button>
+            <button class="btn" id="pdf-btn">PDF / Print</button>
+            <button class="btn" id="json-btn">JSON</button>
+            <button class="btn" id="new-btn">New recording</button>
+          </div>
+        </div>
+
+        <div class="sheet" id="sheet">
+          <div class="sheet-head">
+            <h2 id="sheet-title"></h2>
+            <div class="sheet-meta" id="sheet-meta"></div>
+          </div>
+          <div id="score"></div>
+        </div>
+        <p class="hint no-print" style="margin-top:8px">Tap a chord symbol to change it.</p>
+      </div>
+    </section>
+
+    <section id="view-library" hidden>
+      <div class="card">
+        <ul class="library-list" id="library-list"></ul>
+      </div>
+    </section>
+  </main>
+
+  <footer class="about">Riff Score runs entirely in your browser. Recordings never leave your device. · <a href="https://github.com/search?q=riffscore&type=repositories" id="repo-link">Source on GitHub</a></footer>
+  <div class="toast" id="toast" role="status" hidden></div>
+</body>
+</html>

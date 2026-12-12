@@ -1,0 +1,68 @@
+// Lays a score out into measures of notated events (shared by the SVG
+// renderer and the MusicXML exporter). Units: DIV per beat (16th notes).
+
+export const DIV = 4;
+
+const DUR_TYPES = [
+  [16, 'whole', 0], [12, 'half', 1], [8, 'half', 0], [6, 'quarter', 1],
+  [4, 'quarter', 0], [3, 'eighth', 1], [2, 'eighth', 0], [1, '16th', 0],
+];
+
+/** Split a duration (starting at `start` within the bar) into notatable pieces. */
+export function splitDuration(start, dur) {
+  const out = [];
+  let s = start, rem = dur;
+  while (rem > 0) {
+    let maxLen = rem;
+    if (s % DIV !== 0) maxLen = Math.min(maxLen, DIV - (s % DIV)); // don't hide the beat
+    else if (s % (2 * DIV) !== 0) maxLen = Math.min(maxLen, 6); // no half notes on weak beats
+    const [d, type, dots] = DUR_TYPES.find(([len]) => len <= maxLen);
+    out.push({ start: s, dur: d, type, dots });
+    s += d; rem -= d;
+  }
+  return out;
+}
+
+export function layoutMeasures(score) {
+  const mu = score.beatsPerBar * DIV;
+  const notes = score.notes
+    .map((n) => ({ s: Math.round(n.start * DIV), e: Math.round((n.start + n.dur) * DIV), midi: n.midi }))
+    .filter((n) => n.e > n.s)
+    .sort((a, b) => a.s - b.s);
+
+  const measures = [];
+  for (let m = 0; m < score.measures; m++) {
+    const ms = m * mu, me = ms + mu;
+    const events = [];
+    let cursor = ms;
+    const pushRest = (from, to) => {
+      for (const p of splitDuration(from - ms, to - from)) events.push({ kind: 'rest', ...p });
+    };
+    for (const n of notes) {
+      if (n.e <= ms || n.s >= me) continue;
+      const s = Math.max(n.s, ms, cursor), e = Math.min(n.e, me);
+      if (e <= s) continue;
+      if (s > cursor) pushRest(cursor, s);
+      const pieces = splitDuration(s - ms, e - s);
+      pieces.forEach((p, i) => {
+        events.push({
+          kind: 'note',
+          midi: n.midi,
+          ...p,
+          tieStop: i > 0 || (i === 0 && n.s < ms),
+          tieStart: i < pieces.length - 1 || (i === pieces.length - 1 && n.e > me),
+        });
+      });
+      cursor = e;
+    }
+    const empty = cursor === ms;
+    if (empty) events.push({ kind: 'rest', start: 0, dur: mu, type: 'whole', dots: 0, measureRest: true });
+    else if (cursor < me) pushRest(cursor, me);
+
+    const chords = score.chords
+      .filter((c) => c.start * DIV >= ms && c.start * DIV < me)
+      .map((c) => ({ ...c, pos: c.start * DIV - ms }));
+    measures.push({ index: m, events, chords, empty });
+  }
+  return measures;
+}

@@ -1,0 +1,12 @@
+{
+  "name": "riffscore",
+  "version": "0.1.0",
+  "description": "Record a riff, get a rough lead sheet: tempo, time signature, chords and melody. Runs entirely in the browser.",
+  "private": true,
+  "type": "module",
+  "license": "AGPL-3.0-only",
+  "scripts": {
+    "start": "node tools/serve.js",
+    "test": "node --test"
+  }
+}

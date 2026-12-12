@@ -1,0 +1,113 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { extractFeatures } from '../js/analysis.js';
+import { transcribe } from '../js/transcribe.js';
+import { chordName, parseChord, detectKey } from '../js/theory.js';
+import { toMusicXML } from '../js/musicxml.js';
+import { toMidi } from '../js/midi.js';
+import { layoutMeasures, splitDuration } from '../js/score.js';
+
+const SR = 44100;
+const mtof = (m) => 440 * 2 ** ((m - 69) / 12);
+
+/** Add a plucked harmonic tone to buffer. */
+function pluck(buf, t0, dur, midi, amp = 0.3, harmonics = 6) {
+  const f = mtof(midi);
+  const s0 = Math.round(t0 * SR), n = Math.round(dur * SR);
+  for (let i = 0; i < n && s0 + i < buf.length; i++) {
+    const t = i / SR;
+    const env = Math.min(1, t / 0.005) * Math.exp(-t * 3) * (i > n - 400 ? (n - i) / 400 : 1);
+    let v = 0;
+    for (let h = 1; h <= harmonics; h++) v += Math.sin(2 * Math.PI * f * h * t) / h;
+    buf[s0 + i] += amp * env * v;
+  }
+}
+
+function render(seconds, fn) {
+  const buf = new Float32Array(Math.round(seconds * SR));
+  fn(buf);
+  // a little noise
+  for (let i = 0; i < buf.length; i++) buf[i] += (Math.random() - 0.5) * 0.002;
+  return buf;
+}
+
+test('melody, tempo and key from a C major scale at 120 BPM', () => {
+  const beat = 0.5;
+  const scale = [60, 62, 64, 65, 67, 69, 71, 72, 72, 71, 69, 67, 65, 64, 62, 60];
+  const buf = render(scale.length * beat + 1, (b) => scale.forEach((m, i) => pluck(b, 0.5 + i * beat, beat * 0.95, m)));
+  const F = extractFeatures(buf, SR, { minF: 50, maxF: 2000 });
+  const score = transcribe(F, { instrument: 'piano', melody: true });
+  assert.ok(Math.abs(score.tempo - 120) <= 3 || Math.abs(score.tempo - 60) <= 2, `tempo ${score.tempo}`);
+  const pitches = score.notes.map((n) => n.midi);
+  assert.deepEqual(pitches, scale, `got ${pitches}`);
+  assert.equal(score.key.name, 'C major');
+  if (Math.abs(score.tempo - 120) <= 3) {
+    for (const n of score.notes) assert.equal(n.dur, 1, 'each note one beat');
+  }
+});
+
+test('chord progression C - Am - F - G strummed in 4/4', () => {
+  const prog = [[48, 60, 64, 67], [45, 57, 60, 64], [41, 57, 60, 65], [43, 55, 59, 62]];
+  const beat = 0.5;
+  const buf = render(prog.length * 2 * 4 * beat + 1, (b) => {
+    let t = 0.25;
+    for (let rep = 0; rep < 2; rep++) {
+      for (const ch of prog) {
+        for (let k = 0; k < 4; k++) {
+          const acc = k === 0 ? 0.35 : 0.2;
+          for (const m of ch) pluck(b, t, beat, m, acc / 2);
+          t += beat;
+        }
+      }
+    }
+  });
+  const F = extractFeatures(buf, SR, { minF: 50, maxF: 2000 });
+  const score = transcribe(F, { instrument: 'piano', melody: false, chordRes: 'bar' });
+  const names = score.chords.filter((c) => c.root >= 0).map((c) => chordName(c, score.key.fifths));
+  assert.equal(score.beatsPerBar, 4);
+  assert.deepEqual(names, ['C', 'Am', 'F', 'G', 'C', 'Am', 'F', 'G'], `got ${names}`);
+});
+
+test('waltz feel is detected as 3/4', () => {
+  const beat = 0.5;
+  const bars = 8;
+  const buf = render(bars * 3 * beat + 1, (b) => {
+    for (let bar = 0; bar < bars; bar++) {
+      const t = 0.25 + bar * 3 * beat;
+      const root = bar % 2 ? 43 : 48;
+      pluck(b, t, beat, root, 0.5);
+      for (const k of [1, 2]) for (const m of bar % 2 ? [59, 62, 67] : [60, 64, 67]) pluck(b, t + k * beat, beat, m, 0.06);
+    }
+  });
+  const F = extractFeatures(buf, SR, { minF: 50, maxF: 2000 });
+  const score = transcribe(F, { instrument: 'piano', melody: false });
+  assert.equal(score.beatsPerBar, 3);
+});
+
+test('theory helpers', () => {
+  assert.deepEqual(parseChord('F#m7'), { root: 6, quality: 'm7' });
+  assert.deepEqual(parseChord('Bb'), { root: 10, quality: '' });
+  assert.equal(parseChord('Xyz'), null);
+  assert.equal(chordName({ root: 10, quality: '7' }, -1), 'Bb7');
+  const aMinor = [1, 0, 0.1, 0, 0.8, 0, 0, 0.1, 0, 1.2, 0, 0.2].map((v, i) => v);
+  assert.equal(detectKey(aMinor).mode, 'minor');
+});
+
+test('notation splitting and exports', () => {
+  assert.deepEqual(splitDuration(2, 6).map((p) => p.dur), [2, 4]);
+  const score = {
+    tempo: 100, beatsPerBar: 4, key: { tonic: 7, mode: 'major', fifths: 1, name: 'G major' }, measures: 2,
+    chords: [{ start: 0, dur: 4, root: 7, quality: '' }, { start: 4, dur: 4, root: 2, quality: '7' }],
+    notes: [{ start: 0.5, dur: 1, midi: 67 }, { start: 3, dur: 2, midi: 66 }],
+    clef: 'treble', transpose: 0, instrument: 'piano',
+  };
+  const ms = layoutMeasures(score);
+  const total = ms.map((m) => m.events.reduce((s, e) => s + e.dur, 0));
+  assert.deepEqual(total, [16, 16]);
+  const xml = toMusicXML(score, 'Test & "quotes"');
+  assert.match(xml, /<fifths>1<\/fifths>/);
+  assert.match(xml, /<tie type="start"\/>/);
+  assert.match(xml, /Test &amp; &quot;quotes&quot;/);
+  const midi = toMidi(score, 'Test');
+  assert.equal(String.fromCharCode(...midi.slice(0, 4)), 'MThd');
+});

@@ -1,0 +1,144 @@
+// Browser audio: microphone recording with optional metronome/count-in,
+// decoding to mono samples, and synth playback of a transcription.
+
+import { chordVoicing } from './midi.js';
+
+let ctx = null;
+export function audioContext() {
+  if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
+  if (ctx.state === 'suspended') ctx.resume();
+  return ctx;
+}
+
+function pickMime() {
+  const types = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/ogg;codecs=opus', 'audio/webm'];
+  return types.find((t) => window.MediaRecorder && MediaRecorder.isTypeSupported(t)) || '';
+}
+
+function click(ac, time, accent) {
+  const osc = ac.createOscillator(), g = ac.createGain();
+  osc.frequency.value = accent ? 1760 : 1175;
+  g.gain.setValueAtTime(0.0001, time);
+  g.gain.exponentialRampToValueAtTime(accent ? 0.5 : 0.3, time + 0.002);
+  g.gain.exponentialRampToValueAtTime(0.0001, time + 0.05);
+  osc.connect(g).connect(ac.destination);
+  osc.start(time); osc.stop(time + 0.06);
+}
+
+/**
+ * Start recording. Returns a controller with stop() → Promise<Blob>.
+ * @param {{metronome?: {bpm:number, beatsPerBar:number, countIn:boolean}, onLevel?:(v:number)=>void, onStart?:()=>void}} o
+ */
+export async function startRecording({ metronome, onLevel, onStart } = {}) {
+  const stream = await navigator.mediaDevices.getUserMedia({
+    audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+  });
+  const ac = audioContext();
+  const src = ac.createMediaStreamSource(stream);
+  const analyser = ac.createAnalyser();
+  analyser.fftSize = 1024;
+  src.connect(analyser);
+  const data = new Float32Array(analyser.fftSize);
+  let raf = 0;
+  const tick = () => {
+    analyser.getFloatTimeDomainData(data);
+    let peak = 0;
+    for (const v of data) peak = Math.max(peak, Math.abs(v));
+    onLevel && onLevel(peak);
+    raf = requestAnimationFrame(tick);
+  };
+  tick();
+
+  const mime = pickMime();
+  const rec = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
+  const chunks = [];
+  rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+
+  // Metronome scheduling
+  let metroTimer = 0;
+  let startDelay = 0;
+  if (metronome) {
+    const period = 60 / metronome.bpm;
+    const countBeats = metronome.countIn ? metronome.beatsPerBar : 0;
+    let next = ac.currentTime + 0.1, n = 0;
+    startDelay = 0.1 + countBeats * period;
+    const schedule = () => {
+      while (next < ac.currentTime + 0.2) {
+        click(ac, next, n % metronome.beatsPerBar === 0);
+        next += period; n++;
+      }
+    };
+    schedule();
+    metroTimer = setInterval(schedule, 50);
+  }
+
+  await new Promise((r) => setTimeout(r, startDelay * 1000));
+  rec.start();
+  onStart && onStart();
+
+  return {
+    mimeType: rec.mimeType || mime,
+    stop: () => new Promise((resolve) => {
+      rec.onstop = () => {
+        clearInterval(metroTimer);
+        cancelAnimationFrame(raf);
+        stream.getTracks().forEach((t) => t.stop());
+        src.disconnect();
+        resolve(new Blob(chunks, { type: rec.mimeType || mime || 'audio/webm' }));
+      };
+      rec.stop();
+    }),
+    cancelMetronome: () => clearInterval(metroTimer),
+  };
+}
+
+/** Decode an audio Blob/File into mono Float32 samples. */
+export async function decodeToMono(blob) {
+  const ac = audioContext();
+  const buf = await ac.decodeAudioData(await blob.arrayBuffer());
+  const n = buf.length, out = new Float32Array(n);
+  for (let c = 0; c < buf.numberOfChannels; c++) {
+    const ch = buf.getChannelData(c);
+    for (let i = 0; i < n; i++) out[i] += ch[i] / buf.numberOfChannels;
+  }
+  return { samples: out, sampleRate: buf.sampleRate };
+}
+
+/** Play the transcription with simple synth voices. Returns a stop() function. */
+export function playScore(score, { onEnd } = {}) {
+  const ac = audioContext();
+  const spb = 60 / score.tempo;
+  const t0 = ac.currentTime + 0.1;
+  const master = ac.createGain();
+  master.gain.value = 0.8;
+  master.connect(ac.destination);
+  const nodes = [];
+
+  const voice = (midi, start, dur, type, level) => {
+    const osc = ac.createOscillator(), g = ac.createGain();
+    osc.type = type;
+    osc.frequency.value = 440 * 2 ** ((midi - 69) / 12);
+    const a = t0 + start, e = a + Math.max(0.05, dur);
+    g.gain.setValueAtTime(0.0001, a);
+    g.gain.exponentialRampToValueAtTime(level, a + 0.01);
+    g.gain.exponentialRampToValueAtTime(level * 0.5, a + Math.min(0.3, dur));
+    g.gain.exponentialRampToValueAtTime(0.0001, e);
+    osc.connect(g).connect(master);
+    osc.start(a); osc.stop(e + 0.02);
+    nodes.push(osc);
+  };
+
+  for (const n of score.notes) voice(n.midi, n.start * spb, n.dur * spb * 0.95, 'triangle', 0.25);
+  for (const c of score.chords) {
+    if (c.root < 0) continue;
+    for (const p of chordVoicing(c)) voice(p, c.start * spb, c.dur * spb * 0.98, 'sine', 0.07);
+  }
+  const total = score.measures * score.beatsPerBar * spb;
+  const timer = setTimeout(() => onEnd && onEnd(), (total + 0.3) * 1000);
+  return () => {
+    clearTimeout(timer);
+    master.gain.setTargetAtTime(0, ac.currentTime, 0.02);
+    setTimeout(() => { nodes.forEach((o) => { try { o.stop(); } catch { /* already stopped */ } }); master.disconnect(); }, 100);
+    onEnd && onEnd();
+  };
+}

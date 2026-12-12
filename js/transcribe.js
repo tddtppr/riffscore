@@ -1,0 +1,427 @@
+// Transcription: turns extracted features into a simple score
+// (tempo, meter, key, chord symbols and a quantized melody).
+
+import { cosine, median, movingAverage, percentile } from './dsp.js';
+import { CHORD_QUALITIES, INSTRUMENTS, detectKey, keyFromName, mod12, parseChord } from './theory.js';
+
+/** Onset envelope: high-passed spectral flux, normalised to unit std. */
+export function onsetEnvelope(F) {
+  const n = F.nFrames;
+  const ma = movingAverage(F.onset, Math.max(3, Math.round(0.25 / F.hop)));
+  const o = new Float32Array(n);
+  let s2 = 0;
+  for (let i = 0; i < n; i++) { o[i] = Math.max(0, F.onset[i] - ma[i]); s2 += o[i] * o[i]; }
+  const std = Math.sqrt(s2 / Math.max(1, n));
+  if (std > 0) for (let i = 0; i < n; i++) o[i] /= std;
+  return o;
+}
+
+/** Global tempo estimate (BPM) by autocorrelating the onset envelope. */
+export function estimateTempo(oIn, hop) {
+  const n = oIn.length;
+  // Gaussian smoothing so peaks that straddle frames still line up at non-integer periods.
+  const kern = [0.06, 0.24, 0.4, 0.24, 0.06];
+  const o = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    let s = 0;
+    for (let k = -2; k <= 2; k++) s += (oIn[i + k] || 0) * kern[k + 2];
+    o[i] = s;
+  }
+  const minLag = Math.max(1, Math.floor(60 / 220 / hop));
+  const maxLag = Math.ceil(60 / 45 / hop);
+  if (n < maxLag * 2) return 120;
+  const mean = o.reduce((s, v) => s + v, 0) / n;
+  const ac = new Float32Array(2 * maxLag + 2);
+  for (let lag = minLag; lag < ac.length && lag < n; lag++) {
+    let s = 0;
+    for (let i = 0; i + lag < n; i++) s += (o[i] - mean) * (o[i + lag] - mean);
+    ac[lag] = s / (n - lag);
+  }
+  const scoreAt = (lag) => {
+    const bpm = 60 / (lag * hop);
+    const prior = Math.exp(-0.5 * (Math.log2(bpm / 120) / 1.0) ** 2);
+    return (ac[lag] + 0.5 * (ac[2 * lag] || 0)) * prior;
+  };
+  let best = minLag, bs = -Infinity;
+  for (let lag = minLag; lag <= maxLag; lag++) {
+    const s = scoreAt(lag);
+    if (s > bs) { bs = s; best = lag; }
+  }
+  let lag = best;
+  if (best > minLag && best < maxLag) {
+    const a = scoreAt(best - 1), b = bs, c = scoreAt(best + 1);
+    const den = a - 2 * b + c;
+    if (den < 0) lag = best + Math.max(-0.5, Math.min(0.5, (0.5 * (a - c)) / den));
+  }
+  return 60 / (lag * hop);
+}
+
+/**
+ * Beat times in seconds, extrapolated to cover [<=0, >=duration].
+ * Dynamic-programming beat tracker (Ellis 2007), or a rigid grid when `rigid`.
+ */
+export function trackBeats(o, hop, { tempo, rigid = false, duration }) {
+  const n = o.length;
+  const P = 60 / tempo / hop; // period in frames
+  let frames = [];
+  const total = o.reduce((s, v) => s + v, 0);
+
+  if (total > 0 && n > P * 2) {
+    if (rigid) {
+      let bestPhase = 0, bestScore = -Infinity;
+      for (let ph = 0; ph < P; ph += 0.25) {
+        let s = 0;
+        for (let t = ph; t < n; t += P) {
+          const i = Math.round(t);
+          s += Math.max(o[i] || 0, 0.5 * (o[i - 1] || 0), 0.5 * (o[i + 1] || 0));
+        }
+        if (s > bestScore) { bestScore = s; bestPhase = ph; }
+      }
+      for (let t = bestPhase; t < n; t += P) frames.push(t);
+    } else {
+      const tight = 100;
+      const lo = Math.max(1, Math.round(P / 2)), hi = Math.round(2 * P);
+      const pen = new Float32Array(hi + 1);
+      for (let d = lo; d <= hi; d++) pen[d] = -tight * Math.log(d / P) ** 2;
+      const score = new Float32Array(n), back = new Int32Array(n).fill(-1);
+      for (let t = 0; t < n; t++) {
+        let best = -Infinity, bi = -1;
+        for (let d = lo; d <= hi; d++) {
+          const p = t - d;
+          if (p < 0) break;
+          const v = score[p] + pen[d];
+          if (v > best) { best = v; bi = p; }
+        }
+        if (bi >= 0 && best > 0) { score[t] = o[t] + best; back[t] = bi; } else score[t] = o[t];
+      }
+      let t = n - 1, bs = -Infinity;
+      for (let i = Math.max(0, n - Math.round(P)); i < n; i++) if (score[i] > bs) { bs = score[i]; t = i; }
+      while (t >= 0) { frames.push(t); t = back[t]; }
+      frames.reverse();
+    }
+  }
+
+  let beats = frames.map((f) => f * hop);
+  const Ps = beats.length >= 3 ? median(beats.slice(1).map((b, i) => b - beats[i])) : 60 / tempo;
+  if (!beats.length) beats = [0];
+  while (beats[0] > 0) beats.unshift(beats[0] - Ps);
+  while (beats[beats.length - 1] < duration + Ps) beats.push(beats[beats.length - 1] + Ps);
+  return beats;
+}
+
+/** Fractional beat index for time t (linear interpolation between beats). */
+function makeBeatPos(beats) {
+  return (t) => {
+    let lo = 0, hi = beats.length - 1;
+    if (t <= beats[0]) return (t - beats[0]) / (beats[1] - beats[0]);
+    if (t >= beats[hi]) return hi + (t - beats[hi]) / (beats[hi] - beats[hi - 1]);
+    while (hi - lo > 1) {
+      const mid = (lo + hi) >> 1;
+      if (beats[mid] <= t) lo = mid; else hi = mid;
+    }
+    return lo + (t - beats[lo]) / (beats[lo + 1] - beats[lo]);
+  };
+}
+
+function zscore(a) {
+  const n = a.length || 1;
+  const m = a.reduce((s, v) => s + v, 0) / n;
+  const sd = Math.sqrt(a.reduce((s, v) => s + (v - m) ** 2, 0) / n) || 1;
+  return a.map((v) => (v - m) / sd);
+}
+
+/** Pick beats-per-bar and the phase of the downbeat from per-beat accents. */
+export function detectMeter(accent, active, forced) {
+  const firstActive = Math.max(0, active.indexOf(true));
+  const evalM = (M) => {
+    let best = { M, phase: 0, score: -Infinity };
+    for (let p = 0; p < M; p++) {
+      let s = 0, c = 0, all = 0, ca = 0;
+      for (let i = 0; i < accent.length; i++) {
+        if (!active[i]) continue;
+        all += accent[i]; ca++;
+        if (i % M === p) { s += accent[i]; c++; }
+      }
+      // Mild prior: recordings usually start on a downbeat.
+      const v = (c ? s / c - all / ca : -Infinity) + (firstActive % M === p ? 0.3 : 0);
+      if (v > best.score) best = { M, phase: p, score: v };
+    }
+    return best;
+  };
+  if (forced) return evalM(forced);
+  const r4 = evalM(4), r3 = evalM(3); 
+  const activeCount = active.filter(Boolean).length;
+  if (activeCount < 9) return r4;
+  return r3.score > r4.score + 0.25 ? r3 : r4;
+}
+
+const TEMPLATES = [];
+for (let root = 0; root < 12; root++) {
+  for (const q of CHORD_QUALITIES) {
+    const v = new Float32Array(12);
+    for (const iv of q.intervals) v[mod12(root + iv)] = 1;
+    TEMPLATES.push({ root, quality: q.id, bias: q.bias, v });
+  }
+}
+
+/** Viterbi decoding of chord labels over segments. */
+export function decodeChords(segs) {
+  const states = [...TEMPLATES, { root: -1, quality: '' }];
+  const S = states.length;
+  const emis = segs.map((seg) => {
+    const out = new Float32Array(S);
+    if (seg.silent) { out[S - 1] = 1; return out; }
+    const c = Array.from(seg.chroma);
+    const mn = Math.min(...c);
+    const cc = c.map((v) => v - mn);
+    const bmax = Math.max(...seg.bass) || 1;
+    for (let s = 0; s < S - 1; s++) {
+      const t = states[s];
+      out[s] = cosine(cc, t.v) + t.bias + 0.15 * (seg.bass[t.root] / bmax);
+    }
+    out[S - 1] = 0.35;
+    return out;
+  });
+  if (!emis.length) return [];
+  const change = 0.08;
+  let prev = Float32Array.from(emis[0]);
+  const back = [];
+  for (let i = 1; i < emis.length; i++) {
+    let bestPrev = 0;
+    for (let s = 1; s < S; s++) if (prev[s] > prev[bestPrev]) bestPrev = s;
+    const cur = new Float32Array(S), bk = new Int32Array(S);
+    for (let s = 0; s < S; s++) {
+      const stay = prev[s], move = prev[bestPrev] - change;
+      if (stay >= move) { cur[s] = stay + emis[i][s]; bk[s] = s; } else { cur[s] = move + emis[i][s]; bk[s] = bestPrev; }
+    }
+    back.push(bk);
+    prev = cur;
+  }
+  let s = 0;
+  for (let k = 1; k < S; k++) if (prev[k] > prev[s]) s = k;
+  const path = [s];
+  for (let i = back.length - 1; i >= 0; i--) { s = back[i][s]; path.push(s); }
+  path.reverse();
+  return path.map((k) => ({ root: states[k].root, quality: states[k].quality }));
+}
+
+/** Segment the pitch track into notes (times in seconds). */
+export function extractNotes(F, o, gate) {
+  const n = F.nFrames, hop = F.hop;
+  const v = new Float32Array(n);
+  for (let f = 0; f < n; f++) {
+    v[f] = F.pitch[f] > 0 && F.clarity[f] >= 0.8 && F.rms[f] >= gate ? F.pitch[f] : 0;
+  }
+  const sm = new Float32Array(n);
+  for (let f = 0; f < n; f++) {
+    if (!v[f]) continue;
+    const w = [];
+    for (let k = -2; k <= 2; k++) if (v[f + k]) w.push(v[f + k]);
+    sm[f] = w.length >= 3 ? median(w) : 0;
+  }
+  const isPeak = (f) => o[f] >= 2 && o[f] >= (o[f - 1] || 0) && o[f] >= (o[f + 1] || 0);
+
+  const notes = [];
+  let cur = null;
+  const close = (endF) => {
+    if (cur && (endF - cur.s) * hop >= 0.07) {
+      notes.push({ t0: cur.s * hop, t1: endF * hop, midi: Math.round(median(cur.vals)) });
+    }
+    cur = null;
+  };
+  for (let f = 0; f < n; f++) {
+    const m = sm[f];
+    if (!m) { close(f); continue; }
+    if (cur) {
+      const ref = median(cur.vals.slice(-6));
+      if (Math.abs(m - ref) > 0.75 || (isPeak(f) && f - cur.s >= 4)) close(f);
+    }
+    if (!cur) cur = { s: f, vals: [] };
+    cur.vals.push(m);
+  }
+  close(n);
+  return notes;
+}
+
+/** Quantise notes to a grid of `g` steps per beat, monophonic, in beats. */
+export function quantizeNotes(raw, scorePos, g, maxBeats) {
+  const maxU = Math.round(maxBeats * g);
+  const q = raw
+    .map((n) => {
+      const s = Math.round(scorePos(n.t0) * g);
+      let e = Math.round(scorePos(n.t1) * g);
+      if (e <= s) e = s + 1;
+      return { s, e, midi: n.midi, len: n.t1 - n.t0 };
+    })
+    .filter((n) => n.s >= 0 && n.s < maxU)
+    .sort((a, b) => a.s - b.s || b.len - a.len);
+  const out = [];
+  for (const n of q) if (!out.length || out[out.length - 1].s !== n.s) out.push(n);
+  for (let i = 0; i < out.length; i++) {
+    const nx = out[i + 1];
+    if (nx) {
+      if (out[i].e > nx.s || nx.s - out[i].e <= 1) out[i].e = nx.s; // trim overlaps, close tiny gaps
+    }
+    out[i].e = Math.min(out[i].e, maxU);
+  }
+  return out.filter((n) => n.e > n.s).map((n) => ({ start: n.s / g, dur: (n.e - n.s) / g, midi: n.midi }));
+}
+
+export const DEFAULT_OPTIONS = {
+  instrument: 'piano',
+  tempo: 0, // 0 = auto
+  rigid: false, // true when recorded against the metronome
+  beatsPerBar: 0, // 0 = auto (3 or 4)
+  barShift: 0, // manual downbeat adjustment, in beats
+  grid: 2, // 2 = eighth notes, 4 = sixteenth notes
+  chordRes: 'half', // 'beat' | 'half' | 'bar'
+  melody: true,
+  key: 'auto',
+  chordEdits: {}, // { [startBeat]: "Am7" }
+};
+
+/** Build a score from features. */
+export function transcribe(F, options = {}) {
+  const opts = { ...DEFAULT_OPTIONS, ...options };
+  const inst = INSTRUMENTS[opts.instrument] || INSTRUMENTS.piano;
+  const hop = F.hop;
+  const o = onsetEnvelope(F);
+  const gate = Math.max(1e-3, 0.1 * percentile(F.rms, 0.95));
+
+  // --- Beats & tempo
+  const tempoIn = opts.tempo > 0 ? opts.tempo : estimateTempo(o, hop);
+  const beats = trackBeats(o, hop, { tempo: tempoIn, rigid: opts.rigid && opts.tempo > 0, duration: F.duration });
+  const ibis = beats.slice(1).map((b, i) => b - beats[i]);
+  const medIbi = median(ibis);
+  const goodIbis = ibis.filter((d) => d > 0.6 * medIbi && d < 1.4 * medIbi);
+  const tempo = opts.tempo > 0 ? opts.tempo : Math.round(60 / (goodIbis.reduce((a, b) => a + b, 0) / goodIbis.length));
+  const beatPos = makeBeatPos(beats);
+
+  // --- Per-beat features
+  const nb = beats.length - 1;
+  const beatChroma = [], beatBass = [], beatOnset = [], beatEnergy = [], beatBassOn = [], beatLoudOn = [];
+  const bassE = new Float32Array(F.nFrames);
+  for (let f = 0; f < F.nFrames; f++) for (let k = 0; k < 12; k++) bassE[f] += F.bass[f * 12 + k];
+  // Log-ratio of level just after vs just before frame fb (accent strength).
+  const riseAt = (arr, fb) => {
+    let pre = 0, post = 0, np = 0;
+    for (let f = fb - 4; f < fb; f++) if (f >= 0 && f < arr.length) { pre += arr[f]; np++; }
+    for (let f = fb; f <= fb + 4; f++) if (f >= 0 && f < arr.length) post = Math.max(post, arr[f]);
+    pre = np ? pre / np : 0;
+    const eps = 1e-3 * (post + pre) + 1e-6;
+    return Math.max(0, Math.log((post + eps) / (pre + eps)));
+  };
+  for (let i = 0; i < nb; i++) {
+    const f0 = Math.max(0, Math.round(beats[i] / hop)), f1 = Math.min(F.nFrames, Math.round(beats[i + 1] / hop));
+    const ch = new Float32Array(12), bs = new Float32Array(12);
+    let en = 0, cnt = 0;
+    for (let f = f0; f < f1; f++) {
+      for (let k = 0; k < 12; k++) { ch[k] += F.chroma[f * 12 + k]; bs[k] += F.bass[f * 12 + k]; }
+      en += F.rms[f]; cnt++;
+    }
+    const fb = Math.round(beats[i] / hop);
+    let on = 0;
+    for (let f = fb - 2; f <= fb + 2; f++) if (f >= 0 && f < F.nFrames) on = Math.max(on, o[f]);
+    beatChroma.push(ch); beatBass.push(bs); beatOnset.push(on); beatEnergy.push(cnt ? en / cnt : 0);
+    beatBassOn.push(riseAt(bassE, fb)); beatLoudOn.push(riseAt(F.rms, fb));
+  }
+  const active = beatEnergy.map((e) => e >= gate);
+  const novelty = (arr) => arr.map((c, i) => {
+    if (!i) return 0;
+    const sa = c.reduce((a, b) => a + b, 0), sb = arr[i - 1].reduce((a, b) => a + b, 0);
+    return sa > 0 && sb > 0 ? 1 - cosine(c, arr[i - 1]) : 0;
+  });
+  const zo = zscore(beatOnset), zn = zscore(novelty(beatChroma)), zb = zscore(beatBassOn), zl = zscore(beatLoudOn);
+  const accent = zo.map((v, i) => 0.5 * v + zn[i] + zb[i] + zl[i]);
+
+  // --- Meter & bar alignment
+  const meter = detectMeter(accent, active, opts.beatsPerBar || 0);
+  const M = meter.M;
+  const phase = (((meter.phase + (opts.barShift || 0)) % M) + M) % M;
+
+  // Trim leading/trailing silence to whole bars.
+  let firstF = 0, lastF = F.nFrames - 1;
+  while (firstF < F.nFrames && F.rms[firstF] < gate) firstF++;
+  while (lastF > firstF && F.rms[lastF] < gate) lastF--;
+  if (firstF >= F.nFrames) { firstF = 0; lastF = F.nFrames - 1; }
+  const pos0 = (t) => beatPos(t) - phase;
+  const origin = Math.floor((pos0(firstF * hop) + 0.5) / M) * M; // half-beat tolerance
+  const scorePos = (t) => pos0(t) - origin;
+  const rawIndex = (scoreBeat) => scoreBeat + origin + phase;
+
+  // --- Melody
+  let notes = [];
+  if (opts.melody) {
+    const raw = extractNotes(F, o, gate);
+    const endBeats = Math.ceil((scorePos(lastF * hop) + 0.01) / M) * M + M;
+    notes = quantizeNotes(raw, scorePos, opts.grid, endBeats);
+  }
+  const lastNoteEnd = notes.reduce((m, n) => Math.max(m, n.start + n.dur), 0);
+  const measures = Math.max(1, Math.ceil(Math.max(scorePos(lastF * hop) - 0.5, lastNoteEnd) / M - 1e-6));
+
+  // --- Chords
+  const L = opts.chordRes === 'beat' ? 1 : opts.chordRes === 'bar' ? M : M % 2 === 0 ? M / 2 : M;
+  const nSeg = Math.ceil((measures * M) / L);
+  const segs = [];
+  for (let s = 0; s < nSeg; s++) {
+    const ch = new Float32Array(12), bs = new Float32Array(12);
+    let en = 0, cnt = 0;
+    for (let b = s * L; b < (s + 1) * L; b++) {
+      const i = rawIndex(b);
+      if (i < 0 || i >= nb) continue;
+      for (let k = 0; k < 12; k++) { ch[k] += beatChroma[i][k]; bs[k] += beatBass[i][k]; }
+      en += beatEnergy[i]; cnt++;
+    }
+    segs.push({ chroma: ch, bass: bs, silent: !cnt || en / cnt < gate });
+  }
+  const labels = decodeChords(segs);
+  const chords = [];
+  labels.forEach((lab, s) => {
+    const last = chords[chords.length - 1];
+    if (last && last.root === lab.root && last.quality === lab.quality) last.dur += L;
+    else chords.push({ start: s * L, dur: L, root: lab.root, quality: lab.quality });
+  });
+  while (chords.length > 1 && chords[chords.length - 1].root < 0) chords.pop();
+  while (chords.length > 1 && chords[0].root < 0) chords.shift();
+  for (const c of chords) {
+    const edit = opts.chordEdits && opts.chordEdits[c.start];
+    if (edit) {
+      const p = parseChord(edit);
+      if (p) { c.root = p.root; c.quality = p.quality; c.edited = true; }
+    }
+  }
+
+  // --- Key
+  let key = opts.key !== 'auto' ? keyFromName(opts.key) : null;
+  if (!key) {
+    const hist = new Array(12).fill(0);
+    for (let f = firstF; f <= lastF; f++) {
+      let sum = 0;
+      for (let k = 0; k < 12; k++) sum += F.chroma[f * 12 + k];
+      if (sum > 0) for (let k = 0; k < 12; k++) hist[k] += F.chroma[f * 12 + k] / sum;
+    }
+    const tot = hist.reduce((a, b) => a + b, 0) || 1;
+    for (let k = 0; k < 12; k++) hist[k] /= tot;
+    const nTot = notes.reduce((a, n) => a + n.dur, 0) || 1;
+    for (const n of notes) hist[mod12(n.midi)] += n.dur / nTot;
+    for (const c of chords) if (c.root >= 0) hist[c.root] += (0.3 * c.dur) / (measures * M);
+    key = detectKey(hist);
+  }
+
+  // --- Clef
+  let clef = inst.clef;
+  if (clef === 'auto') clef = notes.length && median(notes.map((n) => n.midi)) < 55 ? 'bass' : 'treble';
+
+  return {
+    tempo,
+    beatsPerBar: M,
+    key,
+    measures,
+    chords,
+    notes,
+    clef,
+    transpose: inst.transpose,
+    instrument: opts.instrument,
+    slashes: !opts.melody,
+  };
+}

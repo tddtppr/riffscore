@@ -1,0 +1,177 @@
+// Minimal SVG lead-sheet renderer: staff, clef, key/time signature,
+// chord symbols, melody notes (or rhythm slashes), rests, ties and barlines.
+
+import { DIV, layoutMeasures } from './score.js';
+import { LETTERS, chordName, keyAlter, spell } from './theory.js';
+
+const SP = 8; // staff space in px
+const SYS_H = 112; // height per system
+const STAFF_TOP = 40; // staff top offset within a system
+
+const SHARP_POS = [38, 35, 39, 36, 33, 37, 34]; // treble diatonic positions F C G D A E B
+const FLAT_POS = [34, 37, 33, 36, 32, 35, 31]; // B E A D G C F
+
+const esc = (s) => String(s).replace(/[<>&"]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' })[c]);
+
+export function renderScore(score, { width = 800, measuresPerLine } = {}) {
+  const M = score.beatsPerBar, mu = M * DIV;
+  const measures = layoutMeasures(score);
+  const mpl = measuresPerLine || Math.max(1, Math.min(6, Math.floor(width / 160)));
+  const fifths = score.key.fifths;
+  const bassClef = score.clef === 'bass';
+  const refBottom = bassClef ? 18 : 30; // diatonic index of bottom staff line (G2 / E4)
+  const keyShift = bassClef ? -14 : 0;
+  const transpose = score.transpose || 0;
+  const svg = [];
+  let pendingTie = null;
+
+  const lines = [];
+  for (let i = 0; i < measures.length; i += mpl) lines.push(measures.slice(i, i + mpl));
+
+  lines.forEach((line, li) => {
+    const st = li * SYS_H + STAFF_TOP;
+    const yOf = (d) => st + 4 * SP - ((d - refBottom) * SP) / 2;
+    const ksW = Math.abs(fifths) * 8;
+    const prefix = 30 + ksW + (li === 0 ? 20 : 0) + 6;
+    const x0 = 4;
+    // Busy measures get more room; a short last line keeps the normal measure width.
+    const weights = line.map((m) => 6 + m.events.filter((e) => e.kind === 'note').length);
+    const avgW = weights.reduce((a, b) => a + b, 0) / weights.length;
+    const slots = Math.max(line.length, li === lines.length - 1 && li > 0 ? line.length : mpl);
+    const totalW = (width - x0 - 6 - prefix) * (line.length / slots);
+    const mws = weights.map((w) => (totalW * (line.length === slots ? w / (avgW * line.length) : 1 / line.length)));
+    const mxs = mws.map((_, j) => x0 + prefix + mws.slice(0, j).reduce((a, b) => a + b, 0));
+    const xEnd = x0 + prefix + totalW;
+
+    for (let k = 0; k < 5; k++) svg.push(`<line class="staff" x1="${x0}" x2="${xEnd}" y1="${st + k * SP}" y2="${st + k * SP}"/>`);
+    svg.push(`<line class="bar" x1="${x0}" x2="${x0}" y1="${st}" y2="${st + 4 * SP}"/>`);
+
+    // Clef
+    if (bassClef) {
+      svg.push(`<text class="clef" x="${x0 + 4}" y="${st + 3 * SP + 1}" font-size="${4 * SP}">𝄢</text>`);
+    } else {
+      svg.push(`<text class="clef" x="${x0 + 2}" y="${st + 3.5 * SP}" font-size="${5.75 * SP}">𝄞</text>`);
+    }
+    if (transpose === 12) svg.push(`<text class="clef8" x="${x0 + 12}" y="${st + 4 * SP + 14}">8</text>`);
+
+    // Key signature
+    const accs = fifths > 0 ? SHARP_POS.slice(0, fifths) : FLAT_POS.slice(0, -fifths);
+    accs.forEach((d, i) => {
+      svg.push(`<text class="acc" x="${x0 + 30 + i * 8}" y="${yOf(d + keyShift) + 4}">${fifths > 0 ? '♯' : '♭'}</text>`);
+    });
+    if (li === 0) {
+      const tx = x0 + 30 + ksW + 8;
+      svg.push(`<text class="timesig" x="${tx}" y="${st + 2 * SP - 1}">${M}</text>`);
+      svg.push(`<text class="timesig" x="${tx}" y="${st + 4 * SP - 1}">4</text>`);
+    }
+    svg.push(`<text class="mnum" x="${x0}" y="${st - 26}">${line[0].index + 1}</text>`);
+
+    line.forEach((m, j) => {
+      const mx = mxs[j], mw = mws[j];
+      const xAt = (u) => mx + 12 + (u / mu) * (mw - 20);
+      const accState = {};
+
+      // Chord symbols
+      for (const c of m.chords) {
+        const name = chordName(c, fifths);
+        svg.push(`<text class="chord${c.edited ? ' edited' : ''}" data-start="${c.start}" x="${xAt(c.pos) - 4}" y="${st - 12}">${esc(name)}</text>`);
+      }
+
+      if (m.empty && score.slashes) {
+        for (let b = 0; b < M; b++) {
+          const x = xAt(b * DIV) + 2, y = st + 2 * SP;
+          svg.push(`<line class="slash" x1="${x - 4}" y1="${y + 6}" x2="${x + 4}" y2="${y - 6}"/>`);
+        }
+      } else {
+        for (const ev of m.events) {
+          if (ev.kind === 'rest') {
+            const x = ev.measureRest ? mx + mw / 2 : xAt(ev.start);
+            svg.push(drawRest(ev, x, st));
+            continue;
+          }
+          const x = xAt(ev.start);
+          const p = spell(ev.midi + transpose, fifths);
+          const d = 7 * p.octave + LETTERS.indexOf(p.step);
+          const y = yOf(d);
+          const stateKey = p.step + p.octave;
+          const cur = stateKey in accState ? accState[stateKey] : keyAlter(p.step, fifths);
+          if (!ev.tieStop && cur !== p.alter) {
+            const glyph = p.alter === 1 ? '♯' : p.alter === -1 ? '♭' : '♮';
+            svg.push(`<text class="acc" x="${x - 14}" y="${y + 4}">${glyph}</text>`);
+          }
+          accState[stateKey] = p.alter;
+
+          // Ledger lines
+          for (let ld = refBottom - 2; ld >= d; ld -= 2) svg.push(ledger(x, yOf(ld)));
+          for (let ld = refBottom + 10; ld <= d; ld += 2) svg.push(ledger(x, yOf(ld)));
+
+          const filled = ev.dur < 8;
+          const down = d >= refBottom + 4;
+          svg.push(`<ellipse class="${filled ? 'head' : 'head hollow'}" cx="${x}" cy="${y}" rx="4.6" ry="3.3" transform="rotate(-20 ${x} ${y})"/>`);
+          if (ev.type !== 'whole') {
+            const sx = down ? x - 4.1 : x + 4.1, sy2 = down ? y + 3.4 * SP : y - 3.4 * SP;
+            svg.push(`<line class="stem" x1="${sx}" y1="${y}" x2="${sx}" y2="${sy2}"/>`);
+            const flags = ev.type === 'eighth' ? 1 : ev.type === '16th' ? 2 : 0;
+            for (let f = 0; f < flags; f++) {
+              const fy = sy2 + (down ? -f * 6 : f * 6);
+              svg.push(down
+                ? `<path class="flag" d="M${sx} ${fy} c 1 -5 9 -6 7 -14"/>`
+                : `<path class="flag" d="M${sx} ${fy} c 1 5 9 6 7 14"/>`);
+            }
+          }
+          for (let k = 0; k < ev.dots; k++) {
+            const dy = (d - refBottom) % 2 === 0 ? y - SP / 2 : y;
+            svg.push(`<circle class="dot" cx="${x + 8 + k * 4}" cy="${dy}" r="1.5"/>`);
+          }
+          // Ties
+          const tieY = down ? y - 6 : y + 6, bend = down ? -5 : 5;
+          if (ev.tieStop && pendingTie) {
+            if (pendingTie.line === li) {
+              svg.push(tie(pendingTie.x + 5, x - 5, pendingTie.y, pendingTie.bend));
+            } else {
+              svg.push(tie(pendingTie.x + 5, pendingTie.xEnd, pendingTie.y, pendingTie.bend));
+              svg.push(tie(x0 + prefix - 4, x - 5, tieY, bend));
+            }
+            pendingTie = null;
+          }
+          if (ev.tieStart) pendingTie = { x, y: tieY, bend, line: li, xEnd };
+        }
+      }
+      const last = m.index === measures.length - 1;
+      const bx = mx + mw;
+      if (last) {
+        svg.push(`<line class="bar" x1="${bx - 4}" x2="${bx - 4}" y1="${st}" y2="${st + 4 * SP}"/>`);
+        svg.push(`<line class="bar final" x1="${bx - 1}" x2="${bx - 1}" y1="${st}" y2="${st + 4 * SP}"/>`);
+      } else {
+        svg.push(`<line class="bar" x1="${bx}" x2="${bx}" y1="${st}" y2="${st + 4 * SP}"/>`);
+      }
+    });
+  });
+
+  const h = lines.length * SYS_H + 8;
+  return `<svg xmlns="http://www.w3.org/2000/svg" class="score-svg" viewBox="0 0 ${width} ${h}" width="${width}" height="${h}">` +
+    svg.join('') + '</svg>';
+}
+
+const ledger = (x, y) => `<line class="ledger" x1="${x - 8}" x2="${x + 8}" y1="${y}" y2="${y}"/>`;
+const tie = (x1, x2, y, bend) => `<path class="tie" d="M${x1} ${y} Q ${(x1 + x2) / 2} ${y + bend * 1.6} ${x2} ${y}"/>`;
+
+function drawRest(ev, x, st) {
+  const mid = st + 2 * SP;
+  let s = '';
+  switch (ev.type) {
+    case 'whole':
+      s = `<rect class="rest" x="${x - 5}" y="${st + SP}" width="10" height="4"/>`; break;
+    case 'half':
+      s = `<rect class="rest" x="${x - 5}" y="${mid - 4}" width="10" height="4"/>`; break;
+    case 'quarter':
+      s = `<path class="rest-q" d="M${x - 2} ${mid - 11} l5 6 l-5 5 l5 6 q-6 -2 -3 5"/>`; break;
+    case 'eighth':
+      s = `<circle class="rest-dot" cx="${x - 2}" cy="${mid - 4}" r="2.2"/><path class="rest-s" d="M${x - 2} ${mid - 3} q4 1 6 -3 L${x} ${mid + 8}"/>`; break;
+    default:
+      s = `<circle class="rest-dot" cx="${x - 1}" cy="${mid - 6}" r="2"/><circle class="rest-dot" cx="${x - 3}" cy="${mid}" r="2"/>` +
+        `<path class="rest-s" d="M${x - 1} ${mid - 5} q4 1 6 -3 M${x - 3} ${mid + 1} q4 1 7 -3 M${x + 5} ${mid - 8} L${x - 1} ${mid + 10}"/>`;
+  }
+  if (ev.dots) s += `<circle class="dot" cx="${x + 9}" cy="${mid - SP / 2}" r="1.5"/>`;
+  return s;
+}
