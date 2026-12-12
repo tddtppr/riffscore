@@ -52,7 +52,13 @@ const transport = new Transport({
   getMix: () => ({ melody: $('play-melody').checked, chords: $('play-chords').checked, sound: $('play-sound').value }),
   showDiagrams: () => $('diagrams-on').checked,
   toast,
+  onMakeRepeat: (a, z) => addRepeat(a, z),
 });
+
+// Keep the page's bottom padding in step with the playback bar's height.
+new ResizeObserver(() => {
+  document.body.style.paddingBottom = $('transport').hidden ? '' : `${$('transport').offsetHeight + 16}px`;
+}).observe($('transport'));
 
 const editor = new NoteEditor({
   container: $('score'),
@@ -289,6 +295,11 @@ function syncControls() {
   $('melody-on').checked = s.melody;
   $('pal-revert').disabled = !Array.isArray(s.notes);
   $('instrument-adj').value = s.instrument;
+  $('start-earlier').disabled = !sc.startExtraBars;
+  $('start-later').disabled = sc.measures <= 1;
+  $('start-auto').disabled = !sc.startOffset;
+  $('start-auto').classList.toggle('primary', !sc.startOffset);
+  renderRepeats();
   $('end-val').textContent = sc.measures;
   $('end-less').disabled = sc.measures <= 1;
   $('end-more').disabled = sc.measures >= sc.audioMeasures;
@@ -328,10 +339,10 @@ window.addEventListener('resize', () => {
 $('title').addEventListener('input', scheduleSave);
 $('tempo').addEventListener('change', () => {
   const v = Number($('tempo').value);
-  if (v >= 30 && v <= 260) { state.settings.tempo = v; state.settings.endBar = 0; retranscribe(); }
+  if (v >= 30 && v <= 260) { state.settings.tempo = v; state.settings.endBar = 0; state.settings.startOffset = 0; retranscribe(); }
 });
-$('tempo-auto').addEventListener('click', () => { state.settings.tempo = 0; state.settings.rigid = false; state.settings.endBar = 0; retranscribe(); });
-$('meter-sel').addEventListener('change', () => { state.settings.beatsPerBar = Number($('meter-sel').value); state.settings.barShift = 0; state.settings.endBar = 0; retranscribe(); });
+$('tempo-auto').addEventListener('click', () => { state.settings.tempo = 0; state.settings.rigid = false; state.settings.endBar = 0; state.settings.startOffset = 0; retranscribe(); });
+$('meter-sel').addEventListener('change', () => { state.settings.beatsPerBar = Number($('meter-sel').value); state.settings.barShift = 0; state.settings.endBar = 0; state.settings.startOffset = 0; retranscribe(); });
 $('key-sel').addEventListener('change', () => { state.settings.key = $('key-sel').value; retranscribe(); });
 $('grid-sel').addEventListener('change', () => { state.settings.grid = Number($('grid-sel').value); retranscribe(); });
 $('chord-sel').addEventListener('change', () => { state.settings.chordRes = $('chord-sel').value; state.settings.chordEdits = {}; retranscribe(); });
@@ -340,8 +351,8 @@ $('melody-on').addEventListener('change', () => {
   if (!state.settings.melody) setEditing(false);
   retranscribe();
 });
-$('shift-left').addEventListener('click', () => { state.settings.barShift -= 1; state.settings.chordEdits = {}; state.settings.endBar = 0; retranscribe(); });
-$('shift-right').addEventListener('click', () => { state.settings.barShift += 1; state.settings.chordEdits = {}; state.settings.endBar = 0; retranscribe(); });
+$('shift-left').addEventListener('click', () => { state.settings.barShift -= 1; state.settings.chordEdits = {}; state.settings.endBar = 0; state.settings.startOffset = 0; retranscribe(); });
+$('shift-right').addEventListener('click', () => { state.settings.barShift += 1; state.settings.chordEdits = {}; state.settings.endBar = 0; state.settings.startOffset = 0; retranscribe(); });
 $('instrument-adj').addEventListener('change', () => {
   state.settings.instrument = $('instrument-adj').value;
   $('instrument').value = state.settings.instrument;
@@ -364,13 +375,17 @@ for (const id of ['play-melody', 'play-chords', 'play-sound']) {
 /** After a new recording, say what was trimmed and offer to keep it. */
 function showTrimNote(fresh) {
   const sc = state.score;
-  const extraBars = sc.audioMeasures - sc.measures;
-  const show = fresh && !state.settings.endBar && extraBars > 0 && sc.trimmed >= 1;
+  const endBars = sc.audioMeasures - sc.measures;
+  const cutStart = !state.settings.startOffset && sc.startExtraBars > 0 && sc.startTrimmed >= 1;
+  const cutEnd = !state.settings.endBar && endBars > 0 && sc.trimmed >= 1;
+  const show = fresh && (cutStart || cutEnd);
   $('trim-note').hidden = !show;
-  if (show) {
-    $('trim-text').textContent = `Ended at bar ${sc.measures}, after the last thing you played. ` +
-      `Left out ${sc.trimmed.toFixed(1)} s of extra sound at the end (${extraBars} bar${extraBars > 1 ? 's' : ''}).`;
-  }
+  if (!show) return;
+  const parts = [];
+  if (cutStart) parts.push(`${sc.startTrimmed.toFixed(1)} s before your first note`);
+  if (cutEnd) parts.push(`${sc.trimmed.toFixed(1)} s after your last`);
+  $('trim-text').textContent = `Trimmed to what you played: left out ${parts.join(' and ')}. ` +
+    'Fine-tune in Adjust → Start and Last bar.';
 }
 
 function setEndBar(n) {
@@ -379,8 +394,70 @@ function setEndBar(n) {
   retranscribe();
 }
 
+/**
+ * Move the start of the score by whole bars. Hand edits (notes, chords,
+ * repeats, the last bar) are shifted so they stay on the same music.
+ */
+function setStartOffset(offset) {
+  const s = state.settings, sc = state.score, M = sc.beatsPerBar;
+  const delta = offset - sc.startOffset; // bars; positive = start later
+  if (!delta && offset === s.startOffset) return;
+  const shift = -delta * M;
+  if (Array.isArray(s.notes)) s.notes = s.notes.map((n) => ({ ...n, start: n.start + shift })).filter((n) => n.start >= 0);
+  s.chordEdits = Object.fromEntries(Object.entries(s.chordEdits || {})
+    .map(([k, v]) => [Number(k) + shift, v]).filter(([k]) => k >= 0));
+  s.repeats = (s.repeats || []).map((r) => ({ ...r, start: r.start - delta, end: r.end - delta })).filter((r) => r.start >= 0);
+  if (s.endBar) s.endBar = Math.max(1, s.endBar - delta);
+  s.startOffset = offset;
+  $('trim-note').hidden = true;
+  retranscribe();
+}
+
 $('trim-ok').addEventListener('click', () => ($('trim-note').hidden = true));
-$('trim-keep').addEventListener('click', () => setEndBar(state.score.audioMeasures));
+$('trim-keep').addEventListener('click', () => {
+  const sc = state.score;
+  state.settings.endBar = sc.audioMeasures; // setStartOffset adds the bars put back at the start
+  setStartOffset(sc.startOffset - sc.startExtraBars);
+});
+$('start-earlier').addEventListener('click', () => setStartOffset(state.score.startOffset - 1));
+$('start-later').addEventListener('click', () => setStartOffset(state.score.startOffset + 1));
+$('start-auto').addEventListener('click', () => setStartOffset(0));
+
+// ---------- Repeats ----------
+
+function addRepeat(a, z) {
+  const keep = (state.settings.repeats || []).filter((r) => r.end < a || r.start > z);
+  state.settings.repeats = [...keep, { start: a, end: z, times: 2 }].sort((x, y) => x.start - y.start);
+  if (transport.loop.on) transport.toggleLoop();
+  retranscribe();
+  toast(`Repeat added: bars ${a + 1}–${z + 1}, played twice. Change it in Adjust → Repeats.`, 3500);
+}
+
+function renderRepeats() {
+  const list = $('repeat-list');
+  const reps = state.score.repeats || [];
+  list.innerHTML = '';
+  $('repeat-hint').hidden = reps.length > 0;
+  reps.forEach((r, i) => {
+    const li = document.createElement('li');
+    const label = Object.assign(document.createElement('span'), {
+      className: 'rep-label', textContent: r.start === r.end ? `Bar ${r.start + 1}` : `Bars ${r.start + 1}–${r.end + 1}`,
+    });
+    const mk = (text, aria, fn, disabled = false) => {
+      const b = Object.assign(document.createElement('button'), { className: 'btn small', textContent: text, disabled });
+      b.setAttribute('aria-label', aria);
+      b.addEventListener('click', fn);
+      return b;
+    };
+    const times = Object.assign(document.createElement('output'), { className: 'end-val', textContent: `×${r.times}` });
+    const setTimes = (t) => { state.settings.repeats = reps.map((x, k) => (k === i ? { ...x, times: t } : x)); retranscribe(); };
+    li.append(label,
+      mk('−', 'Play one time fewer', () => setTimes(r.times - 1), r.times <= 2), times,
+      mk('+', 'Play one time more', () => setTimes(r.times + 1), r.times >= 16),
+      mk('Remove', `Remove the repeat on ${label.textContent}`, () => { state.settings.repeats = reps.filter((_, k) => k !== i); retranscribe(); }));
+    list.append(li);
+  });
+}
 $('end-less').addEventListener('click', () => setEndBar(Math.max(1, state.score.measures - 1)));
 $('end-more').addEventListener('click', () => setEndBar(Math.min(state.score.audioMeasures, state.score.measures + 1)));
 $('end-auto').addEventListener('click', () => setEndBar(0));

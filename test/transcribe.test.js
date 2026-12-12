@@ -184,3 +184,56 @@ test('recording ends at the bar of the last chord, not when Stop was tapped', ()
   assert.equal(all.measures, score.audioMeasures);
   assert.equal(all.trimmed, 0);
 });
+
+test('recording starts at the bar of the first chord, not when Record was tapped', () => {
+  const prog = [[48, 60, 64, 67], [45, 57, 60, 64], [41, 57, 60, 65], [43, 55, 59, 62]];
+  const beat = 0.5, t0 = 2.6;
+  const buf = render(t0 + 16 * beat + 1, (b) => {
+    // The tap on Record, then a bump while getting ready.
+    for (let i = 0; i < 0.01 * SR; i++) b[Math.round(0.05 * SR) + i] += (Math.random() - 0.5) * 0.6 * Math.exp(-i / 60);
+    const bump = Math.round(1.1 * SR);
+    for (let i = 0; i < 0.03 * SR; i++) b[bump + i] += 0.3 * Math.sin(i / 9) * Math.exp(-i / 300);
+    let t = t0;
+    for (const ch of prog) {
+      for (let k = 0; k < 4; k++) { for (const m of ch) pluck(b, t, beat, m, (k ? 0.2 : 0.35) / 2); t += beat; }
+    }
+  });
+  const F = extractFeatures(buf, SR, { minF: 50, maxF: 2000 });
+  const opts = { instrument: 'piano', melody: false, chordRes: 'bar', tempo: 120, beatsPerBar: 4 };
+  const score = transcribe(F, opts);
+  const names = (s) => s.chords.filter((c) => c.root >= 0).map((c) => chordName(c, s.key.fifths));
+  assert.deepEqual(names(score), ['C', 'Am', 'F', 'G'], `got ${names(score)}`);
+  assert.equal(score.chords.find((c) => c.root >= 0).start, 0, 'first chord on beat 1 of bar 1');
+  assert.ok(score.startTrimmed >= 2, `start trimmed ${score.startTrimmed}s`);
+  assert.ok(score.startExtraBars >= 1, `extra start bars ${score.startExtraBars}`);
+  // Adding the earlier bars back pushes the music later in the score.
+  const all = transcribe(F, { ...opts, startOffset: -score.startExtraBars });
+  assert.equal(all.measures, score.measures + score.startExtraBars);
+  assert.equal(all.startExtraBars, 0);
+  assert.ok(all.startTrimmed < 0.6, `start trimmed ${all.startTrimmed}s`);
+});
+
+test('repeat signs: layout order, MusicXML barlines and unrolled MIDI', async () => {
+  const { playSegments } = await import('../js/score.js');
+  const { cleanRepeats } = await import('../js/transcribe.js');
+  const score = {
+    tempo: 120, beatsPerBar: 4, measures: 4, key: { fifths: 0, mode: 'major', name: 'C major' }, clef: 'treble', transpose: 0,
+    instrument: 'piano', slashes: false,
+    notes: [0, 4, 8, 12].map((start, i) => ({ start, dur: 4, midi: 60 + i * 2 })),
+    chords: [0, 4, 8, 12].map((start) => ({ start, dur: 4, root: 0, quality: '' })),
+    repeats: cleanRepeats([{ start: 1, end: 2, times: 3 }, { start: 2, end: 3, times: 2 }], 4),
+  };
+  assert.deepEqual(score.repeats, [{ start: 1, end: 2, times: 3 }], 'overlapping repeat dropped');
+  // Bar 1, bars 2–3 three times, bar 4 (the last pass runs straight on into it).
+  assert.deepEqual(playSegments(score), [
+    { from: 0, to: 4, at: 0 }, { from: 4, to: 12, at: 4 }, { from: 4, to: 12, at: 12 }, { from: 4, to: 16, at: 20 },
+  ]);
+  const xml = toMusicXML(score, 'Rep');
+  assert.match(xml, /<measure number="2">\s*<barline location="left"><bar-style>heavy-light<\/bar-style><repeat direction="forward"\/>/);
+  assert.match(xml, /<repeat direction="backward" times="3"\/>/);
+  const mid = toMidi(score, 'Rep');
+  // Count melody note-ons (0x90): 1 + 2×3 + 1 = 8.
+  let ons = 0;
+  for (let i = 0; i < mid.length - 2; i++) if (mid[i] === 0x90 && mid[i + 2] === 90) ons++;
+  assert.equal(ons, 8);
+});

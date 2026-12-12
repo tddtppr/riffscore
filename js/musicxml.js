@@ -45,6 +45,10 @@ export function toMusicXML(score, title = 'Untitled riff') {
       out.push('<direction placement="above"><direction-type><metronome><beat-unit>quarter</beat-unit>' +
         `<per-minute>${score.tempo}</per-minute></metronome></direction-type><sound tempo="${score.tempo}"/></direction>`);
     }
+    const rep = score.repeats || [];
+    if (rep.some((r) => r.start === m.index)) {
+      out.push('<barline location="left"><bar-style>heavy-light</bar-style><repeat direction="forward"/></barline>');
+    }
     const pending = m.chords.filter((c) => c.root >= 0).slice();
     for (const ev of m.events) {
       // Place chord symbols that start within this event.
@@ -68,7 +72,12 @@ export function toMusicXML(score, title = 'Untitled riff') {
         out.push(x + '</note>');
       }
     }
-    if (m.index === measures.length - 1) out.push('<barline location="right"><bar-style>light-heavy</bar-style></barline>');
+    const repEnd = rep.find((r) => r.end === m.index);
+    if (repEnd) {
+      out.push(`<barline location="right"><bar-style>light-heavy</bar-style><repeat direction="backward"${repEnd.times > 2 ? ` times="${repEnd.times}"` : ''}/></barline>`);
+    } else if (m.index === measures.length - 1) {
+      out.push('<barline location="right"><bar-style>light-heavy</bar-style></barline>');
+    }
     out.push('</measure>');
   }
   out.push('</part></score-partwise>');

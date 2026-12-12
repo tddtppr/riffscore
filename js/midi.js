@@ -1,6 +1,7 @@
 // Standard MIDI File (type 1) export: tempo map, melody track, chord track.
 
 import { QUALITY_BY_ID, INSTRUMENTS, mod12 } from './theory.js';
+import { playSegments } from './score.js';
 
 const PPQ = 480;
 
@@ -52,7 +53,16 @@ export function toMidi(score, title = 'Untitled riff') {
     { tick: 0, order: 0, data: text(0x03, inst.label) },
     { tick: 0, order: 0, data: [0xc0, inst.program] },
   ];
-  for (const n of score.notes) {
+  // Repeats are written out in full, since MIDI has no repeat signs.
+  const segs = playSegments(score);
+  const unroll = (items) => segs.flatMap((sg) => items
+    .filter((it) => it.start + it.dur > sg.from && it.start < sg.to)
+    .map((it) => {
+      const s0 = Math.max(it.start, sg.from), s1 = Math.min(it.start + it.dur, sg.to);
+      return { ...it, start: sg.at + s0 - sg.from, dur: s1 - s0, cont: it.start < sg.from };
+    }));
+  for (const n of unroll(score.notes)) {
+    if (n.cont) continue; // a tie from before the jump back
     const t0 = Math.round(n.start * PPQ), t1 = Math.round((n.start + n.dur) * PPQ) - 1;
     mel.push({ tick: t0, order: 2, data: [0x90, n.midi, 90] });
     mel.push({ tick: t1, order: 1, data: [0x80, n.midi, 0] });
@@ -62,7 +72,7 @@ export function toMidi(score, title = 'Untitled riff') {
     { tick: 0, order: 0, data: text(0x03, 'Chords') },
     { tick: 0, order: 0, data: [0xc1, 0] },
   ];
-  for (const c of score.chords) {
+  for (const c of unroll(score.chords)) {
     if (c.root < 0) continue;
     const t0 = Math.round(c.start * PPQ), t1 = Math.round((c.start + c.dur) * PPQ) - 1;
     for (const p of chordVoicing(c)) {

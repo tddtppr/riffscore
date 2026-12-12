@@ -18,7 +18,8 @@ Riff Score listens to something you play on piano, guitar, bass or anything else
 - **Lead sheet from a recording:** chord symbols, melody, key and time signature.
 - **Guitar chord diagrams** above every chord.
 - **Follow along:** play your recording or the transcription, and the current notes and chord light up.
-- **Loop** any range of bars while you practise.
+- **Loop** a few bars or the whole piece while you practise, and add **repeat signs** (×2, ×3…) that playback and exports follow.
+- **Trimmed to what you played:** the score starts at your first note and ends after your last, leaving out the fumbling around Record and Stop.
 - **Edit chords** with a tap, and adjust tempo, meter, key, rhythm and bar lines.
 - **Fix the melody:** drag notes to change their pitch or timing, drag new notes from a palette onto the staff, and change lengths and accidentals, with undo.
 - **Export** to MuseScore, Sibelius, Finale, Dorico or Guitar Pro (MusicXML), to MIDI, or print to PDF.
@@ -36,7 +37,7 @@ Riff Score listens to something you play on piano, guitar, bass or anything else
 1. Open **[the app](https://riffscore.pasky.dev)** (on your phone: Share → *Add to Home Screen* to install it).
 2. Pick your instrument and press **Record**. Play, then press **Stop**. You can also *open an audio file*.
 3. Your lead sheet appears. Press **▶** to hear your **Recording** or the **Transcription**, then:
-   - tap a bar to jump there, or press **⟲ Loop** and tap bars to repeat them;
+   - tap a bar to jump there, or press **⟲ Loop** and tap (or type) bars to repeat them; **Whole piece** loops everything, and **Add repeat** writes repeat signs into the score;
    - tap a chord to change it;
    - press **✎ Edit notes** to fix the melody: drag a note up/down or sideways, drag a note length from the palette onto the staff (or tap the staff) to add one, and use ♯ ♭ ♮, dot, 🗑 and ↶ ↷. Arrow keys, Delete and Ctrl/⌘ Z work too;
    - use **Tempo**, **Time**, **Melody** and **Adjust** to fix the analysis;
@@ -49,7 +50,7 @@ Riff Score listens to something you play on piano, guitar, bass or anything else
 - Turn on the **metronome** if you want an exact tempo (you get a one-bar count-in). Wear headphones so the clicks stay out of the recording.
 - Melody detection follows **one note at a time**, so single-note lines work best. For strummed or comped parts, untick **Melody** to get a clean chord chart with rhythm slashes.
 - If the bar lines land in the wrong place, use **Adjust → Bar lines ◀ ▶**.
-- Don't worry about the pause before you tap **Stop**: the score ends at the bar of your last note or chord. If it cut too much or too little, use **Keep the extra** or **Adjust → Last bar**.
+- Don't worry about the pauses after you tap **Record** or before you tap **Stop**: the score starts at the bar of your first note or chord and ends at the bar of your last. If it cut too much or too little, use **Keep everything** or **Adjust → Start / Last bar**.
 
 ## Troubleshooting
 

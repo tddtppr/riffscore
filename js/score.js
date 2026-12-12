@@ -67,3 +67,30 @@ export function layoutMeasures(score) {
   }
   return measures;
 }
+
+/**
+ * Playing order with repeats unrolled: [{from, to, at}] in beats, where `at` is
+ * when (in played beats) the stretch of score from `from` to `to` starts.
+ */
+export function playSegments(score) {
+  const M = score.beatsPerBar, total = score.measures * M;
+  const segs = [];
+  let pos = 0, at = 0;
+  const push = (from, to) => {
+    if (to <= from) return;
+    const last = segs[segs.length - 1];
+    if (last && last.to === from) last.to = to; else segs.push({ from, to, at });
+    at += to - from;
+  };
+  for (const r of score.repeats || []) {
+    push(pos, r.start * M);
+    for (let k = 0; k < r.times; k++) {
+      // Each pass is its own segment, so the jump back isn't merged away.
+      segs.push({ from: r.start * M, to: (r.end + 1) * M, at });
+      at += (r.end + 1 - r.start) * M;
+    }
+    pos = (r.end + 1) * M;
+  }
+  push(pos, total);
+  return segs;
+}

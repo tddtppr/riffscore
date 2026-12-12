@@ -120,6 +120,8 @@ button.btn.small { padding: 5px 9px; font-size: 0.85rem; }
 .score-svg .staff, .score-svg .ledger { stroke: #222; stroke-width: 0.9; }
 .score-svg .bar { stroke: #222; stroke-width: 1; }
 .score-svg .bar.final { stroke-width: 3; }
+.score-svg .rep-dot { fill: #111; }
+.score-svg .rep-times { font: italic 700 11px Georgia, serif; }
 .score-svg .stem { stroke: #111; stroke-width: 1.1; }
 .score-svg .head { fill: #111; stroke: #111; stroke-width: 1; }
 .score-svg .head.hollow { fill: #fff; stroke-width: 1.4; }
@@ -184,6 +186,17 @@ button.btn.small { padding: 5px 9px; font-size: 0.85rem; }
   .seg button { padding: 6px 7px; font-size: 0.8rem; }
   #tp-chord { font-size: 1.25rem; }
 }
+
+/* Loop controls and repeats */
+.tp-loopctl { flex-wrap: wrap; gap: 8px; font-size: 0.85rem; }
+.loop-range { display: inline-flex; align-items: center; gap: 6px; }
+.loop-range input { width: 3.6em; font: inherit; padding: 5px 6px; border: 1px solid var(--line); border-radius: 8px; text-align: center; }
+.repeats-field { margin-top: 12px; }
+.field-label { font-size: 0.72rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
+.repeat-list { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 6px; }
+.repeat-list li { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.rep-label { min-width: 6.5em; font-weight: 600; }
+.repeats-field .hint { margin: 6px 0 0; text-align: left; }
 
 /* Trimmed-ending notice */
 .trim-note {

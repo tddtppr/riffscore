@@ -16,11 +16,8 @@ export function onsetEnvelope(F) {
   return o;
 }
 
-/**
- * Time (s) of the last real note or chord: a clear attack followed by sustained sound.
- * Skips short clicks (such as tapping Stop) and trailing noise. Returns -1 if none is found.
- */
-export function lastMusicalOnset(F, o, gate) {
+/** Helpers to find where the music really starts and ends in a take. */
+function playedSpan(F, o, gate) {
   const hop = F.hop, n = F.nFrames;
   const loud = Math.max(gate, percentile(F.rms, 0.95));
   const fr = (sec) => Math.max(1, Math.round(sec / hop));
@@ -29,17 +26,41 @@ export function lastMusicalOnset(F, o, gate) {
     for (let f = Math.max(0, a); f < Math.min(n, b); f++) { s += F.rms[f]; c++; }
     return c ? s / c : 0;
   };
-  const tail = fr(0.35), w = fr(0.25), lo = fr(0.1), hi = fr(0.3);
-  for (let f = n - tail - 1; f >= 2; f--) {
-    if (o[f] < 1.2) continue;
-    let peak = true;
-    for (let k = -3; k <= 3 && peak; k++) if (k && o[f + k] > o[f]) peak = false;
-    if (!peak) continue;
-    // A real note keeps sounding; a click or bump dies away almost at once.
-    if (mean(f, f + w) < 0.15 * loud) continue;
-    if (mean(f + lo, f + hi) < Math.max(gate, 0.08 * loud)) continue;
-    return f * hop;
-  }
+  const w = fr(0.25), lo = fr(0.1), hi = fr(0.3);
+  /** A clear attack followed by sustained sound (a click or bump dies away almost at once). */
+  const isAttack = (f) => {
+    if (o[f] < 1.2) return false;
+    for (let k = -3; k <= 3; k++) if (k && o[f + k] > o[f]) return false;
+    return mean(f, f + w) >= 0.15 * loud && mean(f + lo, f + hi) >= Math.max(gate, 0.08 * loud);
+  };
+  return { n, hop, fr, isAttack, mean, loud };
+}
+
+/**
+ * Time (s) of the first real note or chord, skipping the tap on Record and
+ * handling noise before it. Returns -1 if none is found.
+ */
+export function firstMusicalOnset(F, o, gate) {
+  const { n, hop, fr, isAttack } = playedSpan(F, o, gate);
+  for (let f = Math.min(fr(0.15), n - 1); f < n - 3; f++) if (isAttack(f)) return f * hop;
+  return -1;
+}
+
+/** Time (s) where loud, sustained sound first starts. */
+export function firstSustained(F, gate) {
+  const { n, hop, fr, mean, loud } = playedSpan(F, new Float32Array(F.nFrames), gate);
+  const w = fr(0.3);
+  for (let f = 0; f < n - w; f++) if (mean(f, f + w) >= 0.25 * loud) return f * hop;
+  return F.duration;
+}
+
+/**
+ * Time (s) of the last real note or chord: a clear attack followed by sustained sound.
+ * Skips short clicks (such as tapping Stop) and trailing noise. Returns -1 if none is found.
+ */
+export function lastMusicalOnset(F, o, gate) {
+  const { n, hop, fr, isAttack } = playedSpan(F, o, gate);
+  for (let f = n - fr(0.35) - 1; f >= 3; f--) if (isAttack(f)) return f * hop;
   return -1;
 }
 
@@ -320,7 +341,21 @@ export const DEFAULT_OPTIONS = {
   chordEdits: {}, // { [startBeat]: "Am7" }
   notes: null, // hand-edited melody [{start, dur, midi}] (beats); replaces the detected one
   endBar: 0, // 0 = end automatically after the last note/chord; otherwise the number of bars to keep
+  startOffset: 0, // bars added (negative) or skipped (positive) at the start, relative to the first note/chord
+  repeats: [], // [{start, end, times}] repeat signs, in bars (0-based, inclusive)
 };
+
+/** Keep repeats inside the score, sorted and non-overlapping. */
+export function cleanRepeats(list, measures) {
+  const out = [];
+  for (const r of [...(list || [])].sort((a, b) => a.start - b.start)) {
+    const start = Math.max(0, Math.round(r.start)), end = Math.min(measures - 1, Math.round(r.end));
+    const times = Math.max(2, Math.min(16, Math.round(r.times) || 2));
+    if (end < start || (out.length && start <= out[out.length - 1].end)) continue;
+    out.push({ start, end, times });
+  }
+  return out;
+}
 
 /** Build a score from features. */
 export function transcribe(F, options = {}) {
@@ -387,14 +422,24 @@ export function transcribe(F, options = {}) {
   while (lastF > firstF && F.rms[lastF] < gate) lastF--;
   if (firstF >= F.nFrames) { firstF = 0; lastF = F.nFrames - 1; }
   const pos0 = (t) => beatPos(t) - phase;
-  const origin = Math.floor((pos0(firstF * hop) + 0.5) / M) * M; // half-beat tolerance
+  // Musical start: the bar holding the first real attack (half-beat tolerance, so
+  // a slightly early downbeat still starts its own bar). Earlier sound — the tap
+  // on Record, rustling, a count-off — is left out unless the user asks for it.
+  const firstOn = firstMusicalOnset(F, o, gate);
+  const startRef = Math.min(firstOn >= 0 ? firstOn : firstF * hop, firstSustained(F, gate));
+  const barOf = (t) => Math.floor((pos0(t) + 0.5) / M) * M;
+  const autoOrigin = barOf(startRef);
+  const minOrigin = Math.min(autoOrigin, barOf(0));
+  const lastOn0 = lastMusicalOnset(F, o, gate);
+  const maxOrigin = Math.max(autoOrigin, Math.floor((pos0(lastOn0 >= 0 ? lastOn0 : lastF * hop) + 0.35) / M) * M);
+  const origin = Math.max(minOrigin, Math.min(maxOrigin, autoOrigin + Math.round(opts.startOffset || 0) * M));
   const scorePos = (t) => pos0(t) - origin;
   const rawIndex = (scoreBeat) => scoreBeat + origin + phase;
 
   // --- Musical end: the bar holding the last real attack. A final chord played on
   // (or just before) a downbeat gets that whole bar to ring. Anything after it
   // (the pause before tapping Stop, the tap itself, room noise) is trimmed.
-  const lastOn = lastMusicalOnset(F, o, gate);
+  const lastOn = lastOn0;
   const endRef = lastOn >= 0 ? lastOn : lastF * hop;
   let autoMeasures = Math.max(1, Math.floor((scorePos(endRef) + 0.35) / M) + 1);
   // Safety net: if loud sound clearly carries on past that bar (a soft attack we
@@ -490,6 +535,10 @@ export function transcribe(F, options = {}) {
     measures,
     autoMeasures,
     audioMeasures,
+    startOffset: (origin - autoOrigin) / M, // effective, after clamping
+    startExtraBars: (origin - minOrigin) / M, // bars of earlier audio that could be added back
+    startTrimmed: Math.max(0, Math.round(timeAtRaw(rawIndex(0)) * 10) / 10), // seconds before the first bar
+    repeats: cleanRepeats(opts.repeats, measures),
     // Seconds of recording after the end of the last bar (trimmed off).
     trimmed: Math.max(0, Math.round((F.duration - timeAtRaw(rawIndex(endBeat))) * 10) / 10),
     chords,

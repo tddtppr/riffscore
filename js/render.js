@@ -29,6 +29,10 @@ export function renderScore(score, { width = 800, measuresPerLine, diagrams = fa
   const transpose = score.transpose || 0;
   const svg = [];
   let pendingTie = null;
+  const repeats = score.repeats || [];
+  const repStart = new Set(repeats.map((r) => r.start));
+  const repEnd = new Map(repeats.map((r) => [r.end, r.times]));
+  const bar = (x, cls = 'bar') => `<line class="${cls}" x1="${x}" x2="${x}" y1="__ST__" y2="__SB__"/>`;
 
   const lines = [];
   for (let i = 0; i < measures.length; i += mpl) lines.push(measures.slice(i, i + mpl));
@@ -101,10 +105,12 @@ export function renderScore(score, { width = 800, measuresPerLine, diagrams = fa
     let diagramRight = -Infinity;
     line.forEach((m, j) => {
       const mx = mxs[j], mw = mws[j];
-      const xAt = (u) => mx + 12 + (u / mu) * (mw - 20);
+      // Repeat signs need a little room inside the bar.
+      const padL = repStart.has(m.index) ? 18 : 12, padR = repEnd.has(m.index) ? 14 : 8;
+      const xAt = (u) => mx + padL + (u / mu) * (mw - padL - padR);
       const accState = {};
       const beat0 = m.index * M;
-      svg.push(`<rect class="mbox" data-m="${m.index}" data-x="${mx + 12}" data-w="${mw - 20}" data-top="${st}" data-line="${li}" x="${mx}" y="${st - 24}" width="${mw}" height="${4 * SP + 40}"/>`);
+      svg.push(`<rect class="mbox" data-m="${m.index}" data-x="${mx + padL}" data-w="${mw - padL - padR}" data-top="${st}" data-line="${li}" x="${mx}" y="${st - 24}" width="${mw}" height="${4 * SP + 40}"/>`);
 
       // Chord symbols (with optional guitar diagrams)
       for (const c of m.chords) {
@@ -185,11 +191,19 @@ export function renderScore(score, { width = 800, measuresPerLine, diagrams = fa
       }
       const last = m.index === measures.length - 1;
       const bx = mx + mw;
-      if (last) {
-        svg.push(`<line class="bar" x1="${bx - 4}" x2="${bx - 4}" y1="${st}" y2="${st + 4 * SP}"/>`);
-        svg.push(`<line class="bar final" x1="${bx - 1}" x2="${bx - 1}" y1="${st}" y2="${st + 4 * SP}"/>`);
-      } else {
-        svg.push(`<line class="bar" x1="${bx}" x2="${bx}" y1="${st}" y2="${st + 4 * SP}"/>`);
+      const fill = (str) => str.replace('__ST__', st).replace('__SB__', st + 4 * SP);
+      const dots = (x) => `<circle class="rep-dot" cx="${x}" cy="${st + 1.5 * SP}" r="1.7"/><circle class="rep-dot" cx="${x}" cy="${st + 2.5 * SP}" r="1.7"/>`;
+      if (repStart.has(m.index)) {
+        svg.push(fill(bar(mx + 1.5, 'bar final')), fill(bar(mx + 5.5)), dots(mx + 10));
+      }
+      if (repEnd.has(m.index)) {
+        const times = repEnd.get(m.index);
+        svg.push(dots(bx - 10), fill(bar(bx - 5.5)), fill(bar(bx - 1.5, 'bar final')));
+        if (times > 2) svg.push(`<text class="rep-times" x="${bx - 2}" y="${st - 5}" text-anchor="end">×${times}</text>`);
+      } else if (last) {
+        svg.push(fill(bar(bx - 4)), fill(bar(bx - 1, 'bar final')));
+      } else if (!(repStart.has(m.index + 1) && j < line.length - 1)) {
+        svg.push(fill(bar(bx)));
       }
     });
   });
