@@ -31,7 +31,9 @@ function playedSpan(F, o, gate) {
   const isAttack = (f) => {
     if (o[f] < 1.2) return false;
     for (let k = -3; k <= 3; k++) if (k && o[f + k] > o[f]) return false;
-    return mean(f, f + w) >= 0.15 * loud && mean(f + lo, f + hi) >= Math.max(gate, 0.08 * loud);
+    // Soft notes count too (a quiet intro is still music): about 5% of the
+    // take's loud level, as long as the note keeps sounding.
+    return mean(f, f + w) >= Math.max(0.5 * gate, 0.05 * loud) && mean(f + lo, f + hi) >= Math.max(0.35 * gate, 0.03 * loud);
   };
   return { n, hop, fr, isAttack, mean, loud };
 }
@@ -40,17 +42,17 @@ function playedSpan(F, o, gate) {
  * Time (s) of the first real note or chord, skipping the tap on Record and
  * handling noise before it. Returns -1 if none is found.
  */
-export function firstMusicalOnset(F, o, gate) {
+export function firstMusicalOnset(F, o, gate, from = 0) {
   const { n, hop, fr, isAttack } = playedSpan(F, o, gate);
-  for (let f = Math.min(fr(0.15), n - 1); f < n - 3; f++) if (isAttack(f)) return f * hop;
+  for (let f = Math.min(Math.max(fr(0.15), Math.round(from / hop)), n - 1); f < n - 3; f++) if (isAttack(f)) return f * hop;
   return -1;
 }
 
-/** Time (s) where loud, sustained sound first starts. */
-export function firstSustained(F, gate) {
+/** Time (s) where loud, sustained sound first starts (at or after `from`). */
+export function firstSustained(F, gate, from = 0) {
   const { n, hop, fr, mean, loud } = playedSpan(F, new Float32Array(F.nFrames), gate);
   const w = fr(0.3);
-  for (let f = 0; f < n - w; f++) if (mean(f, f + w) >= 0.25 * loud) return f * hop;
+  for (let f = Math.max(0, Math.round(from / hop)); f < n - w; f++) if (mean(f, f + w) >= 0.25 * loud) return f * hop;
   return F.duration;
 }
 
@@ -343,6 +345,8 @@ export const DEFAULT_OPTIONS = {
   endBar: 0, // 0 = end automatically after the last note/chord; otherwise the number of bars to keep
   startOffset: 0, // bars added (negative) or skipped (positive) at the start, relative to the first note/chord
   repeats: [], // [{start, end, times}] repeat signs, in bars (0-based, inclusive)
+  anchor: true, // bar 1 starts on the first note/chord (false: guess the downbeat from accents)
+  skip: 0, // seconds at the start to ignore when looking for the first note (the countdown)
 };
 
 /** Keep repeats inside the score, sorted and non-overlapping. */
@@ -414,7 +418,21 @@ export function transcribe(F, options = {}) {
   // --- Meter & bar alignment
   const meter = detectMeter(accent, active, opts.beatsPerBar || 0);
   const M = meter.M;
-  const phase = (((meter.phase + (opts.barShift || 0)) % M) + M) % M;
+
+  // Where the music starts: the first real attack after the countdown. A soft
+  // first note we didn't catch as an attack still counts once it's sustained.
+  const skip = Math.max(0, opts.skip || 0);
+  const firstOn = firstMusicalOnset(F, o, gate, skip);
+  const startRef0 = Math.min(firstOn >= 0 ? firstOn : F.duration, firstSustained(F, gate, skip));
+
+  // Bar lines: by default bar 1 starts on that first note, which is what people
+  // expect from a quick sketch. Guessing the downbeat from accents is unreliable
+  // with even strumming. Bar lines ◀ ▶ (barShift) still adjusts it for pickups.
+  let basePhase = meter.phase;
+  if (opts.anchor && startRef0 < F.duration) {
+    basePhase = ((Math.round(beatPos(startRef0)) % M) + M) % M;
+  }
+  const phase = (((basePhase + (opts.barShift || 0)) % M) + M) % M;
 
   // Trim leading/trailing silence to whole bars.
   let firstF = 0, lastF = F.nFrames - 1;
@@ -425,8 +443,7 @@ export function transcribe(F, options = {}) {
   // Musical start: the bar holding the first real attack (half-beat tolerance, so
   // a slightly early downbeat still starts its own bar). Earlier sound — the tap
   // on Record, rustling, a count-off — is left out unless the user asks for it.
-  const firstOn = firstMusicalOnset(F, o, gate);
-  const startRef = Math.min(firstOn >= 0 ? firstOn : firstF * hop, firstSustained(F, gate));
+  const startRef = startRef0 < F.duration ? startRef0 : firstF * hop;
   const barOf = (t) => Math.floor((pos0(t) + 0.5) / M) * M;
   const autoOrigin = barOf(startRef);
   const minOrigin = Math.min(autoOrigin, barOf(0));
@@ -459,7 +476,7 @@ export function transcribe(F, options = {}) {
   if (edited) {
     notes = opts.notes.map((n) => ({ start: n.start, dur: n.dur, midi: n.midi }));
   } else if (opts.melody) {
-    const raw = extractNotes(F, o, gate);
+    const raw = extractNotes(F, o, 0.5 * gate); // quieter notes count when their pitch is clear
     notes = quantizeNotes(raw, scorePos, opts.grid, endBeat + M);
   }
   notes = notes.filter((n) => n.start < endBeat - 1e-6).map((n) => ({ ...n, dur: Math.min(n.dur, endBeat - n.start) }));

@@ -255,3 +255,39 @@ test('tuner pitch detection', async () => {
   }
   assert.equal(detectPitch(new Float32Array(2048), sr).freq, 0, 'silence');
 });
+
+test('bar 1 starts on the first chord, even with backbeat accents and a countdown before it', () => {
+  const prog = [[48, 60, 64, 67], [45, 57, 60, 64], [41, 57, 60, 65], [43, 55, 59, 62]];
+  const beat = 0.5, t0 = 3.4;
+  const buf = render(t0 + 16 * beat + 1, (b) => {
+    // Countdown beeps (3, 2, 1) picked up by the mic before "go".
+    for (const tb of [0.4, 1.4, 2.4]) pluck(b, tb, 0.12, 81, 0.3, 1);
+    let t = t0;
+    for (const ch of prog) {
+      // Beats 2 and 4 strummed harder than 1 and 3: accents point to the wrong downbeat.
+      for (let k = 0; k < 4; k++) { for (const m of ch) pluck(b, t, beat, m, k % 2 ? 0.22 : 0.12); t += beat; }
+    }
+  });
+  const F = extractFeatures(buf, SR, { minF: 50, maxF: 2000 });
+  const opts = { instrument: 'piano', melody: false, chordRes: 'bar', beatsPerBar: 4, skip: 3.0 };
+  const score = transcribe(F, opts);
+  const names = score.chords.filter((c) => c.root >= 0).map((c) => `${chordName(c, score.key.fifths)}@${c.start}`);
+  assert.deepEqual(names, ['C@0', 'Am@4', 'F@8', 'G@12'], `got ${names}`);
+  assert.equal(score.measures, 4);
+});
+
+test('a soft intro is kept, not trimmed away', () => {
+  const beat = 0.5, t0 = 1.0;
+  const buf = render(t0 + 20 * beat + 1, (b) => {
+    [60, 64, 67, 72].forEach((m, k) => pluck(b, t0 + k * beat, beat, m, 0.04)); // quiet single notes
+    let t = t0 + 4 * beat;
+    for (const ch of [[48, 60, 64, 67], [45, 57, 60, 64], [41, 57, 60, 65], [43, 55, 59, 62]]) {
+      for (let k = 0; k < 4; k++) { for (const m of ch) pluck(b, t, beat, m, 0.18); t += beat; }
+    }
+  });
+  const F = extractFeatures(buf, SR, { minF: 50, maxF: 2000 });
+  const s = transcribe(F, { instrument: 'piano', melody: true, beatsPerBar: 4, tempo: 120 });
+  assert.equal(s.measures, 5, `bars ${s.measures}`);
+  assert.ok(s.startTrimmed <= 1.05, `score starts ${s.startTrimmed}s in`);
+  assert.deepEqual(s.notes.slice(0, 4).map((n) => n.midi), [60, 64, 67, 72], `got ${s.notes.slice(0, 4).map((n) => n.midi)}`);
+});

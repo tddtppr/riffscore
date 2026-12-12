@@ -35,6 +35,9 @@
           <label class="field">Instrument
             <select id="instrument"></select>
           </label>
+          <label class="field" id="countdown-field">Countdown
+            <select id="countdown"><option value="0">Off</option><option value="3">3 s</option><option value="5">5 s</option></select>
+          </label>
           <label class="check"><input type="checkbox" id="metro-on"> Metronome</label>
           <label class="inline check" id="metro-opts" hidden>
             <input type="number" id="metro-bpm" value="100" min="40" max="240" aria-label="Metronome BPM"> BPM
@@ -227,6 +230,7 @@
         <li>Riff Score guesses the <b>tempo, time signature, key, chords and melody</b> and shows a lead sheet.</li>
         <li>Press <b>▶</b> to hear your <b>Recording</b> or the <b>Transcription</b>, and follow along on the score. Tap a bar to jump there; use <b>⟲ Loop</b> to repeat bars while you practise.</li>
         <li>Fix things with <b>Tempo</b>, <b>Time</b> and <b>Adjust</b> (key, rhythm, chord spacing, bar lines). Tap a chord to change it.</li>
+        <li>After you tap <b>Record</b>, a short <b>countdown</b> (3, 2, 1) gives you time to get ready; start playing when it says <b>Play!</b> Bar 1 starts on your first note. Set the countdown under the Record button, or use the metronome's count-in.</li>
         <li>The score starts at the bar of your first note or chord and ends at the bar of your last, so the pauses around them are left out. Change it with <b>Adjust → Start</b> and <b>Last bar</b>.</li>
         <li><b>⟲ Loop</b> repeats a bar while you practise: tap bars or type them, or loop the <b>Whole piece</b>. <b>Add repeat</b> puts repeat signs around the looped bars in the score; set how many times in <b>Adjust → Repeats</b>.</li>
         <li>Open the <b>Tuner</b> under the Record button to tune up first. It only listens while it's open.</li>

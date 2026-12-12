@@ -1,7 +1,7 @@
 // Riff Score UI controller: views, recording, analysis, score controls,
 // export, library (auto-saved). Playback lives in transport.js.
 
-import { startRecording, decodeToMono, playNote, audioContext } from './audio.js';
+import { startRecording, decodeToMono, playNote, audioContext, cue } from './audio.js';
 import { transcribe, DEFAULT_OPTIONS } from './transcribe.js';
 import { extractFeatures } from './analysis.js';
 import { renderScore } from './render.js';
@@ -38,6 +38,8 @@ $('instrument').value = localStorage.getItem('riffscore.instrument') || 'piano';
 $('metro-on').checked = localStorage.getItem('riffscore.metro') === '1';
 $('metro-bpm').value = localStorage.getItem('riffscore.bpm') || 100;
 $('metro-opts').hidden = !$('metro-on').checked;
+$('countdown').value = localStorage.getItem('riffscore.countdown') ?? '3';
+$('countdown-field').hidden = $('metro-on').checked; // the metronome has its own count-in
 $('key-sel').add(new Option('Auto', 'auto'));
 for (const k of ALL_KEYS) $('key-sel').add(new Option(k.name, k.name));
 $('diagrams-on').checked = localStorage.getItem('riffscore.diagrams') !== '0';
@@ -121,8 +123,10 @@ $('help-btn').addEventListener('click', () => $('help-dlg').showModal());
 
 // ---------- Recording ----------
 
+$('countdown').addEventListener('change', () => localStorage.setItem('riffscore.countdown', $('countdown').value));
 $('metro-on').addEventListener('change', () => {
   $('metro-opts').hidden = !$('metro-on').checked;
+  $('countdown-field').hidden = $('metro-on').checked;
   localStorage.setItem('riffscore.metro', $('metro-on').checked ? '1' : '0');
 });
 $('instrument').addEventListener('change', () => {
@@ -153,9 +157,13 @@ function onLevel(v) {
 }
 
 let timerId = 0;
+let countdown = null; // {timer} while counting down before recording
 function resetRecorderUI() {
   const btn = $('rec-btn');
   clearInterval(timerId);
+  if (countdown) { clearInterval(countdown.timer); countdown = null; }
+  btn.setAttribute('aria-label', 'Start recording');
+  $('rec-time').textContent = '0:00';
   recStart = 0;
   levels.length = 0;
   btn.disabled = false;
@@ -167,12 +175,19 @@ function resetRecorderUI() {
 
 $('rec-btn').addEventListener('click', async () => {
   const btn = $('rec-btn');
+  if (state.recorder && countdown) { // tapped during the countdown: cancel
+    const rec = state.recorder;
+    state.recorder = null;
+    resetRecorderUI();
+    rec.stop();
+    return;
+  }
   if (state.recorder) {
     const rec = state.recorder;
     state.recorder = null;
     resetRecorderUI();
     const blob = await rec.stop();
-    loadBlob(blob, { metronome: rec.metronome });
+    loadBlob(blob, { metronome: rec.metronome, skip: rec.skip || 0 });
     return;
   }
   transport.pause();
@@ -181,25 +196,58 @@ $('rec-btn').addEventListener('click', async () => {
   const bpm = Math.max(40, Math.min(240, Number($('metro-bpm').value) || 100));
   const metronome = useMetro ? { bpm, beatsPerBar: Number($('metro-meter').value), countIn: true } : null;
   if (useMetro) localStorage.setItem('riffscore.bpm', bpm);
+  const seconds = metronome ? 0 : Number($('countdown').value) || 0;
+  let rec = null, startedAt = 0, skip = 0;
+  // Recording for real: the timer runs from here, and this is where bar 1 is looked for.
+  const goLive = () => {
+    if (countdown) { clearInterval(countdown.timer); countdown = null; }
+    btn.classList.remove('counting');
+    btn.classList.add('recording');
+    btn.textContent = seconds ? 'Play!' : 'Stop';
+    if (seconds) setTimeout(() => { if (btn.classList.contains('recording')) btn.textContent = 'Stop'; }, 700);
+    btn.setAttribute('aria-label', 'Stop recording');
+    btn.disabled = false;
+    recStart = performance.now();
+    // The mic has been running through the countdown; ignore that part (a little
+    // slack in case the first note comes in just before "Play!").
+    skip = seconds ? Math.max(0, (recStart - startedAt) / 1000 - 0.3) : 0;
+    if (rec) rec.skip = skip;
+    timerId = setInterval(() => {
+      const s = Math.floor((performance.now() - recStart) / 1000);
+      $('rec-time').textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+    }, 250);
+  };
+  const showCount = (n) => {
+    btn.classList.add('counting');
+    btn.textContent = String(n);
+    $('rec-time').textContent = 'Get ready…';
+  };
   try {
     btn.disabled = true;
-    if (metronome) { btn.classList.add('counting'); btn.textContent = 'Count-in…'; }
-    const rec = await startRecording({
+    if (metronome) { btn.classList.add('counting'); btn.textContent = '…'; }
+    rec = await startRecording({
       metronome,
       onLevel,
+      onCount: (n) => { showCount(n); btn.setAttribute('aria-label', `Count-in ${n}`); },
       onStart: () => {
-        btn.classList.remove('counting');
-        btn.classList.add('recording');
-        btn.textContent = 'Stop';
+        startedAt = performance.now();
+        if (!seconds) { goLive(); return; }
+        // Countdown: the mic is already recording, so the first note can't be clipped.
+        let left = seconds;
         btn.disabled = false;
-        recStart = performance.now();
-        timerId = setInterval(() => {
-          const s = Math.floor((performance.now() - recStart) / 1000);
-          $('rec-time').textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
-        }, 250);
+        btn.setAttribute('aria-label', 'Cancel countdown');
+        showCount(left); cue(left === 1);
+        countdown = {
+          timer: setInterval(() => {
+            left -= 1;
+            if (left <= 0) { goLive(); return; }
+            showCount(left); cue(left === 1);
+          }, 1000),
+        };
       },
     });
     rec.metronome = metronome;
+    rec.skip = skip;
     state.recorder = rec;
   } catch (err) {
     resetRecorderUI();
@@ -213,7 +261,7 @@ $('file-in').addEventListener('change', (e) => {
   e.target.value = '';
 });
 
-async function loadBlob(blob, { metronome = null, title = '', settings = null, id = null, created = 0 } = {}) {
+async function loadBlob(blob, { metronome = null, title = '', settings = null, id = null, created = 0, skip = 0 } = {}) {
   transport.halt();
   setEditing(false);
   $('trim-note').hidden = true;
@@ -224,9 +272,11 @@ async function loadBlob(blob, { metronome = null, title = '', settings = null, i
   state.blob = blob;
   state.features = null;
   state.settings = settings
-    ? { ...DEFAULT_OPTIONS, ...settings }
+    // Takes saved before bar 1 was anchored to the first note keep their old bar lines.
+    ? { ...DEFAULT_OPTIONS, ...('anchor' in settings ? {} : { anchor: false }), ...settings }
     : {
       ...DEFAULT_OPTIONS,
+      skip, // seconds of countdown at the start of the recording
       chordEdits: {},
       instrument: $('instrument').value,
       tempo: metronome ? metronome.bpm : 0,

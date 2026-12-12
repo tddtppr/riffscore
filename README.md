@@ -36,7 +36,7 @@ Riff Score listens to something you play on piano, guitar, bass or anything else
 ## Quick start
 
 1. Open **[the app](https://riffscore.pasky.dev)** (on your phone: Share → *Add to Home Screen* to install it).
-2. Pick your instrument and press **Record**. Play, then press **Stop**. You can also *open an audio file*.
+2. Pick your instrument and press **Record**. After a short countdown (3, 2, 1), start playing when it says **Play!**, then press **Stop**. Bar 1 starts on your first note. You can also *open an audio file*.
 3. Your lead sheet appears. Press **▶** to hear your **Recording** or the **Transcription**, then:
    - tap a bar to jump there, or press **⟲ Loop** and tap (or type) bars to repeat them; **Whole piece** loops everything, and **Add repeat** writes repeat signs into the score;
    - tap a chord to change it;

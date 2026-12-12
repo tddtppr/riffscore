@@ -26,15 +26,28 @@ function click(ac, time, accent) {
   osc.start(time); osc.stop(time + 0.06);
 }
 
+/** A short, soft beep for the countdown before recording. */
+export function cue(high = false) {
+  const ac = audioContext(), t = ac.currentTime + 0.01;
+  const osc = ac.createOscillator(), g = ac.createGain();
+  osc.frequency.value = high ? 880 : 660;
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(0.25, t + 0.005);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + 0.12);
+  osc.connect(g).connect(ac.destination);
+  osc.start(t); osc.stop(t + 0.14);
+}
+
 /**
  * Start recording. Returns a controller with stop() → Promise<Blob>.
  * @param {{metronome?: {bpm:number, beatsPerBar:number, countIn:boolean}, onLevel?:(v:number)=>void, onStart?:()=>void}} o
  */
-export async function startRecording({ metronome, onLevel, onStart } = {}) {
+export async function startRecording({ metronome, onLevel, onStart, onCount } = {}) {
+  // Create/resume audio during the tap: browsers (iOS especially) only allow it then.
+  const ac = audioContext();
   const stream = await navigator.mediaDevices.getUserMedia({
     audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
   });
-  const ac = audioContext();
   const src = ac.createMediaStreamSource(stream);
   const analyser = ac.createAnalyser();
   analyser.fftSize = 1024;
@@ -66,6 +79,11 @@ export async function startRecording({ metronome, onLevel, onStart } = {}) {
     const schedule = () => {
       while (next < ac.currentTime + 0.2) {
         click(ac, next, n % metronome.beatsPerBar === 0);
+        // Show the count-in beats (4, 3, 2, 1) in time with the clicks.
+        if (onCount && n < countBeats) {
+          const left = countBeats - n;
+          setTimeout(() => onCount(left), Math.max(0, (next - ac.currentTime) * 1000));
+        }
         next += period; n++;
       }
     };

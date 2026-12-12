@@ -76,7 +76,7 @@ button.btn.small { padding: 5px 9px; font-size: 0.85rem; }
 .rec-btn:active { transform: scale(0.96); }
 .rec-btn:disabled { opacity: 0.6; }
 .rec-btn.recording { border-radius: 28px; animation: pulse 1.4s ease-in-out infinite; opacity: 1; }
-.rec-btn.counting { background: #e28a3b; }
+.rec-btn.counting { background: #e28a3b; font-size: 2.6rem; font-family: Georgia, "Times New Roman", serif; }
 @keyframes pulse { 50% { box-shadow: 0 6px 34px rgb(214 69 47 / 0.6); } }
 .rec-time { font-variant-numeric: tabular-nums; font-size: 1.4rem; font-weight: 600; }
 #meter { width: min(320px, 80vw); height: 10px; border-radius: 5px; background: var(--bg); }
