@@ -101,6 +101,10 @@ npm test       # synthesizes audio and checks tempo, meter, chords, melody, expo
 
 ## License
 
-Riff Score is free and open source under the [GNU Affero General Public License v3.0](LICENSE) (AGPL-3.0). You can use, study, change and share it. If you distribute it, or run a changed version as an online service, you must share your source code under the same license.
+Copyright © 2026 Riff Score contributors.
+
+Riff Score is free and open source under the [GNU Affero General Public License v3.0](LICENSE) (AGPL-3.0). You can use, study, change and share it. If you distribute it, or run a changed version as an online service, you must share your complete source code under the same license.
+
+**Name and logo.** The license covers the code, not the Riff Score name or logo. You're welcome to fork the project, but please give your version a different name and logo so people don't confuse it with this one.
 
 The instrument samples in [`sounds/`](sounds) come from the FluidR3 GM soundfont (Frank Wen) via [midi-js-soundfonts](https://github.com/gleitz/midi-js-soundfonts), under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/us/). See [`sounds/README.md`](sounds/README.md).

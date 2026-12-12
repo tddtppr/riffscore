@@ -39,4 +39,11 @@ The microphone only works on `localhost` or over `https://`. To try it on your p
 - **Keep it accessible and mobile-first.** Check the UI at phone width, and keep controls usable by keyboard.
 - **Bug reports:** a short audio clip that transcribes badly is the most useful thing you can attach.
 
-By contributing, you agree that your contributions are licensed under the [AGPL-3.0](LICENSE).
+## Licensing your contribution
+
+Riff Score is licensed under the [AGPL-3.0](LICENSE). Before your first pull request is merged, please read the [Contributor License Agreement](CLA.md) and confirm it by ticking the box in the pull request template. In short:
+
+- You keep the copyright to your work.
+- Your contribution is shared with everyone under the AGPL-3.0.
+- You also give the project maintainer permission to use it under other terms. That keeps options open later, for example offering hosted sharing and collaboration features, without having to track down every past contributor.
+- You confirm the work is yours to contribute.
