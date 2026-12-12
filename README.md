@@ -3,7 +3,7 @@
 <p align="center"><b>Record a riff. Get a rough lead sheet.</b></p>
 
 <p align="center">
-  <a href="http://riffscore.pasky.dev"><b>Open the app →</b></a> ·
+  <a href="https://riffscore.pasky.dev"><b>Open the app →</b></a> ·
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-AGPL--3.0-blue.svg" alt="License: AGPL-3.0" align="center"></a>
 </p>
 
@@ -33,7 +33,7 @@ Riff Score listens to something you play on piano, guitar, bass or anything else
 
 ## Quick start
 
-1. Open **[the app](http://riffscore.pasky.dev)** (on your phone: Share → *Add to Home Screen* to install it).
+1. Open **[the app](https://riffscore.pasky.dev)** (on your phone: Share → *Add to Home Screen* to install it).
 2. Pick your instrument and press **Record**. Play, then press **Stop**. You can also *open an audio file*.
 3. Your lead sheet appears. Press **▶** to hear your **Recording** or the **Transcription**, then:
    - tap a bar to jump there, or press **⟲ Loop** and tap bars to repeat them;
