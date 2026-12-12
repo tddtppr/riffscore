@@ -16,16 +16,21 @@
 </head>
 <body>
   <header class="top">
-    <div class="brand"><img src="icons/icon.svg" alt="">Riff Score</div>
+    <img class="logo" src="icons/logo.svg" alt="Riff Score" width="118" height="33">
     <nav class="tabs" aria-label="Views">
       <button data-view="record" class="active">Record</button>
+      <button data-view="score" id="tab-score" hidden>Score</button>
       <button data-view="library">Library</button>
     </nav>
+    <button class="icon-btn" id="help-btn" aria-label="Help" title="Help">?</button>
   </header>
 
   <main>
+    <div id="busy" class="busy" hidden><div class="spinner"></div><span id="busy-text">Analyzing…</span></div>
+
+    <!-- Record -->
     <section id="view-record">
-      <div class="card recorder no-print" id="recorder">
+      <div class="card recorder">
         <div class="rec-options">
           <label class="field">Instrument
             <select id="instrument"></select>
@@ -41,85 +46,69 @@
         <button class="rec-btn" id="rec-btn" aria-label="Start recording">Record</button>
         <div class="rec-time" id="rec-time">0:00</div>
         <canvas id="meter" width="320" height="10" aria-hidden="true"></canvas>
+        <p class="rec-warn" id="rec-warn" role="status" hidden></p>
         <p class="file-open">or <label>open an audio file<input type="file" id="file-in" accept="audio/*" hidden></label></p>
-        <p class="hint">Tip: play close to the mic in a quiet room. Single-note lines give the best melody; for strummed parts, turn off Transcribe melody for a clean chord chart.</p>
-      </div>
-
-      <div id="busy" class="busy no-print" hidden><div class="spinner"></div><span id="busy-text">Analyzing…</span></div>
-
-      <div id="result" hidden>
-        <div class="card no-print">
-          <input id="title" class="title-input" type="text" placeholder="Untitled riff" aria-label="Title">
-          <audio id="player" controls></audio>
-          <div class="controls-grid">
-            <label class="field">Tempo (BPM)
-              <span class="inline"><input type="number" id="tempo" min="30" max="260"><button class="btn small" id="tempo-auto" title="Detect automatically">Auto</button></span>
-            </label>
-            <label class="field">Time
-              <select id="meter-sel">
-                <option value="0">Auto</option><option value="4">4/4</option><option value="3">3/4</option><option value="2">2/4</option>
-              </select>
-            </label>
-            <label class="field">Key <select id="key-sel"></select></label>
-            <label class="field">Rhythm
-              <select id="grid-sel"><option value="2">8th notes</option><option value="4">16th notes</option></select>
-            </label>
-            <label class="field">Chords every
-              <select id="chord-sel"><option value="beat">Beat</option><option value="half">Half bar</option><option value="bar">Bar</option></select>
-            </label>
-            <label class="field">Bar lines
-              <span class="inline"><button class="btn small" id="shift-left" aria-label="Shift bar lines earlier">◀</button><button class="btn small" id="shift-right" aria-label="Shift bar lines later">▶</button></span>
-            </label>
-            <label class="check"><input type="checkbox" id="melody-on" checked> Transcribe melody</label>
-            <label class="check"><input type="checkbox" id="diagrams-on" checked> Guitar chord diagrams</label>
-          </div>
-          <p class="detected" id="detected"></p>
-          <div class="playback">
-            <button class="btn primary" id="play-btn">▶ Play transcription</button>
-            <span class="play-opts">
-              <label class="check"><input type="checkbox" id="play-melody" checked> Melody</label>
-              <label class="check"><input type="checkbox" id="play-chords" checked> Chords</label>
-              <select id="play-sound" aria-label="Playback sound">
-                <option value="samples">Instrument sounds</option>
-                <option value="synth">Simple synth</option>
-              </select>
-            </span>
-          </div>
-          <div class="actions">
-            <button class="btn" id="save-btn">Save</button>
-            <button class="btn" id="xml-btn">MusicXML</button>
-            <button class="btn" id="midi-btn">MIDI</button>
-            <button class="btn" id="pdf-btn">PDF / Print</button>
-            <button class="btn" id="json-btn">JSON</button>
-            <button class="btn" id="new-btn">New recording</button>
-          </div>
-        </div>
-
-        <div class="now no-print" id="now" hidden>
-          <div class="now-diagram" id="now-diagram"></div>
-          <div class="now-info">
-            <div class="now-source" id="now-source">Transcription</div>
-            <div class="now-chord" id="now-chord">–</div>
-            <div class="now-pos" id="now-pos"></div>
-          </div>
-          <div class="now-time">
-            <span id="now-time">0:00 / 0:00</span>
-            <div class="now-bar"><div id="now-progress"></div></div>
-          </div>
-          <button class="btn small" id="now-stop" aria-label="Stop playback">■</button>
-        </div>
-
-        <div class="sheet" id="sheet">
-          <div class="sheet-head">
-            <h2 id="sheet-title"></h2>
-            <div class="sheet-meta" id="sheet-meta"></div>
-          </div>
-          <div id="score"></div>
-        </div>
-        <p class="hint no-print" style="margin-top:8px">Tap a chord symbol to change it. Tap a bar to play from there.</p>
+        <p class="hint">Single-note lines give the best melody. For strummed parts, the chord chart is the useful part.</p>
       </div>
     </section>
 
+    <!-- Score -->
+    <section id="view-score" hidden>
+      <div class="toolbar no-print">
+        <label class="field">Tempo
+          <span class="inline"><input type="number" id="tempo" min="30" max="260"><button class="btn small" id="tempo-auto" title="Detect automatically">Auto</button></span>
+        </label>
+        <label class="field">Time
+          <select id="meter-sel">
+            <option value="0">Auto</option><option value="4">4/4</option><option value="3">3/4</option><option value="2">2/4</option>
+          </select>
+        </label>
+        <label class="check"><input type="checkbox" id="melody-on" checked> Melody</label>
+        <span class="spacer"></span>
+        <button class="btn" id="adjust-btn" aria-expanded="false" aria-controls="adjust">Adjust ▾</button>
+        <div class="menu">
+          <button class="btn primary" id="export-btn" aria-haspopup="true" aria-expanded="false">Export ▾</button>
+          <div class="menu-list" id="export-menu" role="menu" hidden>
+            <button role="menuitem" data-export="pdf">PDF / Print</button>
+            <button role="menuitem" data-export="musicxml">MusicXML <small>MuseScore, Sibelius…</small></button>
+            <button role="menuitem" data-export="midi">MIDI</button>
+            <button role="menuitem" data-export="json">JSON</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card adjust no-print" id="adjust" hidden>
+        <div class="controls-grid">
+          <label class="field">Instrument <select id="instrument-adj"></select></label>
+          <label class="field">Key <select id="key-sel"></select></label>
+          <label class="field">Rhythm
+            <select id="grid-sel"><option value="2">8th notes</option><option value="4">16th notes</option></select>
+          </label>
+          <label class="field">Chords every
+            <select id="chord-sel"><option value="beat">Beat</option><option value="half">Half bar</option><option value="bar">Bar</option></select>
+          </label>
+          <label class="field">Bar lines
+            <span class="inline"><button class="btn small" id="shift-left" aria-label="Shift bar lines earlier">◀</button><button class="btn small" id="shift-right" aria-label="Shift bar lines later">▶</button></span>
+          </label>
+          <label class="field">Playback sound
+            <select id="play-sound"><option value="samples">Instruments</option><option value="synth">Simple synth</option></select>
+          </label>
+          <label class="check"><input type="checkbox" id="diagrams-on" checked> Guitar chord diagrams</label>
+        </div>
+        <p class="detected" id="detected"></p>
+      </div>
+
+      <div class="sheet" id="sheet">
+        <div class="sheet-head">
+          <input id="title" class="sheet-title" type="text" placeholder="Untitled riff" aria-label="Title" spellcheck="false">
+          <div class="sheet-meta" id="sheet-meta"></div>
+        </div>
+        <div id="score"></div>
+      </div>
+      <p class="hint no-print score-hint">Tap a bar to play from there · tap a chord to change it · <span id="save-status"></span></p>
+    </section>
+
+    <!-- Library -->
     <section id="view-library" hidden>
       <div class="card">
         <ul class="library-list" id="library-list"></ul>
@@ -128,6 +117,86 @@
   </main>
 
   <footer class="about">Riff Score runs entirely in your browser. Recordings never leave your device. · Free &amp; open source (<a href="https://github.com/tddtppr/riffscore/blob/main/LICENSE">AGPL-3.0</a>) · <a href="https://github.com/tddtppr/riffscore" id="repo-link">Source on GitHub</a></footer>
+
+  <!-- Transport (score view) -->
+  <div class="transport no-print" id="transport" hidden>
+    <div class="tp-inner">
+      <div class="tp-row">
+        <button class="tp-play" id="tp-play" aria-label="Play">▶</button>
+        <div class="seg" id="tp-source" role="group" aria-label="Play">
+          <button data-src="audio">Recording</button>
+          <button data-src="synth">Transcription</button>
+        </div>
+        <span class="spacer"></span>
+        <div class="tp-chord"><span id="tp-diagram"></span><span id="tp-chord">–</span></div>
+      </div>
+      <div class="tp-row">
+        <span class="tp-time" id="tp-time">0:00</span>
+        <input type="range" id="tp-seek" min="0" max="16" step="0.25" value="0" aria-label="Position">
+        <span class="tp-time" id="tp-total">0:00</span>
+        <button class="btn small tp-loop" id="tp-loop" aria-pressed="false" title="Loop bars">⟲ Loop</button>
+      </div>
+      <div class="tp-row tp-sub">
+        <span id="tp-pos"></span>
+        <span id="tp-mix" hidden>
+          <label class="check"><input type="checkbox" id="play-melody" checked> Melody</label>
+          <label class="check"><input type="checkbox" id="play-chords" checked> Chords</label>
+        </span>
+        <span class="tp-loopinfo" id="tp-loopinfo"></span>
+      </div>
+    </div>
+  </div>
+  <audio id="player" preload="auto" hidden></audio>
+
+  <!-- Chord picker -->
+  <dialog id="chord-dlg" class="dlg">
+    <form method="dialog">
+      <div class="cp-head">
+        <div id="cp-preview"></div>
+        <div><div class="cp-name" id="cp-name">C</div><div class="cp-bar" id="cp-bar"></div></div>
+      </div>
+      <div class="cp-label">Root</div>
+      <div class="chips" id="cp-roots"></div>
+      <div class="cp-label">Type</div>
+      <div class="chips" id="cp-quals"></div>
+      <div class="chips"><button type="button" class="chip" id="cp-nc">No chord</button></div>
+      <div class="dlg-actions">
+        <button value="reset" class="btn small" id="cp-reset">Use detected</button>
+        <span class="spacer"></span>
+        <button value="cancel" class="btn">Cancel</button>
+        <button value="ok" class="btn primary">Apply</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Help -->
+  <dialog id="help-dlg" class="dlg help">
+    <form method="dialog">
+      <h2>How to use Riff Score</h2>
+      <ol>
+        <li><b>Record</b> a riff (or open an audio file). Pick your instrument first; turn on the metronome if you want a locked tempo.</li>
+        <li>Riff Score guesses the <b>tempo, time signature, key, chords and melody</b> and shows a lead sheet.</li>
+        <li>Press <b>▶</b> to hear your <b>Recording</b> or the <b>Transcription</b>, and follow along on the score. Tap a bar to jump there; use <b>⟲ Loop</b> to repeat bars while you practise.</li>
+        <li>Fix things with <b>Tempo</b>, <b>Time</b> and <b>Adjust</b> (key, rhythm, chord spacing, bar lines). Tap a chord to change it.</li>
+        <li><b>Export</b> as PDF, MusicXML (MuseScore, Sibelius, Finale, Dorico, Guitar Pro), MIDI or JSON. Everything is saved to your <b>Library</b> automatically.</li>
+      </ol>
+      <h3>Tips</h3>
+      <ul>
+        <li>Play close to the mic in a quiet room. Watch for the “too quiet / too loud” hints while recording.</li>
+        <li>Melody detection follows one note at a time: single-note lines work best.</li>
+        <li>If bar lines land in the wrong place, use <b>Adjust → Bar lines ◀ ▶</b>.</li>
+      </ul>
+      <h3>Troubleshooting</h3>
+      <ul>
+        <li><b>No sound on iPhone?</b> Turn off the silent switch: it mutes web audio.</li>
+        <li><b>Microphone blocked?</b> Allow microphone access for this site in your browser settings. Recording needs a secure (https) connection.</li>
+        <li><b>Recording with the metronome?</b> Use headphones so the clicks don't end up in the recording.</li>
+      </ul>
+      <p class="hint">Recordings stay on this device. Riff Score is free and open source (AGPL-3.0).</p>
+      <div class="dlg-actions"><span class="spacer"></span><button value="close" class="btn primary">Got it</button></div>
+    </form>
+  </dialog>
+
   <div class="toast" id="toast" role="status" hidden></div>
 </body>
 </html>

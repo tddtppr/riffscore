@@ -1,34 +1,67 @@
-# Riff Score
+<p align="center"><img src="icons/logo.svg" alt="Riff Score" width="320"></p>
 
-[![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-blue.svg)](LICENSE) · **[Open the app →](http://riffscore.pasky.dev)**
+<p align="center"><b>Record a riff. Get a rough lead sheet.</b></p>
 
-**Record a riff. Get a rough lead sheet.**
+<p align="center">
+  <a href="http://riffscore.pasky.dev"><b>Open the app →</b></a> ·
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-AGPL--3.0-blue.svg" alt="License: AGPL-3.0" align="center"></a>
+</p>
 
-Riff Score listens to something you play on piano, guitar, bass or anything else through your microphone and makes a best guess at its **tempo, time signature, key, chords and melody**. You can then save it as **MusicXML, MIDI, PDF or JSON** for later. It's a musical notepad, not a precise transcription tool.
+Riff Score listens to something you play on piano, guitar, bass or anything else through your microphone and makes a best guess at its **tempo, time signature, key, chords and melody**. You can follow along, loop sections to practise, fix what it got wrong, and export **PDF, MusicXML, MIDI or JSON**. It's a musical notepad, not a precise transcription tool.
 
-- **Zero dependencies, no build step.** Plain HTML, CSS and JavaScript modules, about 100 KB of code.
-- **Private.** Everything runs in your browser and recordings never leave your device.
-- **Sampled playback.** About 1.5 MB of open-source instrument samples are fetched only when you press Play, then cached for offline use.
-- **Installable.** It's a Progressive Web App, so you can add it to your phone's home screen and use it offline.
+<p align="center">
+  <img src="docs/screenshot-desktop.png" alt="Riff Score showing a lead sheet with chord diagrams, a highlighted loop and the playback bar" width="720">
+</p>
 
-## Using it
+## Features
 
-1. Pick your instrument. If you want a locked tempo, turn on the metronome (it gives you a one-bar count-in).
-2. Press **Record**, play, and press **Stop**. You can also open an existing audio file.
-3. Each chord symbol gets a guitar chord diagram above it: open shapes where common, otherwise movable E- or A-shape barre chords. You can switch the diagrams off. Fix anything the analysis got wrong: tempo, time signature, key, rhythm grid (8ths or 16ths), how often chords can change, and where the bar lines fall. Tap a chord symbol to rename it.
-4. Press **Play transcription** to compare it with your recording. You can hear it on sampled instruments (piano, steel guitar, finger bass or choir, to match your instrument) or a simple synth, and turn the melody and chords on or off. Then export:
-   - **MusicXML** opens in MuseScore, Finale, Sibelius, Dorico, Guitar Pro and others.
-   - **MIDI** has a melody track and a chord track.
-   - **PDF / Print** prints a clean lead sheet (use "Save as PDF" in the print dialog).
-   - **JSON** is the raw transcription data.
-   While anything plays (your recording or the transcription), the score follows along: the current notes and chord light up, a playhead moves through the bar, and a pinned panel shows the time, bar and beat, and the current chord with its guitar diagram. Tap any bar to play from there.
-5. **Save** keeps the take (audio and settings) in your on-device library.
+- **Lead sheet from a recording:** chord symbols, melody, key and time signature.
+- **Guitar chord diagrams** above every chord.
+- **Follow along:** play your recording or the transcription, and the current notes and chord light up.
+- **Loop** any range of bars while you practise.
+- **Edit chords** with a tap, and adjust tempo, meter, key, rhythm and bar lines.
+- **Export** to MuseScore, Sibelius, Finale, Dorico or Guitar Pro (MusicXML), to MIDI, or print to PDF.
+- **Private and offline:** everything runs in your browser, recordings never leave your device, and your takes are saved automatically in an on-device library.
+- **Lightweight:** no dependencies and no build step, about 100 KB of plain JavaScript. Installable on your phone as an app (PWA).
+
+<p align="center">
+  <img src="docs/screenshot-mobile.png" alt="Riff Score on a phone, looping bars 3–4" width="260">
+  &nbsp;&nbsp;
+  <img src="docs/screenshot-chord-picker.png" alt="Chord picker with a live guitar diagram" width="260">
+</p>
+
+## Quick start
+
+1. Open **[the app](http://riffscore.pasky.dev)** (on your phone: Share → *Add to Home Screen* to install it).
+2. Pick your instrument and press **Record**. Play, then press **Stop**. You can also *open an audio file*.
+3. Your lead sheet appears. Press **▶** to hear your **Recording** or the **Transcription**, then:
+   - tap a bar to jump there, or press **⟲ Loop** and tap bars to repeat them;
+   - tap a chord to change it;
+   - use **Tempo**, **Time**, **Melody** and **Adjust** to fix the analysis;
+   - press **Export** for PDF, MusicXML, MIDI or JSON.
+4. Everything is saved to the **Library** automatically.
 
 ### Tips for better results
 
-- Record close to the mic in a quiet room. Headphones help when the metronome is on.
-- Melody detection is **monophonic**, so single-note lines work best. For strummed or comped parts, untick **Transcribe melody** to get a clean chord chart with rhythm slashes.
-- If the bar lines land in the wrong place, nudge them with the ◀ ▶ buttons.
+- Play close to the mic in a quiet room. Watch for the *too quiet / too loud* hints while recording.
+- Turn on the **metronome** if you want an exact tempo (you get a one-bar count-in). Wear headphones so the clicks stay out of the recording.
+- Melody detection follows **one note at a time**, so single-note lines work best. For strummed or comped parts, untick **Melody** to get a clean chord chart with rhythm slashes.
+- If the bar lines land in the wrong place, use **Adjust → Bar lines ◀ ▶**.
+
+## Troubleshooting
+
+| Problem | Fix |
+|---|---|
+| No sound on iPhone | Turn off the silent switch: iOS mutes web audio when it's on. |
+| “Microphone permission was denied” | Allow the microphone for this site in your browser or system settings, then reload. |
+| Record button does nothing | Recording needs a secure (`https://`) page or `localhost`. |
+| Metronome clicks in the transcription | Use headphones while recording with the metronome. |
+| Wrong tempo (double or half) | Type the right tempo in **Tempo**, or record with the metronome. |
+| Chords change in odd places | Try **Adjust → Chords every → Bar**, or tap a chord to fix it. |
+| Melody looks messy | Melody works best on single-note lines. Untick **Melody** for chord-only parts. |
+| Changes don't show after an update | Reload the page twice; the offline cache updates in the background. |
+
+Still stuck, or did a transcription come out badly wrong? [Open an issue](https://github.com/tddtppr/riffscore/issues/new/choose). A short audio clip helps a lot.
 
 ## How it works
 
@@ -38,42 +71,34 @@ All the analysis is plain DSP in [`js/`](js). There's no machine learning and no
 |------|--------|------|
 | Features | Windowed-sinc resampling to 22.05 kHz, then STFT spectral flux (onsets), peak-picked chroma and bass chroma, RMS | `analysis.js` |
 | Pitch | McLeod Pitch Method (NSDF via FFT autocorrelation) | `analysis.js` |
-| Tempo & beats | Onset autocorrelation with a tempo prior, plus a dynamic-programming beat tracker (Ellis 2007), or a rigid grid when you record with the metronome | `transcribe.js` |
+| Tempo & beats | Onset autocorrelation with a tempo prior, plus a dynamic-programming beat tracker (Ellis 2007), or a rigid grid with the metronome | `transcribe.js` |
 | Meter | Per-beat accents (onset, bass and loudness rises, harmonic change) tested against 3/4 and 4/4 phases | `transcribe.js` |
 | Chords | Cosine match against maj, min, 7, maj7, m7, dim, sus4 and power-chord templates, smoothed with Viterbi | `transcribe.js` |
 | Melody | Pitch-track segmentation, quantized to the beat grid | `transcribe.js` |
 | Key | Krumhansl–Kessler profiles | `theory.js` |
-| Playback | Sparse sampler (≤1 semitone pitch shift) with a synth fallback | `sampler.js`, `audio.js` |
-| Score following | Beat-time map from the beat tracker drives highlighting during recording playback | `transcribe.js`, `follow.js` |
+| Playback & looping | Sparse sampler (≤1 semitone pitch shift) with a synth fallback; a beat-time map aligns the recording with the score | `transport.js`, `sampler.js`, `audio.js` |
 | Chord diagrams | Open-shape dictionary plus E/A-shape barre forms | `guitar.js` |
 | Output | SVG notation renderer, MusicXML 4.0 writer, Standard MIDI File writer | `render.js`, `musicxml.js`, `midi.js` |
 
-## Development
+## Contributing
 
-You only need Node.js 18+ for the dev server and tests. The app itself needs nothing.
+Contributions are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for how to run it locally and how the code is organized. In short:
 
 ```sh
-npm start      # http://localhost:8000
-npm test       # synthesizes audio and checks tempo, meter, chords, melody and exports
+npm start      # dev server at http://localhost:8000 (no install needed)
+npm test       # synthesizes audio and checks tempo, meter, chords, melody, exports and chord shapes
 ```
 
-The microphone only works on `localhost` or over HTTPS.
+## Roadmap
 
-## Deploying (GitHub Pages)
-
-Go to repository **Settings → Pages**, choose **Deploy from a branch**, then pick `main` and `/ (root)`. The app will be served at `https://<user>.github.io/riffscore/`.
-
-When you change any app file, bump `CACHE` in `sw.js` so installed copies pick up the update.
-
-## Roadmap ideas
-
-- Wrap as a native iOS/Android app with [Capacitor](https://capacitorjs.com/)
-- Polyphonic note detection, so chords and melody can come from the same take
-- 6/8 and other compound meters, triplets
-- Guitar chord diagrams and tab output
+- **Multitrack arrangements:** record new parts over earlier ones (with headphones), with automatic latency alignment, loop recording, and multi-part MusicXML/MIDI.
+- Polyphonic note detection, so chords and melody can come from the same take.
+- 6/8 and other compound meters; triplets.
+- Guitar tab output.
+- Optional native iOS/Android wrapper with [Capacitor](https://capacitorjs.com/).
 
 ## License
 
 Riff Score is free and open source under the [GNU Affero General Public License v3.0](LICENSE) (AGPL-3.0). You can use, study, change and share it. If you distribute it, or run a changed version as an online service, you must share your source code under the same license.
 
-The code is AGPL-3.0. The instrument samples in [`sounds/`](sounds) come from the FluidR3 GM soundfont (Frank Wen) via [midi-js-soundfonts](https://github.com/gleitz/midi-js-soundfonts), under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/us/). See [`sounds/README.md`](sounds/README.md).
+The instrument samples in [`sounds/`](sounds) come from the FluidR3 GM soundfont (Frank Wen) via [midi-js-soundfonts](https://github.com/gleitz/midi-js-soundfonts), under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/us/). See [`sounds/README.md`](sounds/README.md).

@@ -60,6 +60,28 @@ export class ScoreFollower {
     }
   }
 
+  /** Shade bars [startBar, endBar] (inclusive) as the loop region; null clears it. */
+  setLoop(range) {
+    if (!this.svg) return;
+    this.svg.querySelectorAll('.loop-sel').forEach((el) => el.remove());
+    if (!range) return;
+    const ns = 'http://www.w3.org/2000/svg';
+    for (const b of this.boxes) {
+      if (b.m < range[0] || b.m > range[1]) continue;
+      const r = document.createElementNS(ns, 'rect');
+      r.setAttribute('class', 'loop-sel');
+      r.setAttribute('x', b.x - 12); r.setAttribute('width', b.w + 20);
+      r.setAttribute('y', b.top - 20); r.setAttribute('height', 4 * SP + 36);
+      this.svg.insertBefore(r, this.svg.firstChild);
+    }
+  }
+
+  /** Bar index under a pointer event, or null. */
+  barAt(evt) {
+    const beat = this.beatAt(evt);
+    return beat == null ? null : Math.floor(beat / this.M);
+  }
+
   /** Beat position (whole beats) under a pointer event, or null. */
   beatAt(evt) {
     if (!this.svg) return null;

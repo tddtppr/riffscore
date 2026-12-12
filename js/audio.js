@@ -109,13 +109,19 @@ export async function decodeToMono(blob) {
  * Play the transcription. Uses sampled instruments (falling back to a simple
  * synth if samples can't be loaded). Resolves to {stop, position, duration}.
  * @param {object} score
- * @param {{melody?:boolean, chords?:boolean, sound?:'samples'|'synth', onEnd?:()=>void, onFallback?:(err)=>void}} o
+ * @param {{melody?:boolean, chords?:boolean, sound?:'samples'|'synth', from?:number, to?:number, onEnd?:()=>void, onFallback?:(err)=>void}} o
  */
-export async function playScore(score, { melody = true, chords = true, sound = 'samples', from = 0, onEnd, onFallback } = {}) {
+export async function playScore(score, { melody = true, chords = true, sound = 'samples', from = 0, to = Infinity, onEnd, onFallback } = {}) {
   const ac = audioContext();
   const spb = 60 / score.tempo;
-  const notes = melody ? score.notes.filter((n) => n.start >= from) : [];
-  const chordList = chords ? score.chords.filter((c) => c.root >= 0 && c.start + c.dur > from) : [];
+  const end = Math.min(to, score.measures * score.beatsPerBar);
+  const notes = melody
+    ? score.notes.filter((n) => n.start >= from && n.start < end).map((n) => ({ ...n, dur: Math.min(n.dur, end - n.start) }))
+    : [];
+  const chordList = chords
+    ? score.chords.filter((c) => c.root >= 0 && c.start + c.dur > from && c.start < end)
+      .map((c) => ({ ...c, dur: Math.min(c.start + c.dur, end) - c.start }))
+    : [];
   const melVoice = MELODY_VOICE[score.instrument] || 'piano';
   const chdVoice = CHORD_VOICE[score.instrument] || 'piano';
   const chordNotes = chordList.map((c) => chordVoicing(c));
@@ -172,7 +178,7 @@ export async function playScore(score, { melody = true, chords = true, sound = '
   });
 
   const total = score.measures * score.beatsPerBar * spb;
-  const timer = setTimeout(() => onEnd && onEnd(), (total - from * spb + 0.6) * 1000);
+  const timer = setTimeout(() => onEnd && onEnd(), ((end - from) * spb + 0.6) * 1000);
   const stop = () => {
     clearTimeout(timer);
     master.gain.setTargetAtTime(0, ac.currentTime, 0.02);

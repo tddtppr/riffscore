@@ -1,0 +1,19 @@
+name: Bug or idea
+description: Something doesn't work, or you have a suggestion.
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, or what would you like?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce (for bugs)
+      placeholder: "1. Open …  2. Tap …  3. See …"
+  - type: input
+    id: device
+    attributes:
+      label: Device and browser
+      placeholder: e.g. Pixel 8, Chrome

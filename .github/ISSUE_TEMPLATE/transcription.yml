@@ -1,0 +1,37 @@
+name: Transcription came out wrong
+description: The tempo, time signature, chords or melody were badly off.
+labels: [transcription]
+body:
+  - type: markdown
+    attributes:
+      value: Thanks! Real recordings that trip up the analysis are the best way to improve it.
+  - type: dropdown
+    id: what
+    attributes:
+      label: What was wrong?
+      multiple: true
+      options: [Tempo, Time signature, Bar lines, Key, Chords, Melody, Something else]
+    validations:
+      required: true
+  - type: input
+    id: instrument
+    attributes:
+      label: Instrument
+      placeholder: e.g. acoustic guitar, strummed
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you play, and what did Riff Score show?
+      placeholder: "I played G – Em – C – D at about 90 BPM; it showed 180 BPM and Em – C."
+    validations:
+      required: true
+  - type: textarea
+    id: audio
+    attributes:
+      label: Audio clip (optional, but very helpful)
+      description: Drag a short recording here (zip it if GitHub won't accept the file type). Only share audio you're happy to make public.
+  - type: input
+    id: device
+    attributes:
+      label: Device and browser
+      placeholder: e.g. iPhone 15, Safari

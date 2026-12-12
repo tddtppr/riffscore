@@ -3,7 +3,7 @@
 
 import { DIV, layoutMeasures } from './score.js';
 import { LETTERS, chordName, keyAlter, spell } from './theory.js';
-import { DIAGRAM_W, diagramSvg, guitarShape } from './guitar.js';
+import { DIAGRAM_H, DIAGRAM_W, diagramSvg, guitarShape } from './guitar.js';
 
 const SP = 8; // staff space in px
 
@@ -16,9 +16,9 @@ const esc = (s) => String(s).replace(/[<>&"]/g, (c) => ({ '<': '&lt;', '>': '&gt
  * Render a score as SVG. Notes, slashes and chords carry data-s/data-e (beat range)
  * for playback highlighting; .mbox rects carry measure geometry for the playhead.
  */
-export function renderScore(score, { width = 800, measuresPerLine, diagrams = false } = {}) {
-  const SYS_H = diagrams ? 164 : 112; // height per system
-  const STAFF_TOP = diagrams ? 92 : 40; // staff top offset within a system
+export function renderScore(score, { width = 800, measuresPerLine, diagrams = false, diagramScale } = {}) {
+  const dk = diagramScale || (width >= 700 ? 1.35 : 1); // chord diagram scale
+  const DH = DIAGRAM_H * dk, DW = DIAGRAM_W * dk;
   const M = score.beatsPerBar, mu = M * DIV;
   const measures = layoutMeasures(score);
   const mpl = measuresPerLine || Math.max(1, Math.min(6, Math.floor(width / 160)));
@@ -33,9 +33,36 @@ export function renderScore(score, { width = 800, measuresPerLine, diagrams = fa
   const lines = [];
   for (let i = 0; i < measures.length; i += mpl) lines.push(measures.slice(i, i + mpl));
 
+  // Vertical extent of each note relative to the staff top (for spacing chords and systems).
+  const relY = (d) => 4 * SP - ((d - refBottom) * SP) / 2;
+  const noteExtent = (ev) => {
+    const p = spell(ev.midi + transpose, fifths);
+    const d = 7 * p.octave + LETTERS.indexOf(p.step);
+    const y = relY(d), down = d >= refBottom + 4, stem = ev.type !== 'whole';
+    return { top: down || !stem ? y - 5 : y - 3.4 * SP - 2, bottom: down && stem ? y + 3.4 * SP + 2 : y + 5 };
+  };
+
+  let cursorY = 6;
   lines.forEach((line, li) => {
-    const st = li * SYS_H + STAFF_TOP;
-    const yOf = (d) => st + 4 * SP - ((d - refBottom) * SP) / 2;
+    // Pre-pass: where each bar's chord symbol goes, and how tall this system must be.
+    const chordRel = [];
+    let lineTop = -34, lineBottom = 4 * SP + 20;
+    for (const m of line) {
+      let top = 0, bottom = 4 * SP;
+      for (const ev of m.events) {
+        if (ev.kind !== 'note') continue;
+        const e = noteExtent(ev);
+        top = Math.min(top, e.top); bottom = Math.max(bottom, e.bottom);
+      }
+      const cy = Math.min(-12, top - 8);
+      chordRel.push(cy);
+      const hasChord = m.chords.some((c) => c.root >= 0);
+      lineTop = Math.min(lineTop, cy - 16 - (diagrams && hasChord ? DH + 2 : 0));
+      lineBottom = Math.max(lineBottom, bottom + 14);
+    }
+    const st = cursorY - lineTop;
+    cursorY += lineBottom - lineTop + 4;
+    const yOf = (d) => st + relY(d);
     const ksW = Math.abs(fifths) * 8;
     const prefix = 30 + ksW + (li === 0 ? 20 : 0) + 6;
     const x0 = 4;
@@ -82,13 +109,16 @@ export function renderScore(score, { width = 800, measuresPerLine, diagrams = fa
       // Chord symbols (with optional guitar diagrams)
       for (const c of m.chords) {
         const name = chordName(c, fifths);
-        const cx = xAt(c.pos) - 4;
+        const cx = xAt(c.pos) - 4, cy = st + chordRel[j];
         let g = `<g class="ch" data-s="${c.start}" data-e="${c.start + c.dur}">`;
         if (diagrams && c.root >= 0 && cx - 6 >= diagramRight + 4) {
           const shape = guitarShape(c.root, c.quality);
-          if (shape) { g += diagramSvg(shape, cx - 6, st - 84); diagramRight = cx - 6 + DIAGRAM_W; }
+          if (shape) {
+            g += `<g transform="translate(${cx - 6} ${cy - 16 - DH}) scale(${dk})">${diagramSvg(shape, 0, 0)}</g>`;
+            diagramRight = cx - 6 + DW;
+          }
         }
-        g += `<text class="chord${c.edited ? ' edited' : ''}" data-start="${c.start}" x="${cx}" y="${st - 12}">${esc(name)}</text></g>`;
+        g += `<text class="chord${c.edited ? ' edited' : ''}" data-start="${c.start}" x="${cx}" y="${cy}">${esc(name)}</text></g>`;
         svg.push(g);
       }
 
@@ -163,7 +193,7 @@ export function renderScore(score, { width = 800, measuresPerLine, diagrams = fa
     });
   });
 
-  const h = lines.length * SYS_H + 8;
+  const h = Math.ceil(cursorY + 4);
   svg.push('<line class="playhead" x1="0" x2="0" y1="0" y2="0" visibility="hidden"/>');
   return `<svg xmlns="http://www.w3.org/2000/svg" class="score-svg" viewBox="0 0 ${width} ${h}" width="${width}" height="${h}">` +
     svg.join('') + '</svg>';
