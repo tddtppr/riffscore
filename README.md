@@ -3,7 +3,7 @@
 <p align="center"><b>Record a riff. Get a rough lead sheet.</b></p>
 
 <p align="center">
-  <a href="https://riffscore.pasky.dev"><b>Open the app →</b></a> ·
+  <a href="https://riffscore.app"><b>Open the app →</b></a> ·
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-AGPL--3.0-blue.svg" alt="License: AGPL-3.0" align="center"></a>
 </p>
 
@@ -24,7 +24,7 @@ Riff Score listens to something you play on piano, guitar, bass or anything else
 - **Edit chords** with a tap, and adjust tempo, meter, key, rhythm and bar lines.
 - **Fix the melody:** drag notes to change their pitch or timing, drag new notes from a palette onto the staff, and change lengths and accidentals, with undo.
 - **Export** to MuseScore, Sibelius, Finale, Dorico or Guitar Pro (MusicXML), to MIDI, or print to PDF.
-- **Private and offline:** everything runs in your browser, recordings stay on your device, and your takes are saved automatically in an on-device library you can **back up and restore** as one file. See the [privacy notice](https://riffscore.pasky.dev/privacy.html).
+- **Private and offline:** everything runs in your browser, recordings stay on your device, and your takes are saved automatically in an on-device library you can **back up and restore** as one file. See the [privacy notice](https://riffscore.app/privacy.html).
 - **Feedback built in:** report a bug, a bad transcription (optionally with the take attached) or an idea from inside the app.
 - **Lightweight:** no dependencies and no build step, about 100 KB of plain JavaScript. Installable on your phone as an app (PWA).
 
@@ -36,7 +36,7 @@ Riff Score listens to something you play on piano, guitar, bass or anything else
 
 ## Quick start
 
-1. Open **[the app](https://riffscore.pasky.dev)** (on your phone: Share → *Add to Home Screen* to install it).
+1. Open **[the app](https://riffscore.app)** (on your phone: Share → *Add to Home Screen* to install it).
 2. Pick your instrument and press **Record**. After a short countdown (3, 2, 1), start playing when it says **Play!**, then press **Stop**. Bar 1 starts on your first note. You can also *open an audio file*.
 3. Your lead sheet appears. Press **▶** to hear your **Recording** or the **Transcription**, then:
    - tap a bar to jump there, or press **⟲ Loop** and tap (or type) bars to repeat them; **Whole piece** loops everything, and **Add repeat** writes repeat signs into the score;

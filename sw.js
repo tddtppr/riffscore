@@ -1,7 +1,7 @@
 // Offline support. App files are fetched from the network first, so a new
 // version shows up on the next load, and the cache is only used when offline.
 // Instrument samples never change, so they're served straight from the cache.
-const CACHE = 'riffscore-v11';
+const CACHE = 'riffscore-v12';
 const SHELL = [
   './', 'index.html', 'privacy.html', 'manifest.webmanifest', 'css/style.css',
   'js/config.js', 'js/diagnostics.js', 'js/feedback.js', 'js/backup.js',
@@ -39,8 +39,8 @@ self.addEventListener('fetch', (e) => {
       // new options, so rebuild it from its URL.)
       const req = e.request.mode === 'navigate' ? new Request(url.href, { cache: 'no-cache' }) : new Request(e.request, { cache: 'no-cache' });
       const network = fetch(req).then((res) => {
-        if (res.ok) cache.put(e.request, res.clone());
-        return res;
+        if (res.ok) { cache.put(e.request, res.clone()); return res; }
+        return cached || res; // a server error page shouldn't replace a working offline copy
       });
       try {
         // On a very slow connection, fall back to the cached copy after 4 s.
