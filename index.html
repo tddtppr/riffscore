@@ -42,7 +42,7 @@
         <div class="rec-time" id="rec-time">0:00</div>
         <canvas id="meter" width="320" height="10" aria-hidden="true"></canvas>
         <p class="file-open">or <label>open an audio file<input type="file" id="file-in" accept="audio/*" hidden></label></p>
-        <p class="hint">Tip: play close to the mic in a quiet room. Single-note lines give the best melody; for strummed parts, turn Melody off for a clean chord chart.</p>
+        <p class="hint">Tip: play close to the mic in a quiet room. Single-note lines give the best melody; for strummed parts, turn off Transcribe melody for a clean chord chart.</p>
       </div>
 
       <div id="busy" class="busy no-print" hidden><div class="spinner"></div><span id="busy-text">Analyzing…</span></div>
@@ -70,11 +70,21 @@
             <label class="field">Bar lines
               <span class="inline"><button class="btn small" id="shift-left" aria-label="Shift bar lines earlier">◀</button><button class="btn small" id="shift-right" aria-label="Shift bar lines later">▶</button></span>
             </label>
-            <label class="check"><input type="checkbox" id="melody-on" checked> Melody</label>
+            <label class="check"><input type="checkbox" id="melody-on" checked> Transcribe melody</label>
           </div>
           <p class="detected" id="detected"></p>
-          <div class="actions">
+          <div class="playback">
             <button class="btn primary" id="play-btn">▶ Play transcription</button>
+            <span class="play-opts">
+              <label class="check"><input type="checkbox" id="play-melody" checked> Melody</label>
+              <label class="check"><input type="checkbox" id="play-chords" checked> Chords</label>
+              <select id="play-sound" aria-label="Playback sound">
+                <option value="samples">Instrument sounds</option>
+                <option value="synth">Simple synth</option>
+              </select>
+            </span>
+          </div>
+          <div class="actions">
             <button class="btn" id="save-btn">Save</button>
             <button class="btn" id="xml-btn">MusicXML</button>
             <button class="btn" id="midi-btn">MIDI</button>
@@ -102,7 +112,7 @@
     </section>
   </main>
 
-  <footer class="about">Riff Score runs entirely in your browser. Recordings never leave your device. · <a href="https://github.com/search?q=riffscore&type=repositories" id="repo-link">Source on GitHub</a></footer>
+  <footer class="about">Riff Score runs entirely in your browser. Recordings never leave your device. · <a href="https://github.com/tddtppr/riffscore" id="repo-link">Source on GitHub</a></footer>
   <div class="toast" id="toast" role="status" hidden></div>
 </body>
 </html>

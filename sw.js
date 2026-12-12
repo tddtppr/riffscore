@@ -1,9 +1,9 @@
 // Offline support: cache the app shell, serve cache-first, refresh in the background.
-const CACHE = 'riffscore-v1';
+const CACHE = 'riffscore-v2';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'css/style.css',
   'js/app.js', 'js/analysis.js', 'js/audio.js', 'js/dsp.js', 'js/midi.js', 'js/musicxml.js',
-  'js/render.js', 'js/score.js', 'js/storage.js', 'js/theory.js', 'js/transcribe.js', 'js/worker.js',
+  'js/render.js', 'js/sampler.js', 'js/score.js', 'js/storage.js', 'js/theory.js', 'js/transcribe.js', 'js/worker.js',
   'icons/icon.svg', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png',
 ];
 
@@ -23,6 +23,8 @@ self.addEventListener('fetch', (e) => {
   e.respondWith(
     caches.open(CACHE).then(async (cache) => {
       const cached = await cache.match(e.request, { ignoreSearch: true });
+      // Instrument samples never change: serve from cache without revalidating.
+      if (cached && new URL(e.request.url).pathname.includes('/sounds/')) return cached;
       const network = fetch(e.request).then((res) => {
         if (res.ok) cache.put(e.request, res.clone());
         return res;

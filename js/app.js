@@ -276,16 +276,49 @@ $('score').addEventListener('click', (e) => {
 
 // ---------- Playback ----------
 
+let playToken = 0; // invalidates playback whose samples are still loading
 function stopPlayback() {
+  playToken++;
   if (state.stopPlayback) { const s = state.stopPlayback; state.stopPlayback = null; s(); }
 }
-$('play-btn').addEventListener('click', () => {
-  if (state.stopPlayback) { stopPlayback(); return; }
-  $('player').pause();
-  $('play-btn').textContent = '■ Stop';
-  state.stopPlayback = playScore(state.score, {
-    onEnd: () => { state.stopPlayback = null; $('play-btn').textContent = '▶ Play transcription'; },
+const PLAY_LABEL = '▶ Play transcription';
+for (const id of ['play-melody', 'play-chords']) {
+  $(id).checked = localStorage.getItem(`riffscore.${id}`) !== '0';
+  $(id).addEventListener('change', () => {
+    localStorage.setItem(`riffscore.${id}`, $(id).checked ? '1' : '0');
+    if (state.stopPlayback) { stopPlayback(); $('play-btn').click(); } // restart with new mix
   });
+}
+$('play-sound').value = localStorage.getItem('riffscore.sound') || 'samples';
+$('play-sound').addEventListener('change', () => {
+  localStorage.setItem('riffscore.sound', $('play-sound').value);
+  if (state.stopPlayback) { stopPlayback(); $('play-btn').click(); }
+});
+
+$('play-btn').addEventListener('click', async () => {
+  if (state.stopPlayback) { stopPlayback(); return; }
+  const melody = $('play-melody').checked, chords = $('play-chords').checked;
+  if (!melody && !chords) { toast('Turn on Melody or Chords to hear something.'); return; }
+  if (melody && !chords && !state.score.notes.length) toast('No melody notes in this transcription.');
+  $('player').pause();
+  const btn = $('play-btn');
+  const token = ++playToken;
+  btn.disabled = true;
+  btn.textContent = 'Loading sounds…';
+  const stop = await playScore(state.score, {
+    melody,
+    chords,
+    sound: $('play-sound').value,
+    onFallback: () => toast('Could not load instrument sounds, using the simple synth.'),
+    onEnd: () => {
+      if (state.stopPlayback === stop) state.stopPlayback = null;
+      btn.textContent = PLAY_LABEL;
+    },
+  });
+  btn.disabled = false;
+  if (token !== playToken || !state.score) { stop(); return; }
+  state.stopPlayback = stop;
+  btn.textContent = '■ Stop';
 });
 
 // ---------- Export ----------

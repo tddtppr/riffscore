@@ -72,6 +72,8 @@ button.btn {
 button.btn:hover { border-color: #cfc9bd; }
 button.btn.primary { background: var(--ink); color: #fff; border-color: var(--ink); }
 button.btn.small { padding: 5px 9px; font-size: 0.85rem; }
+.playback { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; margin-top: 12px; }
+.play-opts { display: inline-flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 

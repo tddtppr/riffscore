@@ -2,6 +2,7 @@
 // decoding to mono samples, and synth playback of a transcription.
 
 import { chordVoicing } from './midi.js';
+import { CHORD_VOICE, MELODY_VOICE, loadSamples, playSample } from './sampler.js';
 
 let ctx = null;
 export function audioContext() {
@@ -104,17 +105,41 @@ export async function decodeToMono(blob) {
   return { samples: out, sampleRate: buf.sampleRate };
 }
 
-/** Play the transcription with simple synth voices. Returns a stop() function. */
-export function playScore(score, { onEnd } = {}) {
+/**
+ * Play the transcription. Uses sampled instruments (falling back to a simple
+ * synth if samples can't be loaded). Resolves to a stop() function.
+ * @param {object} score
+ * @param {{melody?:boolean, chords?:boolean, sound?:'samples'|'synth', onEnd?:()=>void, onFallback?:(err)=>void}} o
+ */
+export async function playScore(score, { melody = true, chords = true, sound = 'samples', onEnd, onFallback } = {}) {
   const ac = audioContext();
   const spb = 60 / score.tempo;
+  const notes = melody ? score.notes : [];
+  const chordList = chords ? score.chords.filter((c) => c.root >= 0) : [];
+  const melVoice = MELODY_VOICE[score.instrument] || 'piano';
+  const chdVoice = CHORD_VOICE[score.instrument] || 'piano';
+  const chordNotes = chordList.map((c) => chordVoicing(c));
+
+  let useSamples = sound === 'samples';
+  if (useSamples) {
+    try {
+      await Promise.all([
+        loadSamples(ac, melVoice, notes.map((n) => n.midi)),
+        loadSamples(ac, chdVoice, chordNotes.flat()),
+      ]);
+    } catch (err) {
+      useSamples = false;
+      onFallback && onFallback(err);
+    }
+  }
+
   const t0 = ac.currentTime + 0.1;
   const master = ac.createGain();
   master.gain.value = 0.8;
   master.connect(ac.destination);
   const nodes = [];
 
-  const voice = (midi, start, dur, type, level) => {
+  const synth = (midi, start, dur, type, level) => {
     const osc = ac.createOscillator(), g = ac.createGain();
     osc.type = type;
     osc.frequency.value = 440 * 2 ** ((midi - 69) / 12);
@@ -127,14 +152,26 @@ export function playScore(score, { onEnd } = {}) {
     osc.start(a); osc.stop(e + 0.02);
     nodes.push(osc);
   };
+  const sample = (voice, midi, start, dur, level) => {
+    const n = playSample(ac, master, voice, midi, t0 + start, dur, level);
+    if (n) nodes.push(n);
+  };
 
-  for (const n of score.notes) voice(n.midi, n.start * spb, n.dur * spb * 0.95, 'triangle', 0.25);
-  for (const c of score.chords) {
-    if (c.root < 0) continue;
-    for (const p of chordVoicing(c)) voice(p, c.start * spb, c.dur * spb * 0.98, 'sine', 0.07);
+  for (const n of notes) {
+    if (useSamples) sample(melVoice, n.midi, n.start * spb, n.dur * spb * 0.95, 0.8);
+    else synth(n.midi, n.start * spb, n.dur * spb * 0.95, 'triangle', 0.25);
   }
+  chordList.forEach((c, i) => {
+    const strum = chdVoice === 'guitar' ? 0.018 : 0; // little downstroke for guitar
+    chordNotes[i].forEach((p, k) => {
+      const start = c.start * spb + k * strum, dur = c.dur * spb * 0.98 - k * strum;
+      if (useSamples) sample(chdVoice, p, start, dur, notes.length ? 0.22 : 0.35);
+      else synth(p, start, dur, 'sine', 0.07);
+    });
+  });
+
   const total = score.measures * score.beatsPerBar * spb;
-  const timer = setTimeout(() => onEnd && onEnd(), (total + 0.3) * 1000);
+  const timer = setTimeout(() => onEnd && onEnd(), (total + 0.6) * 1000);
   return () => {
     clearTimeout(timer);
     master.gain.setTargetAtTime(0, ac.currentTime, 0.02);
