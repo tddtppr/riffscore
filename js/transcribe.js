@@ -16,6 +16,46 @@ export function onsetEnvelope(F) {
   return o;
 }
 
+/**
+ * Time (s) of the last real note or chord: a clear attack followed by sustained sound.
+ * Skips short clicks (such as tapping Stop) and trailing noise. Returns -1 if none is found.
+ */
+export function lastMusicalOnset(F, o, gate) {
+  const hop = F.hop, n = F.nFrames;
+  const loud = Math.max(gate, percentile(F.rms, 0.95));
+  const fr = (sec) => Math.max(1, Math.round(sec / hop));
+  const mean = (a, b) => {
+    let s = 0, c = 0;
+    for (let f = Math.max(0, a); f < Math.min(n, b); f++) { s += F.rms[f]; c++; }
+    return c ? s / c : 0;
+  };
+  const tail = fr(0.35), w = fr(0.25), lo = fr(0.1), hi = fr(0.3);
+  for (let f = n - tail - 1; f >= 2; f--) {
+    if (o[f] < 1.2) continue;
+    let peak = true;
+    for (let k = -3; k <= 3 && peak; k++) if (k && o[f + k] > o[f]) peak = false;
+    if (!peak) continue;
+    // A real note keeps sounding; a click or bump dies away almost at once.
+    if (mean(f, f + w) < 0.15 * loud) continue;
+    if (mean(f + lo, f + hi) < Math.max(gate, 0.08 * loud)) continue;
+    return f * hop;
+  }
+  return -1;
+}
+
+/** Time (s) where loud, sustained sound last stops (ignoring the final 0.35 s). */
+export function lastSustained(F, gate) {
+  const hop = F.hop, n = F.nFrames;
+  const loud = Math.max(gate, percentile(F.rms, 0.95));
+  const w = Math.max(1, Math.round(0.3 / hop)), tail = Math.max(1, Math.round(0.35 / hop));
+  for (let f = n - tail - 1; f >= w; f--) {
+    let m = 0;
+    for (let k = f - w; k < f; k++) m += F.rms[k];
+    if (m / w >= 0.25 * loud) return f * hop;
+  }
+  return 0;
+}
+
 /** Global tempo estimate (BPM) by autocorrelating the onset envelope. */
 export function estimateTempo(oIn, hop) {
   const n = oIn.length;
@@ -279,6 +319,7 @@ export const DEFAULT_OPTIONS = {
   key: 'auto',
   chordEdits: {}, // { [startBeat]: "Am7" }
   notes: null, // hand-edited melody [{start, dur, midi}] (beats); replaces the detected one
+  endBar: 0, // 0 = end automatically after the last note/chord; otherwise the number of bars to keep
 };
 
 /** Build a score from features. */
@@ -350,17 +391,33 @@ export function transcribe(F, options = {}) {
   const scorePos = (t) => pos0(t) - origin;
   const rawIndex = (scoreBeat) => scoreBeat + origin + phase;
 
+  // --- Musical end: the bar holding the last real attack. A final chord played on
+  // (or just before) a downbeat gets that whole bar to ring. Anything after it
+  // (the pause before tapping Stop, the tap itself, room noise) is trimmed.
+  const lastOn = lastMusicalOnset(F, o, gate);
+  const endRef = lastOn >= 0 ? lastOn : lastF * hop;
+  let autoMeasures = Math.max(1, Math.floor((scorePos(endRef) + 0.35) / M) + 1);
+  // Safety net: if loud sound clearly carries on past that bar (a soft attack we
+  // missed, or a long sustained note), keep it rather than cut real music.
+  autoMeasures = Math.max(autoMeasures, Math.floor((scorePos(lastSustained(F, gate)) - M / 2) / M) + 1);
+  const audioMeasures = Math.max(autoMeasures, Math.ceil((scorePos(F.duration) - 0.25) / M));
+  const edited = opts.melody && Array.isArray(opts.notes);
+  let measures = opts.endBar > 0 ? Math.min(opts.endBar, audioMeasures) : autoMeasures;
+  if (edited && !(opts.endBar > 0)) {
+    const editedEnd = opts.notes.reduce((m, n) => Math.max(m, n.start + n.dur), 0);
+    measures = Math.max(measures, Math.ceil(editedEnd / M - 1e-6));
+  }
+  const endBeat = measures * M;
+
   // --- Melody
   let notes = [];
-  if (opts.melody && Array.isArray(opts.notes)) {
+  if (edited) {
     notes = opts.notes.map((n) => ({ start: n.start, dur: n.dur, midi: n.midi }));
   } else if (opts.melody) {
     const raw = extractNotes(F, o, gate);
-    const endBeats = Math.ceil((scorePos(lastF * hop) + 0.01) / M) * M + M;
-    notes = quantizeNotes(raw, scorePos, opts.grid, endBeats);
+    notes = quantizeNotes(raw, scorePos, opts.grid, endBeat + M);
   }
-  const lastNoteEnd = notes.reduce((m, n) => Math.max(m, n.start + n.dur), 0);
-  const measures = Math.max(1, Math.ceil(Math.max(scorePos(lastF * hop) - 0.5, lastNoteEnd) / M - 1e-6));
+  notes = notes.filter((n) => n.start < endBeat - 1e-6).map((n) => ({ ...n, dur: Math.min(n.dur, endBeat - n.start) }));
 
   // --- Chords
   const L = opts.chordRes === 'beat' ? 1 : opts.chordRes === 'bar' ? M : M % 2 === 0 ? M / 2 : M;
@@ -431,6 +488,10 @@ export function transcribe(F, options = {}) {
     beatTimes,
     key,
     measures,
+    autoMeasures,
+    audioMeasures,
+    // Seconds of recording after the end of the last bar (trimmed off).
+    trimmed: Math.max(0, Math.round((F.duration - timeAtRaw(rawIndex(endBeat))) * 10) / 10),
     chords,
     notes,
     clef,

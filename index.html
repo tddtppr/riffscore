@@ -91,12 +91,20 @@
           <label class="field">Bar lines
             <span class="inline"><button class="btn small" id="shift-left" aria-label="Shift bar lines earlier">◀</button><button class="btn small" id="shift-right" aria-label="Shift bar lines later">▶</button></span>
           </label>
+          <label class="field">Last bar
+            <span class="inline"><button class="btn small" id="end-less" aria-label="End one bar earlier">−</button><output id="end-val" class="end-val">–</output><button class="btn small" id="end-more" aria-label="End one bar later">+</button><button class="btn small" id="end-auto">Auto</button></span>
+          </label>
           <label class="field">Playback sound
             <select id="play-sound"><option value="samples">Instruments</option><option value="synth">Simple synth</option></select>
           </label>
           <label class="check"><input type="checkbox" id="diagrams-on" checked> Guitar chord diagrams</label>
         </div>
         <p class="detected" id="detected"></p>
+      </div>
+
+      <div class="trim-note no-print" id="trim-note" role="status" hidden>
+        <span id="trim-text"></span>
+        <span class="trim-actions"><button class="btn small" id="trim-keep">Keep the extra</button><button class="btn small primary" id="trim-ok">OK</button></span>
       </div>
 
       <div class="sheet" id="sheet">
@@ -196,6 +204,7 @@
         <li>Riff Score guesses the <b>tempo, time signature, key, chords and melody</b> and shows a lead sheet.</li>
         <li>Press <b>▶</b> to hear your <b>Recording</b> or the <b>Transcription</b>, and follow along on the score. Tap a bar to jump there; use <b>⟲ Loop</b> to repeat bars while you practise.</li>
         <li>Fix things with <b>Tempo</b>, <b>Time</b> and <b>Adjust</b> (key, rhythm, chord spacing, bar lines). Tap a chord to change it.</li>
+        <li>The score ends at the bar of your last note or chord, so the pause before you tap Stop is left out. Change it with <b>Adjust → Last bar</b>.</li>
         <li>Press <b>✎ Edit notes</b> to fix the melody: drag a note up/down or sideways, drag a note length from the palette onto the staff (or tap the staff) to add one, and use ♯ ♭, dot, delete and undo.</li>
         <li><b>Export</b> as PDF, MusicXML (MuseScore, Sibelius, Finale, Dorico, Guitar Pro), MIDI or JSON. Everything is saved to your <b>Library</b> automatically.</li>
       </ol>

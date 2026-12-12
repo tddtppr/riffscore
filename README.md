@@ -49,6 +49,7 @@ Riff Score listens to something you play on piano, guitar, bass or anything else
 - Turn on the **metronome** if you want an exact tempo (you get a one-bar count-in). Wear headphones so the clicks stay out of the recording.
 - Melody detection follows **one note at a time**, so single-note lines work best. For strummed or comped parts, untick **Melody** to get a clean chord chart with rhythm slashes.
 - If the bar lines land in the wrong place, use **Adjust → Bar lines ◀ ▶**.
+- Don't worry about the pause before you tap **Stop**: the score ends at the bar of your last note or chord. If it cut too much or too little, use **Keep the extra** or **Adjust → Last bar**.
 
 ## Troubleshooting
 

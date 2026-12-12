@@ -155,3 +155,32 @@ test('note editor: monophonic edits and staff positions', async () => {
   assert.equal(diatonicOf(66, 1), 31);
   assert.equal(diatonicOf(60, 0, 12), 35);
 });
+
+test('recording ends at the bar of the last chord, not when Stop was tapped', () => {
+  const prog = [[48, 60, 64, 67], [45, 57, 60, 64], [41, 57, 60, 65], [43, 55, 59, 62]];
+  const beat = 0.5, t0 = 0.3;
+  const endOfMusic = t0 + 16 * beat + 2; // final C rings for a bar
+  const buf = render(endOfMusic + 3, (b) => {
+    let t = t0;
+    for (const ch of prog) {
+      for (let k = 0; k < 4; k++) { for (const m of ch) pluck(b, t, beat, m, (k ? 0.2 : 0.35) / 2); t += beat; }
+    }
+    for (const m of [48, 60, 64, 67]) pluck(b, t, 2, m, 0.2); // final chord on the downbeat of bar 5
+    // After the music: a bump from moving the phone, then the click of tapping Stop.
+    const bump = Math.round((endOfMusic + 1.2) * SR), click = Math.round((b.length / SR - 0.15) * SR);
+    for (let i = 0; i < 0.03 * SR; i++) b[bump + i] += 0.3 * Math.sin(i / 9) * Math.exp(-i / 300);
+    for (let i = 0; i < 0.01 * SR; i++) b[click + i] += (Math.random() - 0.5) * 0.6 * Math.exp(-i / 60);
+  });
+  const F = extractFeatures(buf, SR, { minF: 50, maxF: 2000 });
+  const score = transcribe(F, { instrument: 'piano', melody: false, chordRes: 'bar', tempo: 120, beatsPerBar: 4 });
+  assert.equal(score.measures, 5, `measures ${score.measures}`);
+  assert.equal(score.autoMeasures, 5);
+  assert.ok(score.audioMeasures > 5, `audio bars ${score.audioMeasures}`);
+  assert.ok(score.trimmed >= 2, `trimmed ${score.trimmed}s`);
+  const names = score.chords.filter((c) => c.root >= 0).map((c) => chordName(c, score.key.fifths));
+  assert.deepEqual(names, ['C', 'Am', 'F', 'G', 'C'], `got ${names}`);
+  // Keeping everything brings the extra bars back.
+  const all = transcribe(F, { instrument: 'piano', melody: false, chordRes: 'bar', tempo: 120, beatsPerBar: 4, endBar: score.audioMeasures });
+  assert.equal(all.measures, score.audioMeasures);
+  assert.equal(all.trimmed, 0);
+});

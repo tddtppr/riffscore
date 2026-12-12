@@ -196,6 +196,7 @@ $('file-in').addEventListener('change', (e) => {
 async function loadBlob(blob, { metronome = null, title = '', settings = null, id = null, created = 0 } = {}) {
   transport.halt();
   setEditing(false);
+  $('trim-note').hidden = true;
   editor.undoStack = [];
   editor.redoStack = [];
   state.id = id;
@@ -258,6 +259,7 @@ async function analyze({ save = true } = {}) {
   showView('score'); // draws the score
   syncControls();
   transport.setScore(state.score);
+  showTrimNote(save);
   if (save) scheduleSave();
   else $('save-status').textContent = 'Saved in Library';
 }
@@ -287,6 +289,11 @@ function syncControls() {
   $('melody-on').checked = s.melody;
   $('pal-revert').disabled = !Array.isArray(s.notes);
   $('instrument-adj').value = s.instrument;
+  $('end-val').textContent = sc.measures;
+  $('end-less').disabled = sc.measures <= 1;
+  $('end-more').disabled = sc.measures >= sc.audioMeasures;
+  $('end-auto').disabled = !s.endBar;
+  $('end-auto').classList.toggle('primary', !s.endBar);
   const chords = sc.chords.filter((c) => c.root >= 0).length;
   $('detected').textContent = `${sc.notes.length} notes${sc.melodyEdited ? ' (edited)' : ''} · ${chords} chord symbols` + (s.tempo ? '' : ' · tempo detected automatically');
 }
@@ -321,10 +328,10 @@ window.addEventListener('resize', () => {
 $('title').addEventListener('input', scheduleSave);
 $('tempo').addEventListener('change', () => {
   const v = Number($('tempo').value);
-  if (v >= 30 && v <= 260) { state.settings.tempo = v; retranscribe(); }
+  if (v >= 30 && v <= 260) { state.settings.tempo = v; state.settings.endBar = 0; retranscribe(); }
 });
-$('tempo-auto').addEventListener('click', () => { state.settings.tempo = 0; state.settings.rigid = false; retranscribe(); });
-$('meter-sel').addEventListener('change', () => { state.settings.beatsPerBar = Number($('meter-sel').value); state.settings.barShift = 0; retranscribe(); });
+$('tempo-auto').addEventListener('click', () => { state.settings.tempo = 0; state.settings.rigid = false; state.settings.endBar = 0; retranscribe(); });
+$('meter-sel').addEventListener('change', () => { state.settings.beatsPerBar = Number($('meter-sel').value); state.settings.barShift = 0; state.settings.endBar = 0; retranscribe(); });
 $('key-sel').addEventListener('change', () => { state.settings.key = $('key-sel').value; retranscribe(); });
 $('grid-sel').addEventListener('change', () => { state.settings.grid = Number($('grid-sel').value); retranscribe(); });
 $('chord-sel').addEventListener('change', () => { state.settings.chordRes = $('chord-sel').value; state.settings.chordEdits = {}; retranscribe(); });
@@ -333,8 +340,8 @@ $('melody-on').addEventListener('change', () => {
   if (!state.settings.melody) setEditing(false);
   retranscribe();
 });
-$('shift-left').addEventListener('click', () => { state.settings.barShift -= 1; state.settings.chordEdits = {}; retranscribe(); });
-$('shift-right').addEventListener('click', () => { state.settings.barShift += 1; state.settings.chordEdits = {}; retranscribe(); });
+$('shift-left').addEventListener('click', () => { state.settings.barShift -= 1; state.settings.chordEdits = {}; state.settings.endBar = 0; retranscribe(); });
+$('shift-right').addEventListener('click', () => { state.settings.barShift += 1; state.settings.chordEdits = {}; state.settings.endBar = 0; retranscribe(); });
 $('instrument-adj').addEventListener('change', () => {
   state.settings.instrument = $('instrument-adj').value;
   $('instrument').value = state.settings.instrument;
@@ -351,6 +358,32 @@ for (const id of ['play-melody', 'play-chords', 'play-sound']) {
     transport.refreshMix();
   });
 }
+
+// ---------- End of the recording ----------
+
+/** After a new recording, say what was trimmed and offer to keep it. */
+function showTrimNote(fresh) {
+  const sc = state.score;
+  const extraBars = sc.audioMeasures - sc.measures;
+  const show = fresh && !state.settings.endBar && extraBars > 0 && sc.trimmed >= 1;
+  $('trim-note').hidden = !show;
+  if (show) {
+    $('trim-text').textContent = `Ended at bar ${sc.measures}, after the last thing you played. ` +
+      `Left out ${sc.trimmed.toFixed(1)} s of extra sound at the end (${extraBars} bar${extraBars > 1 ? 's' : ''}).`;
+  }
+}
+
+function setEndBar(n) {
+  state.settings.endBar = n;
+  $('trim-note').hidden = true;
+  retranscribe();
+}
+
+$('trim-ok').addEventListener('click', () => ($('trim-note').hidden = true));
+$('trim-keep').addEventListener('click', () => setEndBar(state.score.audioMeasures));
+$('end-less').addEventListener('click', () => setEndBar(Math.max(1, state.score.measures - 1)));
+$('end-more').addEventListener('click', () => setEndBar(Math.min(state.score.audioMeasures, state.score.measures + 1)));
+$('end-auto').addEventListener('click', () => setEndBar(0));
 
 $('adjust-btn').addEventListener('click', () => {
   const open = $('adjust').hidden;
@@ -624,6 +657,6 @@ async function refreshLibrary() {
 
 // ---------- PWA ----------
 
-if ('serviceWorker' in navigator && location.protocol === 'https:') {
+if ('serviceWorker' in navigator && window.isSecureContext) {
   navigator.serviceWorker.register('sw.js').catch(() => {});
 }

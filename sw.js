@@ -1,5 +1,7 @@
-// Offline support: cache the app shell, serve cache-first, refresh in the background.
-const CACHE = 'riffscore-v6';
+// Offline support. App files are fetched from the network first, so a new
+// version shows up on the next load, and the cache is only used when offline.
+// Instrument samples never change, so they're served straight from the cache.
+const CACHE = 'riffscore-v7';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'css/style.css',
   'js/app.js', 'js/chordpicker.js',
@@ -9,7 +11,12 @@ const SHELL = [
 ];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  // cache: 'reload' skips the browser's HTTP cache so we store the fresh files.
+  e.waitUntil(
+    caches.open(CACHE)
+      .then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: 'reload' }))))
+      .then(() => self.skipWaiting()),
+  );
 });
 
 self.addEventListener('activate', (e) => {
@@ -20,17 +27,29 @@ self.addEventListener('activate', (e) => {
 });
 
 self.addEventListener('fetch', (e) => {
-  if (e.request.method !== 'GET' || new URL(e.request.url).origin !== location.origin) return;
+  const url = new URL(e.request.url);
+  if (e.request.method !== 'GET' || url.origin !== location.origin) return;
   e.respondWith(
     caches.open(CACHE).then(async (cache) => {
       const cached = await cache.match(e.request, { ignoreSearch: true });
-      // Instrument samples never change: serve from cache without revalidating.
-      if (cached && new URL(e.request.url).pathname.includes('/sounds/')) return cached;
-      const network = fetch(e.request).then((res) => {
+      if (cached && url.pathname.includes('/sounds/')) return cached;
+      // 'no-cache' revalidates with the server, so we never get a stale copy from
+      // the browser's HTTP cache. (A navigation request can't be re-issued with
+      // new options, so rebuild it from its URL.)
+      const req = e.request.mode === 'navigate' ? new Request(url.href, { cache: 'no-cache' }) : new Request(e.request, { cache: 'no-cache' });
+      const network = fetch(req).then((res) => {
         if (res.ok) cache.put(e.request, res.clone());
         return res;
-      }).catch(() => cached);
-      return cached || network;
+      });
+      try {
+        // On a very slow connection, fall back to the cached copy after 4 s.
+        if (!cached) return await network;
+        return await Promise.race([network, new Promise((resolve) => setTimeout(() => resolve(cached), 4000))]);
+      } catch (err) {
+        if (cached) return cached;
+        if (e.request.mode === 'navigate') return (await cache.match('index.html')) || Response.error();
+        throw err;
+      }
     }),
   );
 });

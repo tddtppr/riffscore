@@ -185,6 +185,15 @@ button.btn.small { padding: 5px 9px; font-size: 0.85rem; }
   #tp-chord { font-size: 1.25rem; }
 }
 
+/* Trimmed-ending notice */
+.trim-note {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 0 0 12px;
+  padding: 10px 14px; border-radius: 12px; background: #eef3fb; border: 1px solid #cfdcf3; font-size: 0.9rem;
+}
+.trim-note #trim-text { flex: 1 1 240px; }
+.trim-actions { display: inline-flex; gap: 6px; margin-left: auto; }
+.end-val { min-width: 2.2em; text-align: center; font-variant-numeric: tabular-nums; font-weight: 600; align-self: center; }
+
 /* Note editor */
 .score-svg .hit { fill: transparent; pointer-events: none; }
 .editing .score-svg .hit { pointer-events: all; cursor: grab; touch-action: none; }
