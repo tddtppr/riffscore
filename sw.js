@@ -1,8 +1,9 @@
 // Offline support: cache the app shell, serve cache-first, refresh in the background.
-const CACHE = 'riffscore-v4';
+const CACHE = 'riffscore-v5';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'css/style.css',
-  'js/app.js', 'js/chordpicker.js', 'js/transport.js', 'js/analysis.js', 'js/audio.js', 'js/dsp.js', 'js/follow.js', 'js/guitar.js', 'js/midi.js', 'js/musicxml.js',
+  'js/app.js', 'js/chordpicker.js',
+  'js/editor.js', 'js/transport.js', 'js/analysis.js', 'js/audio.js', 'js/dsp.js', 'js/follow.js', 'js/guitar.js', 'js/midi.js', 'js/musicxml.js',
   'js/render.js', 'js/sampler.js', 'js/score.js', 'js/storage.js', 'js/theory.js', 'js/transcribe.js', 'js/worker.js',
   'icons/icon.svg', 'icons/logo.svg', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png',
 ];

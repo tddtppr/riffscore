@@ -20,6 +20,7 @@ Riff Score listens to something you play on piano, guitar, bass or anything else
 - **Follow along:** play your recording or the transcription, and the current notes and chord light up.
 - **Loop** any range of bars while you practise.
 - **Edit chords** with a tap, and adjust tempo, meter, key, rhythm and bar lines.
+- **Fix the melody:** drag notes to change their pitch or timing, drag new notes from a palette onto the staff, and change lengths and accidentals, with undo.
 - **Export** to MuseScore, Sibelius, Finale, Dorico or Guitar Pro (MusicXML), to MIDI, or print to PDF.
 - **Private and offline:** everything runs in your browser, recordings never leave your device, and your takes are saved automatically in an on-device library.
 - **Lightweight:** no dependencies and no build step, about 100 KB of plain JavaScript. Installable on your phone as an app (PWA).
@@ -37,6 +38,7 @@ Riff Score listens to something you play on piano, guitar, bass or anything else
 3. Your lead sheet appears. Press **▶** to hear your **Recording** or the **Transcription**, then:
    - tap a bar to jump there, or press **⟲ Loop** and tap bars to repeat them;
    - tap a chord to change it;
+   - press **✎ Edit notes** to fix the melody: drag a note up/down or sideways, drag a note length from the palette onto the staff (or tap the staff) to add one, and use ♯ ♭ ♮, dot, 🗑 and ↶ ↷. Arrow keys, Delete and Ctrl/⌘ Z work too;
    - use **Tempo**, **Time**, **Melody** and **Adjust** to fix the analysis;
    - press **Export** for PDF, MusicXML, MIDI or JSON.
 4. Everything is saved to the **Library** automatically.

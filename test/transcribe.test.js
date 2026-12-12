@@ -134,3 +134,24 @@ test('guitar shapes contain exactly the chord tones, root in the bass', async ()
     }
   }
 });
+
+test('note editor: monophonic edits and staff positions', async () => {
+  const { applyEdit, midiAt, diatonicOf } = await import('../js/editor.js');
+  const notes = [{ start: 0, dur: 2, midi: 60 }, { start: 2, dur: 1, midi: 62 }, { start: 3, dur: 1, midi: 64 }];
+  // Add a note at beat 1: trims the C, keeps the rest.
+  let r = applyEdit(notes, { start: 1, dur: 1, midi: 67 }, -1, 8);
+  assert.deepEqual(r.notes.map((n) => [n.start, n.dur, n.midi]), [[0, 1, 60], [1, 1, 67], [2, 1, 62], [3, 1, 64]]);
+  assert.equal(r.index, 1);
+  // Move the D onto beat 3 with a half note: it overwrites the E.
+  r = applyEdit(notes, { ...notes[1], start: 3, dur: 2 }, 1, 8);
+  assert.deepEqual(r.notes.map((n) => [n.start, n.dur, n.midi]), [[0, 2, 60], [3, 2, 62]]);
+  // Clipped to the end of the score.
+  r = applyEdit([], { start: 7, dur: 4, midi: 60 }, -1, 8);
+  assert.deepEqual(r.notes[0], { start: 7, dur: 1, midi: 60 });
+  // Staff positions follow the key signature (G major: F is sharp) and transposition.
+  assert.equal(midiAt(28, 0), 60); // C4
+  assert.equal(midiAt(31, 1), 66); // F4 in G major → F#4
+  assert.equal(midiAt(35, 0, 12), 60); // guitar: written C5 sounds C4
+  assert.equal(diatonicOf(66, 1), 31);
+  assert.equal(diatonicOf(60, 0, 12), 35);
+});

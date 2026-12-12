@@ -65,6 +65,7 @@
         </label>
         <label class="check"><input type="checkbox" id="melody-on" checked> Melody</label>
         <span class="spacer"></span>
+        <button class="btn" id="edit-btn" aria-pressed="false" title="Drag, add and change melody notes">✎ Edit notes</button>
         <button class="btn" id="adjust-btn" aria-expanded="false" aria-controls="adjust">Adjust ▾</button>
         <div class="menu">
           <button class="btn primary" id="export-btn" aria-haspopup="true" aria-expanded="false">Export ▾</button>
@@ -105,7 +106,7 @@
         </div>
         <div id="score"></div>
       </div>
-      <p class="hint no-print score-hint">Tap a bar to play from there · tap a chord to change it · <span id="save-status"></span></p>
+      <p class="hint no-print score-hint"><span id="score-tip">Tap a bar to play from there · tap a chord to change it</span> · <span id="save-status"></span></p>
     </section>
 
     <!-- Library -->
@@ -121,6 +122,23 @@
   <!-- Transport (score view) -->
   <div class="transport no-print" id="transport" hidden>
     <div class="tp-inner">
+      <aside class="palette" id="palette" aria-label="Note palette" hidden>
+        <div class="pal-head"><b>Edit notes</b><span class="spacer"></span><button class="btn small primary" id="pal-done">Done</button></div>
+        <div class="pal-group" id="pal-lengths" role="group" aria-label="Note length (drag onto the staff to add)"></div>
+        <div class="pal-group" role="group" aria-label="Modify">
+          <button class="pal-btn" id="pal-dot" aria-pressed="false" title="Dotted (adds half the length)">dot</button>
+          <button class="pal-btn" data-acc="1" title="Sharp (up a semitone)">♯</button>
+          <button class="pal-btn" data-acc="-1" title="Flat (down a semitone)">♭</button>
+          <button class="pal-btn" data-acc="0" title="Natural">♮</button>
+          <button class="pal-btn" id="pal-del" title="Delete note (Delete key)">🗑</button>
+        </div>
+        <div class="pal-group" role="group" aria-label="History">
+          <button class="pal-btn" id="pal-undo" title="Undo (Ctrl/⌘ Z)">↶</button>
+          <button class="pal-btn" id="pal-redo" title="Redo (Shift Ctrl/⌘ Z)">↷</button>
+        </div>
+        <p class="pal-info" id="pal-info"></p>
+        <button class="btn small pal-revert" id="pal-revert">Revert to detected melody</button>
+      </aside>
       <div class="tp-row">
         <button class="tp-play" id="tp-play" aria-label="Play">▶</button>
         <div class="seg" id="tp-source" role="group" aria-label="Play">
@@ -178,6 +196,7 @@
         <li>Riff Score guesses the <b>tempo, time signature, key, chords and melody</b> and shows a lead sheet.</li>
         <li>Press <b>▶</b> to hear your <b>Recording</b> or the <b>Transcription</b>, and follow along on the score. Tap a bar to jump there; use <b>⟲ Loop</b> to repeat bars while you practise.</li>
         <li>Fix things with <b>Tempo</b>, <b>Time</b> and <b>Adjust</b> (key, rhythm, chord spacing, bar lines). Tap a chord to change it.</li>
+        <li>Press <b>✎ Edit notes</b> to fix the melody: drag a note up/down or sideways, drag a note length from the palette onto the staff (or tap the staff) to add one, and use ♯ ♭, dot, delete and undo.</li>
         <li><b>Export</b> as PDF, MusicXML (MuseScore, Sibelius, Finale, Dorico, Guitar Pro), MIDI or JSON. Everything is saved to your <b>Library</b> automatically.</li>
       </ol>
       <h3>Tips</h3>

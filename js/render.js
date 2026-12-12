@@ -16,7 +16,7 @@ const esc = (s) => String(s).replace(/[<>&"]/g, (c) => ({ '<': '&lt;', '>': '&gt
  * Render a score as SVG. Notes, slashes and chords carry data-s/data-e (beat range)
  * for playback highlighting; .mbox rects carry measure geometry for the playhead.
  */
-export function renderScore(score, { width = 800, measuresPerLine, diagrams = false, diagramScale } = {}) {
+export function renderScore(score, { width = 800, measuresPerLine, diagrams = false, diagramScale, selected = null } = {}) {
   const dk = diagramScale || (width >= 700 ? 1.35 : 1); // chord diagram scale
   const DH = DIAGRAM_H * dk, DW = DIAGRAM_W * dk;
   const M = score.beatsPerBar, mu = M * DIV;
@@ -142,7 +142,8 @@ export function renderScore(score, { width = 800, measuresPerLine, diagrams = fa
           const cur = stateKey in accState ? accState[stateKey] : keyAlter(p.step, fifths);
           const accGlyph = !ev.tieStop && cur !== p.alter ? (p.alter === 1 ? '♯' : p.alter === -1 ? '♭' : '♮') : '';
           accState[stateKey] = p.alter;
-          svg.push(`<g class="n" data-s="${beat0 + ev.start / DIV}" data-e="${beat0 + (ev.start + ev.dur) / DIV}">`);
+          svg.push(`<g class="n${ev.i === selected ? ' sel' : ''}" data-i="${ev.i}" data-s="${beat0 + ev.start / DIV}" data-e="${beat0 + (ev.start + ev.dur) / DIV}">` +
+            `<rect class="hit" x="${x - 11}" y="${y - 11}" width="22" height="22" rx="6"/>`);
 
           if (accGlyph) svg.push(`<text class="acc" x="${x - 14}" y="${y + 4}">${accGlyph}</text>`);
           // Ledger lines

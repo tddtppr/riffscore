@@ -278,6 +278,7 @@ export const DEFAULT_OPTIONS = {
   melody: true,
   key: 'auto',
   chordEdits: {}, // { [startBeat]: "Am7" }
+  notes: null, // hand-edited melody [{start, dur, midi}] (beats); replaces the detected one
 };
 
 /** Build a score from features. */
@@ -351,7 +352,9 @@ export function transcribe(F, options = {}) {
 
   // --- Melody
   let notes = [];
-  if (opts.melody) {
+  if (opts.melody && Array.isArray(opts.notes)) {
+    notes = opts.notes.map((n) => ({ start: n.start, dur: n.dur, midi: n.midi }));
+  } else if (opts.melody) {
     const raw = extractNotes(F, o, gate);
     const endBeats = Math.ceil((scorePos(lastF * hop) + 0.01) / M) * M + M;
     notes = quantizeNotes(raw, scorePos, opts.grid, endBeats);
@@ -434,5 +437,6 @@ export function transcribe(F, options = {}) {
     transpose: inst.transpose,
     instrument: opts.instrument,
     slashes: !opts.melody,
+    melodyEdited: opts.melody && Array.isArray(opts.notes),
   };
 }

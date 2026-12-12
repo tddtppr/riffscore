@@ -76,6 +76,21 @@ export class ScoreFollower {
     }
   }
 
+  /** Nearest bar to a screen point: {box, x, y} in SVG units, or null if off the staves. */
+  pointAt(clientX, clientY) {
+    if (!this.svg) return null;
+    const pt = this.svg.createSVGPoint();
+    pt.x = clientX; pt.y = clientY;
+    const { x, y } = pt.matrixTransform(this.svg.getScreenCTM().inverse());
+    let best = null, bestD = 70;
+    for (const b of this.boxes) {
+      if (x < b.x - 14 || x > b.x + b.w + 10) continue;
+      const d = Math.abs(y - (b.top + 2 * SP));
+      if (d < bestD) { bestD = d; best = b; }
+    }
+    return best ? { box: best, x, y } : null;
+  }
+
   /** Bar index under a pointer event, or null. */
   barAt(evt) {
     const beat = this.beatAt(evt);

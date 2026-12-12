@@ -26,7 +26,7 @@ export function splitDuration(start, dur) {
 export function layoutMeasures(score) {
   const mu = score.beatsPerBar * DIV;
   const notes = score.notes
-    .map((n) => ({ s: Math.round(n.start * DIV), e: Math.round((n.start + n.dur) * DIV), midi: n.midi }))
+    .map((n, i) => ({ s: Math.round(n.start * DIV), e: Math.round((n.start + n.dur) * DIV), midi: n.midi, i }))
     .filter((n) => n.e > n.s)
     .sort((a, b) => a.s - b.s);
 
@@ -48,6 +48,7 @@ export function layoutMeasures(score) {
         events.push({
           kind: 'note',
           midi: n.midi,
+          i: n.i, // index into score.notes
           ...p,
           tieStop: i > 0 || (i === 0 && n.s < ms),
           tieStart: i < pieces.length - 1 || (i === pieces.length - 1 && n.e > me),

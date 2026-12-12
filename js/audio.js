@@ -192,3 +192,25 @@ export async function playScore(score, { melody = true, chords = true, sound = '
     duration: total,
   };
 }
+
+/** Play one short note (used when editing). */
+export async function playNote(midi, { instrument = 'piano', sound = 'samples', dur = 0.45 } = {}) {
+  const ac = audioContext();
+  const voice = MELODY_VOICE[instrument] || 'piano';
+  if (sound === 'samples') {
+    try {
+      await loadSamples(ac, voice, [midi]);
+      playSample(ac, ac.destination, voice, midi, ac.currentTime + 0.01, dur, 0.7);
+      return;
+    } catch { /* fall back to synth */ }
+  }
+  const osc = ac.createOscillator(), g = ac.createGain();
+  osc.type = 'triangle';
+  osc.frequency.value = 440 * 2 ** ((midi - 69) / 12);
+  const t = ac.currentTime + 0.01;
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(0.25, t + 0.01);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  osc.connect(g).connect(ac.destination);
+  osc.start(t); osc.stop(t + dur + 0.02);
+}

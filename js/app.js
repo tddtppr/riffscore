@@ -1,17 +1,18 @@
 // Riff Score UI controller: views, recording, analysis, score controls,
 // export, library (auto-saved). Playback lives in transport.js.
 
-import { startRecording, decodeToMono } from './audio.js';
+import { startRecording, decodeToMono, playNote } from './audio.js';
 import { transcribe, DEFAULT_OPTIONS } from './transcribe.js';
 import { extractFeatures } from './analysis.js';
 import { renderScore } from './render.js';
 import { toMusicXML } from './musicxml.js';
 import { toMidi } from './midi.js';
-import { INSTRUMENTS, ALL_KEYS, chordName } from './theory.js';
+import { INSTRUMENTS, ALL_KEYS, chordName, spell } from './theory.js';
 import { saveTake, listTakes, getTake, deleteTake } from './storage.js';
 import { ScoreFollower } from './follow.js';
 import { Transport } from './transport.js';
 import { pickChord } from './chordpicker.js';
+import { NoteEditor, LENGTHS, noteIcon } from './editor.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -53,6 +54,18 @@ const transport = new Transport({
   toast,
 });
 
+const editor = new NoteEditor({
+  container: $('score'),
+  follower,
+  getScore: () => state.score,
+  getEdits: () => state.settings.notes || null,
+  getGrid: () => state.settings.grid,
+  onPreview: (notes) => { state.score = { ...state.score, notes }; drawScore(); },
+  onCommit: (notes) => { state.settings.notes = notes; retranscribe(); },
+  onSound: (midi) => playNote(midi, { instrument: state.settings.instrument, sound: $('play-sound').value }),
+  onChange: updatePalette,
+});
+
 // ---------- Views ----------
 
 document.querySelectorAll('nav.tabs button').forEach((b) => b.addEventListener('click', () => showView(b.dataset.view)));
@@ -67,7 +80,7 @@ function showView(v) {
   const showTransport = v === 'score' && !!state.score;
   $('transport').hidden = !showTransport;
   document.body.classList.toggle('has-transport', showTransport);
-  if (v !== 'score') transport.pause();
+  if (v !== 'score') { transport.pause(); setEditing(false); }
   if (v === 'score' && state.score) drawScore(); // width may have changed while hidden
   if (v === 'library') refreshLibrary();
   window.scrollTo({ top: 0 });
@@ -182,6 +195,9 @@ $('file-in').addEventListener('change', (e) => {
 
 async function loadBlob(blob, { metronome = null, title = '', settings = null, id = null, created = 0 } = {}) {
   transport.halt();
+  setEditing(false);
+  editor.undoStack = [];
+  editor.redoStack = [];
   state.id = id;
   state.created = created || Date.now();
   state.blob = blob;
@@ -269,9 +285,10 @@ function syncControls() {
   $('grid-sel').value = String(s.grid);
   $('chord-sel').value = s.chordRes;
   $('melody-on').checked = s.melody;
+  $('pal-revert').disabled = !Array.isArray(s.notes);
   $('instrument-adj').value = s.instrument;
   const chords = sc.chords.filter((c) => c.root >= 0).length;
-  $('detected').textContent = `${sc.notes.length} notes · ${chords} chord symbols` + (s.tempo ? '' : ' · tempo detected automatically');
+  $('detected').textContent = `${sc.notes.length} notes${sc.melodyEdited ? ' (edited)' : ''} · ${chords} chord symbols` + (s.tempo ? '' : ' · tempo detected automatically');
 }
 
 let printing = false;
@@ -283,6 +300,7 @@ function drawScore() {
   const width = printing ? 760 : Math.max(320, Math.min(940, $('sheet').clientWidth - 16));
   $('score').innerHTML = renderScore(sc, {
     width, measuresPerLine: printing ? 4 : undefined, diagrams: $('diagrams-on').checked, diagramScale: printing ? 1.2 : undefined,
+    selected: editor.active && !printing ? editor.selected : null,
   });
   follower.refresh(sc.beatsPerBar);
   if (transport.score === sc) transport.afterRedraw();
@@ -310,7 +328,11 @@ $('meter-sel').addEventListener('change', () => { state.settings.beatsPerBar = N
 $('key-sel').addEventListener('change', () => { state.settings.key = $('key-sel').value; retranscribe(); });
 $('grid-sel').addEventListener('change', () => { state.settings.grid = Number($('grid-sel').value); retranscribe(); });
 $('chord-sel').addEventListener('change', () => { state.settings.chordRes = $('chord-sel').value; state.settings.chordEdits = {}; retranscribe(); });
-$('melody-on').addEventListener('change', () => { state.settings.melody = $('melody-on').checked; retranscribe(); });
+$('melody-on').addEventListener('change', () => {
+  state.settings.melody = $('melody-on').checked;
+  if (!state.settings.melody) setEditing(false);
+  retranscribe();
+});
 $('shift-left').addEventListener('click', () => { state.settings.barShift -= 1; state.settings.chordEdits = {}; retranscribe(); });
 $('shift-right').addEventListener('click', () => { state.settings.barShift += 1; state.settings.chordEdits = {}; retranscribe(); });
 $('instrument-adj').addEventListener('change', () => {
@@ -340,6 +362,7 @@ $('adjust-btn').addEventListener('click', () => {
 // Score taps: chord → picker, anywhere else on a bar → play / set loop.
 $('score').addEventListener('click', async (e) => {
   const el = e.target.closest('.chord');
+  if (!el && editor.active) return; // the editor handles taps on the staff
   if (!el) {
     const beat = follower.beatAt(e);
     if (beat != null) transport.tap(beat);
@@ -356,6 +379,128 @@ $('score').addEventListener('click', async (e) => {
   else edits[start] = chordName(res, fifths);
   state.settings.chordEdits = edits;
   retranscribe();
+});
+
+// ---------- Note editor ----------
+
+function setEditing(on) {
+  if (on === editor.active) return;
+  if (on) {
+    transport.pause();
+    if (!state.settings.melody) { state.settings.melody = true; retranscribe(); }
+  }
+  editor.setActive(on);
+  $('edit-btn').setAttribute('aria-pressed', on);
+  $('edit-btn').classList.toggle('primary', on);
+  $('palette').hidden = !on;
+  document.body.classList.toggle('editing', on);
+  $('score-tip').textContent = on
+    ? 'Drag a note to move it · drag a length from the palette onto the staff (or tap the staff) to add'
+    : 'Tap a bar to play from there · tap a chord to change it';
+  drawScore();
+}
+
+$('edit-btn').addEventListener('click', () => setEditing(!editor.active));
+$('pal-done').addEventListener('click', () => setEditing(false));
+
+const EPS = 1e-6;
+for (const L of LENGTHS) {
+  const b = document.createElement('button');
+  b.className = 'pal-btn pal-len';
+  b.dataset.beats = L.beats;
+  b.title = `${L.label}: drag onto the staff to add, or pick and tap the staff`;
+  b.setAttribute('aria-label', L.label);
+  b.innerHTML = noteIcon(L.type);
+  $('pal-lengths').append(b);
+}
+
+function updatePalette() {
+  if (!$('palette') || !state.score) return;
+  const n = editor.selected != null ? state.score.notes[editor.selected] : null;
+  // With a note selected, highlight its length; otherwise the armed length.
+  let base = editor.length, dotted = editor.dotted;
+  if (n) {
+    dotted = [6, 3, 1.5, 0.75, 0.375].some((v) => Math.abs(n.dur - v) < EPS);
+    base = dotted ? n.dur / 1.5 : n.dur;
+  }
+  document.querySelectorAll('.pal-len').forEach((b) => b.classList.toggle('on', Math.abs(Number(b.dataset.beats) - base) < EPS));
+  $('pal-dot').setAttribute('aria-pressed', dotted);
+  $('pal-dot').classList.toggle('on', dotted);
+  for (const b of document.querySelectorAll('[data-acc]')) b.disabled = !n;
+  $('pal-del').disabled = !n;
+  $('pal-undo').disabled = !editor.undoStack.length;
+  $('pal-redo').disabled = !editor.redoStack.length;
+  $('pal-revert').disabled = !Array.isArray(state.settings.notes);
+  if (n) {
+    const sc = state.score, M = sc.beatsPerBar;
+    const name = spellNote(n.midi + (sc.transpose || 0), sc.key.fifths);
+    $('pal-info').textContent = `${name} · bar ${Math.floor(n.start / M) + 1}, beat ${+((n.start % M) + 1).toFixed(2)}`;
+  } else {
+    $('pal-info').textContent = 'Tap a note to select it, or drag a length onto the staff.';
+  }
+}
+
+function spellNote(midi, fifths) {
+  const p = spell(midi, fifths);
+  return `${p.step}${p.alter > 0 ? '♯'.repeat(p.alter) : p.alter < 0 ? '♭'.repeat(-p.alter) : ''}${p.octave}`;
+}
+
+// Palette: tap a length to arm it (or change the selected note); drag it onto the staff to add.
+let palDrag = null;
+$('pal-lengths').addEventListener('pointerdown', (e) => {
+  const b = e.target.closest('.pal-len');
+  if (!b || e.button > 0) return;
+  e.preventDefault();
+  b.setPointerCapture(e.pointerId);
+  palDrag = { b, id: e.pointerId, x0: e.clientX, y0: e.clientY, ghost: null };
+});
+$('pal-lengths').addEventListener('pointermove', (e) => {
+  const d = palDrag;
+  if (!d || e.pointerId !== d.id) return;
+  if (!d.ghost) {
+    if (Math.hypot(e.clientX - d.x0, e.clientY - d.y0) < 6) return;
+    d.ghost = Object.assign(document.createElement('div'), { className: 'drag-ghost', innerHTML: d.b.innerHTML });
+    document.body.append(d.ghost);
+  }
+  d.ghost.style.transform = `translate(${e.clientX - 12}px, ${e.clientY - 34}px)`;
+  d.ghost.classList.toggle('over', !!follower.pointAt(e.clientX, e.clientY));
+});
+function endPalDrag(e, drop) {
+  const d = palDrag;
+  if (!d || e.pointerId !== d.id) return;
+  palDrag = null;
+  const beats = Number(d.b.dataset.beats);
+  if (d.ghost) {
+    d.ghost.remove();
+    if (drop) {
+      editor.length = beats;
+      const added = editor.addAt(e.clientX, e.clientY, beats * (editor.dotted ? 1.5 : 1));
+      if (!added) toast('Drop the note onto a staff line or space.');
+    }
+    return;
+  }
+  if (!drop) return;
+  // A plain tap: arm this length, and apply it to the selected note.
+  editor.length = beats;
+  if (editor.selected != null) editor.setLength(beats * (editor.dotted ? 1.5 : 1));
+  else updatePalette();
+}
+$('pal-lengths').addEventListener('pointerup', (e) => endPalDrag(e, true));
+$('pal-lengths').addEventListener('pointercancel', (e) => endPalDrag(e, false));
+
+$('pal-dot').addEventListener('click', () => editor.toggleDot());
+for (const b of document.querySelectorAll('[data-acc]')) {
+  b.addEventListener('click', () => {
+    const acc = Number(b.dataset.acc);
+    if (acc === 0) editor.naturalize();
+    else editor.shiftPitch(acc);
+  });
+}
+$('pal-del').addEventListener('click', () => editor.remove());
+$('pal-undo').addEventListener('click', () => editor.undo());
+$('pal-redo').addEventListener('click', () => editor.redo());
+$('pal-revert').addEventListener('click', () => {
+  if (confirm('Discard your note edits and go back to the detected melody?')) editor.revert();
 });
 
 // ---------- Export ----------
