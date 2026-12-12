@@ -1,7 +1,7 @@
 // Riff Score UI controller: views, recording, analysis, score controls,
 // export, library (auto-saved). Playback lives in transport.js.
 
-import { startRecording, decodeToMono, playNote } from './audio.js';
+import { startRecording, decodeToMono, playNote, audioContext } from './audio.js';
 import { transcribe, DEFAULT_OPTIONS } from './transcribe.js';
 import { extractFeatures } from './analysis.js';
 import { renderScore } from './render.js';
@@ -13,6 +13,7 @@ import { ScoreFollower } from './follow.js';
 import { Transport } from './transport.js';
 import { pickChord } from './chordpicker.js';
 import { NoteEditor, LENGTHS, noteIcon } from './editor.js';
+import { Tuner } from './tuner.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -72,6 +73,14 @@ const editor = new NoteEditor({
   onChange: updatePalette,
 });
 
+// The tuner listens only while its panel is open.
+const tuner = new Tuner({ el: $('tuner'), getInstrument: () => $('instrument').value });
+const closeTuner = () => { $('tuner').open = false; tuner.stop(); };
+// Start audio on the tap itself: browsers (iOS especially) only allow it during a user gesture.
+$('tuner').querySelector('summary').addEventListener('click', () => { if (!$('tuner').open) audioContext(); });
+$('tuner').addEventListener('toggle', () => ($('tuner').open ? tuner.start() : tuner.stop()));
+document.addEventListener('visibilitychange', () => { if (document.hidden) closeTuner(); });
+
 // ---------- Views ----------
 
 document.querySelectorAll('nav.tabs button').forEach((b) => b.addEventListener('click', () => showView(b.dataset.view)));
@@ -87,6 +96,7 @@ function showView(v) {
   $('transport').hidden = !showTransport;
   document.body.classList.toggle('has-transport', showTransport);
   if (v !== 'score') { transport.pause(); setEditing(false); }
+  if (v !== 'record') closeTuner();
   if (v === 'score' && state.score) drawScore(); // width may have changed while hidden
   if (v === 'library') refreshLibrary();
   window.scrollTo({ top: 0 });
@@ -115,7 +125,10 @@ $('metro-on').addEventListener('change', () => {
   $('metro-opts').hidden = !$('metro-on').checked;
   localStorage.setItem('riffscore.metro', $('metro-on').checked ? '1' : '0');
 });
-$('instrument').addEventListener('change', () => localStorage.setItem('riffscore.instrument', $('instrument').value));
+$('instrument').addEventListener('change', () => {
+  localStorage.setItem('riffscore.instrument', $('instrument').value);
+  tuner.renderStrings();
+});
 
 const levels = [];
 let recStart = 0;
@@ -163,6 +176,7 @@ $('rec-btn').addEventListener('click', async () => {
     return;
   }
   transport.pause();
+  closeTuner();
   const useMetro = $('metro-on').checked;
   const bpm = Math.max(40, Math.min(240, Number($('metro-bpm').value) || 100));
   const metronome = useMetro ? { bpm, beatsPerBar: Number($('metro-meter').value), countIn: true } : null;

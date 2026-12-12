@@ -50,6 +50,16 @@
         <p class="file-open">or <label>open an audio file<input type="file" id="file-in" accept="audio/*" hidden></label></p>
         <p class="hint">Single-note lines give the best melody. For strummed parts, the chord chart is the useful part.</p>
       </div>
+
+      <details class="card tuner no-print" id="tuner">
+        <summary><span class="tu-title">Tuner</span><span class="tu-sum">Tune up before you record</span></summary>
+        <div class="tu-body">
+          <div class="tu-dial"><svg class="tu-scale" viewBox="0 0 200 110" aria-hidden="true"><path class="tu-zone" d="M93.3 18.3 A86 86 0 0 1 106.7 18.3 L100 104Z"/><g class="tu-ticks"><line x1="50.5" y1="54.5" x2="39.2" y2="43.2"/><line x1="55.3" y1="42.5" x2="49.5" y2="34.4"/><line x1="65.5" y1="36.3" x2="61.0" y2="27.4"/><line x1="76.5" y1="31.7" x2="73.4" y2="22.2"/><line x1="88.1" y1="28.9" x2="86.5" y2="19.1"/><line x1="100.0" y1="34.0" x2="100.0" y2="18.0"/><line x1="111.9" y1="28.9" x2="113.5" y2="19.1"/><line x1="123.5" y1="31.7" x2="126.6" y2="22.2"/><line x1="134.5" y1="36.3" x2="139.0" y2="27.4"/><line x1="144.7" y1="42.5" x2="150.5" y2="34.4"/><line x1="149.5" y1="54.5" x2="160.8" y2="43.2"/></g><text x="22" y="104">♭</text><text x="172" y="104">♯</text></svg><div class="tu-needle"></div></div>
+          <div class="tu-read"><span class="tu-note">–</span><span class="tu-cents"></span><span class="tu-freq"></span></div>
+          <div class="tu-strings" aria-label="Open strings"></div>
+          <p class="hint tu-hint">Play one note at a time.</p>
+        </div>
+      </details>
     </section>
 
     <!-- Score -->
@@ -219,6 +229,7 @@
         <li>Fix things with <b>Tempo</b>, <b>Time</b> and <b>Adjust</b> (key, rhythm, chord spacing, bar lines). Tap a chord to change it.</li>
         <li>The score starts at the bar of your first note or chord and ends at the bar of your last, so the pauses around them are left out. Change it with <b>Adjust → Start</b> and <b>Last bar</b>.</li>
         <li><b>⟲ Loop</b> repeats a bar while you practise: tap bars or type them, or loop the <b>Whole piece</b>. <b>Add repeat</b> puts repeat signs around the looped bars in the score; set how many times in <b>Adjust → Repeats</b>.</li>
+        <li>Open the <b>Tuner</b> under the Record button to tune up first. It only listens while it's open.</li>
         <li>Press <b>✎ Edit notes</b> to fix the melody: drag a note up/down or sideways, drag a note length from the palette onto the staff (or tap the staff) to add one, and use ♯ ♭, dot, delete and undo.</li>
         <li><b>Export</b> as PDF, MusicXML (MuseScore, Sibelius, Finale, Dorico, Guitar Pro), MIDI or JSON. Everything is saved to your <b>Library</b> automatically.</li>
       </ol>

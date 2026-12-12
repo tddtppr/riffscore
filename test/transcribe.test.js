@@ -237,3 +237,21 @@ test('repeat signs: layout order, MusicXML barlines and unrolled MIDI', async ()
   for (let i = 0; i < mid.length - 2; i++) if (mid[i] === 0x90 && mid[i + 2] === 90) ons++;
   assert.equal(ons, 8);
 });
+
+test('tuner pitch detection', async () => {
+  const { detectPitch, noteName } = await import('../js/tuner.js');
+  const sr = 22050;
+  const tone = (f, harmonics = 5) => {
+    const x = new Float32Array(2048);
+    for (let i = 0; i < x.length; i++) for (let h = 1; h <= harmonics; h++) x[i] += (0.3 / h) * Math.sin((2 * Math.PI * f * h * i) / sr);
+    return x;
+  };
+  for (const [f, name] of [[41.2, 'E1'], [82.41, 'E2'], [110, 'A2'], [196, 'G3'], [329.63, 'E4'], [440 * 2 ** (13 / 1200), 'A4']]) {
+    const { freq, clarity } = detectPitch(tone(f), sr, 30, 1400);
+    const cents = 1200 * Math.log2(freq / f);
+    assert.ok(Math.abs(cents) < 2, `${f} Hz read as ${freq.toFixed(2)} (${cents.toFixed(1)}¢)`);
+    assert.ok(clarity > 0.9);
+    assert.equal(noteName(Math.round(69 + 12 * Math.log2(freq / 440))), name);
+  }
+  assert.equal(detectPitch(new Float32Array(2048), sr).freq, 0, 'silence');
+});
