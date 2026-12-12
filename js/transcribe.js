@@ -412,9 +412,20 @@ export function transcribe(F, options = {}) {
   let clef = inst.clef;
   if (clef === 'auto') clef = notes.length && median(notes.map((n) => n.midi)) < 55 ? 'bass' : 'treble';
 
+  // Time (s) of every score beat, so audio playback can be followed on the score.
+  const timeAtRaw = (i) => {
+    const n = beats.length;
+    if (i < 0) return beats[0] + i * (beats[1] - beats[0]);
+    if (i >= n) return beats[n - 1] + (i - n + 1) * (beats[n - 1] - beats[n - 2]);
+    return beats[i];
+  };
+  const beatTimes = [];
+  for (let j = 0; j <= measures * M; j++) beatTimes.push(Math.round(timeAtRaw(rawIndex(j)) * 1000) / 1000);
+
   return {
     tempo,
     beatsPerBar: M,
+    beatTimes,
     key,
     measures,
     chords,

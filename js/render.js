@@ -3,17 +3,22 @@
 
 import { DIV, layoutMeasures } from './score.js';
 import { LETTERS, chordName, keyAlter, spell } from './theory.js';
+import { DIAGRAM_W, diagramSvg, guitarShape } from './guitar.js';
 
 const SP = 8; // staff space in px
-const SYS_H = 112; // height per system
-const STAFF_TOP = 40; // staff top offset within a system
 
 const SHARP_POS = [38, 35, 39, 36, 33, 37, 34]; // treble diatonic positions F C G D A E B
 const FLAT_POS = [34, 37, 33, 36, 32, 35, 31]; // B E A D G C F
 
 const esc = (s) => String(s).replace(/[<>&"]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' })[c]);
 
-export function renderScore(score, { width = 800, measuresPerLine } = {}) {
+/**
+ * Render a score as SVG. Notes, slashes and chords carry data-s/data-e (beat range)
+ * for playback highlighting; .mbox rects carry measure geometry for the playhead.
+ */
+export function renderScore(score, { width = 800, measuresPerLine, diagrams = false } = {}) {
+  const SYS_H = diagrams ? 164 : 112; // height per system
+  const STAFF_TOP = diagrams ? 92 : 40; // staff top offset within a system
   const M = score.beatsPerBar, mu = M * DIV;
   const measures = layoutMeasures(score);
   const mpl = measuresPerLine || Math.max(1, Math.min(6, Math.floor(width / 160)));
@@ -66,21 +71,31 @@ export function renderScore(score, { width = 800, measuresPerLine } = {}) {
     }
     svg.push(`<text class="mnum" x="${x0}" y="${st - 26}">${line[0].index + 1}</text>`);
 
+    let diagramRight = -Infinity;
     line.forEach((m, j) => {
       const mx = mxs[j], mw = mws[j];
       const xAt = (u) => mx + 12 + (u / mu) * (mw - 20);
       const accState = {};
+      const beat0 = m.index * M;
+      svg.push(`<rect class="mbox" data-m="${m.index}" data-x="${mx + 12}" data-w="${mw - 20}" data-top="${st}" data-line="${li}" x="${mx}" y="${st - 24}" width="${mw}" height="${4 * SP + 40}"/>`);
 
-      // Chord symbols
+      // Chord symbols (with optional guitar diagrams)
       for (const c of m.chords) {
         const name = chordName(c, fifths);
-        svg.push(`<text class="chord${c.edited ? ' edited' : ''}" data-start="${c.start}" x="${xAt(c.pos) - 4}" y="${st - 12}">${esc(name)}</text>`);
+        const cx = xAt(c.pos) - 4;
+        let g = `<g class="ch" data-s="${c.start}" data-e="${c.start + c.dur}">`;
+        if (diagrams && c.root >= 0 && cx - 6 >= diagramRight + 4) {
+          const shape = guitarShape(c.root, c.quality);
+          if (shape) { g += diagramSvg(shape, cx - 6, st - 84); diagramRight = cx - 6 + DIAGRAM_W; }
+        }
+        g += `<text class="chord${c.edited ? ' edited' : ''}" data-start="${c.start}" x="${cx}" y="${st - 12}">${esc(name)}</text></g>`;
+        svg.push(g);
       }
 
       if (m.empty && score.slashes) {
         for (let b = 0; b < M; b++) {
           const x = xAt(b * DIV) + 2, y = st + 2 * SP;
-          svg.push(`<line class="slash" x1="${x - 4}" y1="${y + 6}" x2="${x + 4}" y2="${y - 6}"/>`);
+          svg.push(`<g class="n" data-s="${beat0 + b}" data-e="${beat0 + b + 1}"><line class="slash" x1="${x - 4}" y1="${y + 6}" x2="${x + 4}" y2="${y - 6}"/></g>`);
         }
       } else {
         for (const ev of m.events) {
@@ -95,12 +110,11 @@ export function renderScore(score, { width = 800, measuresPerLine } = {}) {
           const y = yOf(d);
           const stateKey = p.step + p.octave;
           const cur = stateKey in accState ? accState[stateKey] : keyAlter(p.step, fifths);
-          if (!ev.tieStop && cur !== p.alter) {
-            const glyph = p.alter === 1 ? '♯' : p.alter === -1 ? '♭' : '♮';
-            svg.push(`<text class="acc" x="${x - 14}" y="${y + 4}">${glyph}</text>`);
-          }
+          const accGlyph = !ev.tieStop && cur !== p.alter ? (p.alter === 1 ? '♯' : p.alter === -1 ? '♭' : '♮') : '';
           accState[stateKey] = p.alter;
+          svg.push(`<g class="n" data-s="${beat0 + ev.start / DIV}" data-e="${beat0 + (ev.start + ev.dur) / DIV}">`);
 
+          if (accGlyph) svg.push(`<text class="acc" x="${x - 14}" y="${y + 4}">${accGlyph}</text>`);
           // Ledger lines
           for (let ld = refBottom - 2; ld >= d; ld -= 2) svg.push(ledger(x, yOf(ld)));
           for (let ld = refBottom + 10; ld <= d; ld += 2) svg.push(ledger(x, yOf(ld)));
@@ -123,6 +137,7 @@ export function renderScore(score, { width = 800, measuresPerLine } = {}) {
             const dy = (d - refBottom) % 2 === 0 ? y - SP / 2 : y;
             svg.push(`<circle class="dot" cx="${x + 8 + k * 4}" cy="${dy}" r="1.5"/>`);
           }
+          svg.push('</g>');
           // Ties
           const tieY = down ? y - 6 : y + 6, bend = down ? -5 : 5;
           if (ev.tieStop && pendingTie) {
@@ -149,6 +164,7 @@ export function renderScore(score, { width = 800, measuresPerLine } = {}) {
   });
 
   const h = lines.length * SYS_H + 8;
+  svg.push('<line class="playhead" x1="0" x2="0" y1="0" y2="0" visibility="hidden"/>');
   return `<svg xmlns="http://www.w3.org/2000/svg" class="score-svg" viewBox="0 0 ${width} ${h}" width="${width}" height="${h}">` +
     svg.join('') + '</svg>';
 }

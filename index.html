@@ -71,6 +71,7 @@
               <span class="inline"><button class="btn small" id="shift-left" aria-label="Shift bar lines earlier">◀</button><button class="btn small" id="shift-right" aria-label="Shift bar lines later">▶</button></span>
             </label>
             <label class="check"><input type="checkbox" id="melody-on" checked> Transcribe melody</label>
+            <label class="check"><input type="checkbox" id="diagrams-on" checked> Guitar chord diagrams</label>
           </div>
           <p class="detected" id="detected"></p>
           <div class="playback">
@@ -94,6 +95,20 @@
           </div>
         </div>
 
+        <div class="now no-print" id="now" hidden>
+          <div class="now-diagram" id="now-diagram"></div>
+          <div class="now-info">
+            <div class="now-source" id="now-source">Transcription</div>
+            <div class="now-chord" id="now-chord">–</div>
+            <div class="now-pos" id="now-pos"></div>
+          </div>
+          <div class="now-time">
+            <span id="now-time">0:00 / 0:00</span>
+            <div class="now-bar"><div id="now-progress"></div></div>
+          </div>
+          <button class="btn small" id="now-stop" aria-label="Stop playback">■</button>
+        </div>
+
         <div class="sheet" id="sheet">
           <div class="sheet-head">
             <h2 id="sheet-title"></h2>
@@ -101,7 +116,7 @@
           </div>
           <div id="score"></div>
         </div>
-        <p class="hint no-print" style="margin-top:8px">Tap a chord symbol to change it.</p>
+        <p class="hint no-print" style="margin-top:8px">Tap a chord symbol to change it. Tap a bar to play from there.</p>
       </div>
     </section>
 

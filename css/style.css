@@ -104,6 +104,36 @@ button.btn.small { padding: 5px 9px; font-size: 0.85rem; }
 .score-svg .chord { font: 700 14px Georgia, "Times New Roman", serif; cursor: pointer; }
 .score-svg .chord:hover { fill: var(--accent); }
 .score-svg .chord.edited { fill: #2457b3; }
+.score-svg .mbox { fill: transparent; pointer-events: none; }
+.score-svg .playhead { stroke: var(--accent); stroke-width: 2; opacity: 0.55; stroke-linecap: round; }
+.score-svg .n.on .head, .score-svg .n.on .stem, .score-svg .n.on .flag { fill: var(--accent); stroke: var(--accent); }
+.score-svg .n.on .head.hollow { fill: #fff; }
+.score-svg .n.on .slash { stroke: var(--accent); }
+.score-svg .n.on .dot, .score-svg .n.on .acc { fill: var(--accent); }
+.score-svg .ch.on .chord { fill: var(--accent); }
+.score-svg .ch.on .dg-dot { fill: var(--accent); }
+.score-svg .dg-l { stroke: #555; stroke-width: 0.7; }
+.score-svg .dg-nut { fill: #222; }
+.score-svg .dg-dot { fill: #222; }
+.score-svg .dg-o { fill: none; stroke: #333; stroke-width: 0.9; }
+.score-svg .dg-x { font: 8px system-ui, sans-serif; fill: #444; }
+.score-svg .dg-fr { font: 8px system-ui, sans-serif; fill: #444; }
+
+/* Now playing */
+.now {
+  position: sticky; top: 60px; z-index: 4; display: flex; align-items: center; gap: 14px;
+  background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
+  padding: 8px 12px; margin-bottom: 12px; box-shadow: 0 4px 16px rgb(0 0 0 / 0.08);
+}
+.now-diagram:empty { display: none; }
+.now-diagram svg { display: block; }
+.now-info { min-width: 96px; }
+.now-source { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
+.now-chord { font: 700 1.7rem/1.1 Georgia, "Times New Roman", serif; color: var(--accent); }
+.now-pos { font-size: 0.82rem; color: var(--muted); }
+.now-time { flex: 1; display: grid; gap: 6px; font-variant-numeric: tabular-nums; font-size: 0.9rem; }
+.now-bar { height: 6px; border-radius: 3px; background: var(--bg); overflow: hidden; }
+.now-bar > div { height: 100%; width: 0; background: var(--accent); }
 
 /* Library */
 .library-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }

@@ -111,3 +111,26 @@ test('notation splitting and exports', () => {
   const midi = toMidi(score, 'Test');
   assert.equal(String.fromCharCode(...midi.slice(0, 4)), 'MThd');
 });
+
+test('guitar shapes contain exactly the chord tones, root in the bass', async () => {
+  const { guitarShape, TUNING, diagramSvg } = await import('../js/guitar.js');
+  const { CHORD_QUALITIES } = await import('../js/theory.js');
+  for (let root = 0; root < 12; root++) {
+    for (const q of CHORD_QUALITIES) {
+      const sh = guitarShape(root, q.id);
+      assert.ok(sh, `shape for ${root}${q.id}`);
+      const pitches = sh.frets.map((f, i) => (f < 0 ? null : TUNING[i] + f)).filter((p) => p !== null);
+      const pcs = new Set(pitches.map((p) => p % 12));
+      const want = new Set(q.intervals.map((iv) => (root + iv) % 12));
+      // Every sounding note is a chord tone; all tones present except an optional 5th in 4-note chords.
+      for (const pc of pcs) assert.ok(want.has(pc), `${root}${q.id}: stray note in ${sh.frets}`);
+      for (const iv of q.intervals) {
+        if (iv === 7 && q.intervals.length >= 4) continue;
+        assert.ok(pcs.has((root + iv) % 12), `${root}${q.id}: missing ${iv} in ${sh.frets}`);
+      }
+      assert.equal(Math.min(...pitches) % 12, root, `root in bass for ${root}${q.id}: ${sh.frets}`);
+      assert.ok(Math.max(...sh.frets) <= 15);
+      assert.match(diagramSvg(sh, 0, 0), /^<g class="dg">/);
+    }
+  }
+});

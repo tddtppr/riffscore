@@ -13,12 +13,13 @@ Riff Score listens to something you play on piano, guitar, bass or anything else
 
 1. Pick your instrument. If you want a locked tempo, turn on the metronome (it gives you a one-bar count-in).
 2. Press **Record**, play, and press **Stop**. You can also open an existing audio file.
-3. Fix anything the analysis got wrong: tempo, time signature, key, rhythm grid (8ths or 16ths), how often chords can change, and where the bar lines fall. Tap a chord symbol to rename it.
+3. Each chord symbol gets a guitar chord diagram above it: open shapes where common, otherwise movable E- or A-shape barre chords. You can switch the diagrams off. Fix anything the analysis got wrong: tempo, time signature, key, rhythm grid (8ths or 16ths), how often chords can change, and where the bar lines fall. Tap a chord symbol to rename it.
 4. Press **Play transcription** to compare it with your recording. You can hear it on sampled instruments (piano, steel guitar, finger bass or choir, to match your instrument) or a simple synth, and turn the melody and chords on or off. Then export:
    - **MusicXML** opens in MuseScore, Finale, Sibelius, Dorico, Guitar Pro and others.
    - **MIDI** has a melody track and a chord track.
    - **PDF / Print** prints a clean lead sheet (use "Save as PDF" in the print dialog).
    - **JSON** is the raw transcription data.
+   While anything plays (your recording or the transcription), the score follows along: the current notes and chord light up, a playhead moves through the bar, and a pinned panel shows the time, bar and beat, and the current chord with its guitar diagram. Tap any bar to play from there.
 5. **Save** keeps the take (audio and settings) in your on-device library.
 
 ### Tips for better results
@@ -41,6 +42,8 @@ All the analysis is plain DSP in [`js/`](js). There's no machine learning and no
 | Melody | Pitch-track segmentation, quantized to the beat grid | `transcribe.js` |
 | Key | Krumhansl–Kessler profiles | `theory.js` |
 | Playback | Sparse sampler (≤1 semitone pitch shift) with a synth fallback | `sampler.js`, `audio.js` |
+| Score following | Beat-time map from the beat tracker drives highlighting during recording playback | `transcribe.js`, `follow.js` |
+| Chord diagrams | Open-shape dictionary plus E/A-shape barre forms | `guitar.js` |
 | Output | SVG notation renderer, MusicXML 4.0 writer, Standard MIDI File writer | `render.js`, `musicxml.js`, `midi.js` |
 
 ## Development

@@ -1,0 +1,80 @@
+// Guitar chord shapes and SVG chord diagrams.
+// Shapes are arrays of 6 frets, low E → high e; -1 = muted, 0 = open.
+
+import { mod12 } from './theory.js';
+
+export const TUNING = [40, 45, 50, 55, 59, 64];
+
+// Common open shapes that aren't simply the E- or A-shape at fret 0.
+const OPEN = {
+  'C:': [-1, 3, 2, 0, 1, 0], 'C:7': [-1, 3, 2, 3, 1, 0], 'C:maj7': [-1, 3, 2, 0, 0, 0], 'C:5': [-1, 3, 5, 5, -1, -1],
+  'D:': [-1, -1, 0, 2, 3, 2], 'D:m': [-1, -1, 0, 2, 3, 1], 'D:7': [-1, -1, 0, 2, 1, 2], 'D:maj7': [-1, -1, 0, 2, 2, 2],
+  'D:m7': [-1, -1, 0, 2, 1, 1], 'D:sus4': [-1, -1, 0, 2, 3, 3], 'D:5': [-1, -1, 0, 2, 3, -1], 'D:dim': [-1, -1, 0, 1, 3, 1],
+  'G:': [3, 2, 0, 0, 0, 3], 'G:7': [3, 2, 0, 0, 0, 1], 'G:maj7': [3, 2, 0, 0, 0, 2],
+  'F:maj7': [-1, -1, 3, 2, 1, 0], 'B:7': [-1, 2, 1, 2, 0, 2],
+};
+
+// Movable shapes relative to the barre fret.
+const E_SHAPE = {
+  '': [0, 2, 2, 1, 0, 0], m: [0, 2, 2, 0, 0, 0], '7': [0, 2, 0, 1, 0, 0], maj7: [0, 2, 1, 1, 0, 0],
+  m7: [0, 2, 0, 0, 0, 0], sus4: [0, 2, 2, 2, 0, 0], '5': [0, 2, 2, -1, -1, -1], dim: [0, 1, 2, 0, -1, -1],
+};
+const A_SHAPE = {
+  '': [-1, 0, 2, 2, 2, 0], m: [-1, 0, 2, 2, 1, 0], '7': [-1, 0, 2, 0, 2, 0], maj7: [-1, 0, 2, 1, 2, 0],
+  m7: [-1, 0, 2, 0, 1, 0], sus4: [-1, 0, 2, 2, 3, 0], '5': [-1, 0, 2, 2, -1, -1], dim: [-1, 0, 1, 2, 1, -1],
+};
+
+const NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+
+/** A playable shape for a chord: {frets, barre} where barre is a fret number or 0. */
+export function guitarShape(root, quality) {
+  if (root < 0) return null;
+  const open = OPEN[`${NAMES[mod12(root)]}:${quality}`];
+  if (open) return { frets: open, barre: 0 };
+  const cands = [];
+  for (const [shapes, open0] of [[E_SHAPE, 4], [A_SHAPE, 9]]) {
+    const rel = shapes[quality];
+    if (!rel) continue;
+    const f = mod12(root - open0);
+    cands.push({ frets: rel.map((v) => (v < 0 ? -1 : v + f)), barre: f });
+  }
+  if (!cands.length) return null;
+  cands.sort((a, b) => a.barre - b.barre);
+  return cands[0];
+}
+
+/** SVG markup (a <g>) for a chord diagram with its top-left corner at (x, y). Width 34, height 46. */
+export function diagramSvg(shape, x, y) {
+  const { frets, barre } = shape;
+  const sx = 5.4, fy = 8; // string and fret spacing
+  const played = frets.filter((f) => f > 0);
+  const maxF = played.length ? Math.max(...played) : 0;
+  const base = maxF <= 4 ? 1 : Math.min(...played);
+  const gx = x + 6, gy = y + 9; // grid origin
+  const W = sx * 5, H = fy * 4;
+  let s = `<g class="dg">`;
+  for (let i = 0; i < 6; i++) s += `<line class="dg-l" x1="${gx + i * sx}" y1="${gy}" x2="${gx + i * sx}" y2="${gy + H}"/>`;
+  for (let j = 0; j <= 4; j++) s += `<line class="dg-l" x1="${gx}" y1="${gy + j * fy}" x2="${gx + W}" y2="${gy + j * fy}"/>`;
+  if (base === 1) s += `<rect class="dg-nut" x="${gx - 0.5}" y="${gy - 2}" width="${W + 1}" height="2.5"/>`;
+  else s += `<text class="dg-fr" x="${gx - 2}" y="${gy + fy * 0.8}" text-anchor="end">${base}</text>`;
+  let barreDrawn = false;
+  if (barre && barre >= base) {
+    const strings = frets.map((f, i) => (f === barre ? i : -1)).filter((i) => i >= 0);
+    if (strings.length >= 2) {
+      const first = strings[0], last = strings[strings.length - 1];
+      const by = gy + (barre - base + 0.5) * fy;
+      s += `<rect class="dg-dot" x="${gx + first * sx - 2.2}" y="${by - 2.2}" width="${(last - first) * sx + 4.4}" height="4.4" rx="2.2"/>`;
+      barreDrawn = true;
+    }
+  }
+  frets.forEach((f, i) => {
+    const cx = gx + i * sx;
+    if (f < 0) s += `<text class="dg-x" x="${cx}" y="${gy - 3.5}" text-anchor="middle">×</text>`;
+    else if (f === 0) s += `<circle class="dg-o" cx="${cx}" cy="${gy - 5}" r="1.8"/>`;
+    else if (!(barreDrawn && f === barre)) s += `<circle class="dg-dot" cx="${cx}" cy="${gy + (f - base + 0.5) * fy}" r="2.3"/>`;
+  });
+  return s + '</g>';
+}
+
+export const DIAGRAM_W = 34;
+export const DIAGRAM_H = 46;

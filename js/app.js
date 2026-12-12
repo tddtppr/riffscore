@@ -8,6 +8,8 @@ import { toMusicXML } from './musicxml.js';
 import { toMidi } from './midi.js';
 import { INSTRUMENTS, ALL_KEYS, chordName, parseChord } from './theory.js';
 import { saveTake, listTakes, getTake, deleteTake } from './storage.js';
+import { ScoreFollower } from './follow.js';
+import { guitarShape, diagramSvg } from './guitar.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -22,6 +24,7 @@ const state = {
   score: null,
   recorder: null,
   stopPlayback: null,
+  synth: null, // handle of the transcription playback ({stop, position})
 };
 
 // ---------- Setup ----------
@@ -204,6 +207,7 @@ async function analyze() {
 function retranscribe() {
   if (!state.features) return;
   stopPlayback();
+  stopFollow('synth');
   state.score = transcribe(state.features, state.settings);
   syncControls();
   drawScore();
@@ -231,14 +235,15 @@ function drawScore() {
   $('sheet-title').textContent = title;
   $('sheet-meta').textContent = `♩ = ${sc.tempo} · ${sc.beatsPerBar}/4 · ${sc.key.name} · ${INSTRUMENTS[sc.instrument].label}`;
   const width = Math.max(320, Math.min(940, $('sheet').clientWidth - 16));
-  $('score').innerHTML = renderScore(sc, { width, measuresPerLine: printing ? 4 : undefined });
+  $('score').innerHTML = renderScore(sc, { width, measuresPerLine: printing ? 4 : undefined, diagrams: $('diagrams-on').checked });
+  follower.refresh(sc.beatsPerBar);
 }
 
 let printing = false;
 window.addEventListener('beforeprint', () => { if (state.score) { printing = true; drawScoreFixed(); } });
 window.addEventListener('afterprint', () => { printing = false; if (state.score) drawScore(); });
 function drawScoreFixed() {
-  $('score').innerHTML = renderScore(state.score, { width: 760, measuresPerLine: 4 });
+  $('score').innerHTML = renderScore(state.score, { width: 760, measuresPerLine: 4, diagrams: $('diagrams-on').checked });
 }
 
 let resizeTimer = 0;
@@ -261,9 +266,16 @@ $('melody-on').addEventListener('change', () => { state.settings.melody = $('mel
 $('shift-left').addEventListener('click', () => { state.settings.barShift -= 1; state.settings.chordEdits = {}; retranscribe(); });
 $('shift-right').addEventListener('click', () => { state.settings.barShift += 1; state.settings.chordEdits = {}; retranscribe(); });
 
+$('diagrams-on').checked = localStorage.getItem('riffscore.diagrams') !== '0';
+$('diagrams-on').addEventListener('change', () => {
+  localStorage.setItem('riffscore.diagrams', $('diagrams-on').checked ? '1' : '0');
+  nowChordKey = null;
+  if (state.score) drawScore();
+});
+
 $('score').addEventListener('click', (e) => {
   const el = e.target.closest('.chord');
-  if (!el) return;
+  if (!el) { seekToBar(e); return; }
   const start = Number(el.dataset.start);
   const chord = state.score.chords.find((c) => c.start === start);
   const current = chordName(chord, state.score.key.fifths);
@@ -282,21 +294,26 @@ function stopPlayback() {
   if (state.stopPlayback) { const s = state.stopPlayback; state.stopPlayback = null; s(); }
 }
 const PLAY_LABEL = '▶ Play transcription';
+const restartPlayback = () => {
+  if (!state.stopPlayback || !state.synth) return;
+  const from = Math.max(0, Math.floor(state.synth.position()));
+  stopPlayback();
+  startTranscription(from);
+};
 for (const id of ['play-melody', 'play-chords']) {
   $(id).checked = localStorage.getItem(`riffscore.${id}`) !== '0';
   $(id).addEventListener('change', () => {
     localStorage.setItem(`riffscore.${id}`, $(id).checked ? '1' : '0');
-    if (state.stopPlayback) { stopPlayback(); $('play-btn').click(); } // restart with new mix
+    restartPlayback(); // carry on from the current beat with the new mix
   });
 }
 $('play-sound').value = localStorage.getItem('riffscore.sound') || 'samples';
 $('play-sound').addEventListener('change', () => {
   localStorage.setItem('riffscore.sound', $('play-sound').value);
-  if (state.stopPlayback) { stopPlayback(); $('play-btn').click(); }
+  restartPlayback();
 });
 
-$('play-btn').addEventListener('click', async () => {
-  if (state.stopPlayback) { stopPlayback(); return; }
+async function startTranscription(from = 0) {
   const melody = $('play-melody').checked, chords = $('play-chords').checked;
   if (!melody && !chords) { toast('Turn on Melody or Chords to hear something.'); return; }
   if (melody && !chords && !state.score.notes.length) toast('No melody notes in this transcription.');
@@ -305,21 +322,119 @@ $('play-btn').addEventListener('click', async () => {
   const token = ++playToken;
   btn.disabled = true;
   btn.textContent = 'Loading sounds…';
-  const stop = await playScore(state.score, {
+  const handle = await playScore(state.score, {
     melody,
     chords,
+    from,
     sound: $('play-sound').value,
     onFallback: () => toast('Could not load instrument sounds, using the simple synth.'),
     onEnd: () => {
-      if (state.stopPlayback === stop) state.stopPlayback = null;
+      if (state.stopPlayback === handle.stop) state.stopPlayback = null;
       btn.textContent = PLAY_LABEL;
+      stopFollow('synth');
     },
   });
   btn.disabled = false;
-  if (token !== playToken || !state.score) { stop(); return; }
-  state.stopPlayback = stop;
+  if (token !== playToken || !state.score) { handle.stop(); return; }
+  state.stopPlayback = handle.stop;
+  state.synth = handle;
   btn.textContent = '■ Stop';
+  startFollow('synth');
+}
+
+$('play-btn').addEventListener('click', () => {
+  if (state.stopPlayback) { stopPlayback(); return; }
+  startTranscription(0);
 });
+
+// ---------- Following playback on the score ----------
+
+const follower = new ScoreFollower($('score'), {
+  topOffset: () => document.querySelector('header.top').offsetHeight + ($('now').hidden ? 0 : $('now').offsetHeight),
+});
+const follow = { source: null, raf: 0 };
+let nowChordKey = null;
+
+const fmtTime = (t) => {
+  const s = Math.max(0, Math.floor(t));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+};
+
+/** Recording time (s) → score beat, using the beat map from the transcription. */
+function timeToBeat(t) {
+  const bt = state.score.beatTimes;
+  if (!bt || bt.length < 2) return t / (60 / state.score.tempo);
+  if (t < bt[0]) return (t - bt[0]) / (bt[1] - bt[0]);
+  let lo = 0, hi = bt.length - 1;
+  if (t >= bt[hi]) return hi + (t - bt[hi]) / (bt[hi] - bt[hi - 1]);
+  while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (bt[mid] <= t) lo = mid; else hi = mid; }
+  return lo + (t - bt[lo]) / (bt[lo + 1] - bt[lo]);
+}
+
+function startFollow(source) {
+  follow.source = source;
+  nowChordKey = null;
+  $('now-source').textContent = source === 'audio' ? 'Recording' : 'Transcription';
+  $('now').hidden = false;
+  cancelAnimationFrame(follow.raf);
+  const frame = () => {
+    if (!state.score) return;
+    const sc = state.score, spb = 60 / sc.tempo;
+    let beat, time, total;
+    if (source === 'audio') {
+      const p = $('player');
+      time = p.currentTime; total = p.duration || 0; beat = timeToBeat(time);
+    } else {
+      beat = state.synth.position(); time = beat * spb; total = sc.measures * sc.beatsPerBar * spb;
+    }
+    follower.update(beat);
+    updateNow(beat, time, total);
+    follow.raf = requestAnimationFrame(frame);
+  };
+  frame();
+}
+
+function stopFollow(source) {
+  if (source && follow.source !== source) return;
+  follow.source = null;
+  cancelAnimationFrame(follow.raf);
+  follower.clear();
+  $('now').hidden = true;
+}
+
+function updateNow(beat, time, total) {
+  const sc = state.score, M = sc.beatsPerBar;
+  $('now-time').textContent = `${fmtTime(time)} / ${fmtTime(total)}`;
+  $('now-progress').style.width = `${total ? Math.min(100, (time / total) * 100) : 0}%`;
+  const inScore = beat >= 0 && beat < sc.measures * M;
+  $('now-pos').textContent = inScore ? `Bar ${Math.floor(beat / M) + 1} · beat ${Math.floor(beat % M) + 1}` : '';
+  const chord = inScore ? sc.chords.find((c) => beat >= c.start && beat < c.start + c.dur && c.root >= 0) : null;
+  const key = chord ? `${chord.root}:${chord.quality}` : '';
+  if (key === nowChordKey) return;
+  nowChordKey = key;
+  $('now-chord').textContent = chord ? chordName(chord, sc.key.fifths) : '–';
+  const shape = chord && $('diagrams-on').checked ? guitarShape(chord.root, chord.quality) : null;
+  $('now-diagram').innerHTML = shape ? `<svg viewBox="-2 -2 38 50" width="58" height="76" class="score-svg">${diagramSvg(shape, 0, 0)}</svg>` : '';
+}
+
+$('now-stop').addEventListener('click', () => { stopPlayback(); $('player').pause(); });
+
+const player = $('player');
+player.addEventListener('play', () => { stopPlayback(); startFollow('audio'); });
+player.addEventListener('pause', () => stopFollow('audio'));
+player.addEventListener('ended', () => stopFollow('audio'));
+
+/** Tap a bar: restart the transcription there if it's playing, otherwise play the recording from there. */
+function seekToBar(e) {
+  if (!state.score) return;
+  const beat = follower.beatAt(e);
+  if (beat == null) return;
+  if (state.stopPlayback) { stopPlayback(); startTranscription(beat); return; }
+  const bt = state.score.beatTimes;
+  const t = bt && bt[beat] != null ? bt[beat] : beat * (60 / state.score.tempo);
+  player.currentTime = Math.max(0, t);
+  player.play();
+}
 
 // ---------- Export ----------
 

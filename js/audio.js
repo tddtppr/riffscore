@@ -107,15 +107,15 @@ export async function decodeToMono(blob) {
 
 /**
  * Play the transcription. Uses sampled instruments (falling back to a simple
- * synth if samples can't be loaded). Resolves to a stop() function.
+ * synth if samples can't be loaded). Resolves to {stop, position, duration}.
  * @param {object} score
  * @param {{melody?:boolean, chords?:boolean, sound?:'samples'|'synth', onEnd?:()=>void, onFallback?:(err)=>void}} o
  */
-export async function playScore(score, { melody = true, chords = true, sound = 'samples', onEnd, onFallback } = {}) {
+export async function playScore(score, { melody = true, chords = true, sound = 'samples', from = 0, onEnd, onFallback } = {}) {
   const ac = audioContext();
   const spb = 60 / score.tempo;
-  const notes = melody ? score.notes : [];
-  const chordList = chords ? score.chords.filter((c) => c.root >= 0) : [];
+  const notes = melody ? score.notes.filter((n) => n.start >= from) : [];
+  const chordList = chords ? score.chords.filter((c) => c.root >= 0 && c.start + c.dur > from) : [];
   const melVoice = MELODY_VOICE[score.instrument] || 'piano';
   const chdVoice = CHORD_VOICE[score.instrument] || 'piano';
   const chordNotes = chordList.map((c) => chordVoicing(c));
@@ -133,7 +133,7 @@ export async function playScore(score, { melody = true, chords = true, sound = '
     }
   }
 
-  const t0 = ac.currentTime + 0.1;
+  const t0 = ac.currentTime + 0.1 - from * spb; // time of beat 0
   const master = ac.createGain();
   master.gain.value = 0.8;
   master.connect(ac.destination);
@@ -143,7 +143,7 @@ export async function playScore(score, { melody = true, chords = true, sound = '
     const osc = ac.createOscillator(), g = ac.createGain();
     osc.type = type;
     osc.frequency.value = 440 * 2 ** ((midi - 69) / 12);
-    const a = t0 + start, e = a + Math.max(0.05, dur);
+    const a = Math.max(t0 + start, ac.currentTime + 0.1), e = a + Math.max(0.05, dur);
     g.gain.setValueAtTime(0.0001, a);
     g.gain.exponentialRampToValueAtTime(level, a + 0.01);
     g.gain.exponentialRampToValueAtTime(level * 0.5, a + Math.min(0.3, dur));
@@ -164,18 +164,25 @@ export async function playScore(score, { melody = true, chords = true, sound = '
   chordList.forEach((c, i) => {
     const strum = chdVoice === 'guitar' ? 0.018 : 0; // little downstroke for guitar
     chordNotes[i].forEach((p, k) => {
-      const start = c.start * spb + k * strum, dur = c.dur * spb * 0.98 - k * strum;
+      const cs = Math.max(c.start, from);
+      const start = cs * spb + k * strum, dur = (c.start + c.dur - cs) * spb * 0.98 - k * strum;
       if (useSamples) sample(chdVoice, p, start, dur, notes.length ? 0.22 : 0.35);
       else synth(p, start, dur, 'sine', 0.07);
     });
   });
 
   const total = score.measures * score.beatsPerBar * spb;
-  const timer = setTimeout(() => onEnd && onEnd(), (total + 0.6) * 1000);
-  return () => {
+  const timer = setTimeout(() => onEnd && onEnd(), (total - from * spb + 0.6) * 1000);
+  const stop = () => {
     clearTimeout(timer);
     master.gain.setTargetAtTime(0, ac.currentTime, 0.02);
     setTimeout(() => { nodes.forEach((o) => { try { o.stop(); } catch { /* already stopped */ } }); master.disconnect(); }, 100);
     onEnd && onEnd();
+  };
+  return {
+    stop,
+    /** Current position in beats (negative during the short lead-in). */
+    position: () => (ac.currentTime - t0) / spb,
+    duration: total,
   };
 }
