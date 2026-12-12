@@ -32,3 +32,14 @@ export async function listTakes() {
   const all = (await tx('readonly', (s) => s.getAll())) || [];
   return all.sort((a, b) => b.updated - a.updated);
 }
+
+/** Delete the whole library from this device. */
+export async function deleteLibrary() {
+  if (dbp) { (await dbp).close(); dbp = null; }
+  await new Promise((resolve, reject) => {
+    const req = indexedDB.deleteDatabase(DB);
+    req.onsuccess = () => resolve();
+    req.onerror = () => reject(req.error);
+    req.onblocked = () => resolve(); // finishes once other tabs close
+  });
+}

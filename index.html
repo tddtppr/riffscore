@@ -143,10 +143,18 @@
       <div class="card">
         <ul class="library-list" id="library-list"></ul>
       </div>
+      <div class="card lib-tools no-print">
+        <div class="lib-tools-row">
+          <button class="btn" id="lib-export">Back up library</button>
+          <label class="btn file-btn">Restore from backup<input type="file" id="lib-import" accept=".zip,application/zip" hidden></label>
+        </div>
+        <p class="hint">A backup is one .zip file with all your riffs (recordings and edits). Use it to keep a copy, move to another device, or bring your library to a new address of the app.</p>
+        <p class="hint"><button class="link-btn danger" id="lib-wipe" type="button">Delete everything Riff Score stored on this device</button></p>
+      </div>
     </section>
   </main>
 
-  <footer class="about">Riff Score runs entirely in your browser. Recordings never leave your device. · Free &amp; open source (<a href="https://github.com/tddtppr/riffscore/blob/main/LICENSE">AGPL-3.0</a>) · <a href="https://github.com/tddtppr/riffscore" id="repo-link">Source on GitHub</a></footer>
+  <footer class="about">Riff Score runs entirely in your browser: recordings stay on your device unless you choose to send one with feedback. · <a href="privacy.html">Privacy</a> · <button class="link-btn" id="feedback-link" type="button">Send feedback</button> · Free &amp; open source (<a href="https://github.com/tddtppr/riffscore/blob/main/LICENSE">AGPL-3.0</a>) · <a href="https://github.com/tddtppr/riffscore" id="repo-link">Source on GitHub</a></footer>
 
   <!-- Transport (score view) -->
   <div class="transport no-print" id="transport" hidden>
@@ -235,6 +243,8 @@
         <li><b>⟲ Loop</b> repeats a bar while you practise: tap bars or type them, or loop the <b>Whole piece</b>. <b>Add repeat</b> puts repeat signs around the looped bars in the score; set how many times in <b>Adjust → Repeats</b>.</li>
         <li>Open the <b>Tuner</b> under the Record button to tune up first. It only listens while it's open.</li>
         <li>Press <b>✎ Edit notes</b> to fix the melody: drag a note up/down or sideways, drag a note length from the palette onto the staff (or tap the staff) to add one, and use ♯ ♭, dot, delete and undo.</li>
+        <li>Found a bug, or have an idea? Use <b>Send feedback</b> (below, or at the bottom of the page). For a bad transcription, attach the take so it can be checked.</li>
+        <li><b>Back up</b> your library from the Library tab (one .zip file), and restore it on another device.</li>
         <li><b>Export</b> as PDF, MusicXML (MuseScore, Sibelius, Finale, Dorico, Guitar Pro), MIDI or JSON. Everything is saved to your <b>Library</b> automatically.</li>
       </ol>
       <h3>Tips</h3>
@@ -249,8 +259,37 @@
         <li><b>Microphone blocked?</b> Allow microphone access for this site in your browser settings. Recording needs a secure (https) connection.</li>
         <li><b>Recording with the metronome?</b> Use headphones so the clicks don't end up in the recording.</li>
       </ul>
-      <p class="hint">Recordings stay on this device. Riff Score is free and open source (AGPL-3.0).</p>
-      <div class="dlg-actions"><span class="spacer"></span><button value="close" class="btn primary">Got it</button></div>
+      <p class="hint">Recordings stay on this device unless you send one with feedback. <a href="privacy.html">Privacy notice</a> · Riff Score is free and open source (AGPL-3.0).</p>
+      <div class="dlg-actions"><button type="button" class="btn" id="help-feedback">Send feedback</button><span class="spacer"></span><button value="close" class="btn primary">Got it</button></div>
+    </form>
+  </dialog>
+
+  <!-- Feedback -->
+  <dialog id="feedback-dlg" class="dlg fb-dlg" aria-labelledby="fb-title">
+    <form id="fb-form" novalidate>
+      <h2 id="fb-title">Send feedback</h2>
+      <div class="seg fb-types" role="radiogroup" aria-label="Type of feedback">
+        <button type="button" role="radio" data-type="bug" aria-checked="true" class="active">Something's wrong</button>
+        <button type="button" role="radio" data-type="transcription" aria-checked="false">Bad transcription</button>
+        <button type="button" role="radio" data-type="idea" aria-checked="false">Idea</button>
+      </div>
+      <label class="fb-field"><span id="fb-prompt">What happened? What did you expect?</span>
+        <textarea id="fb-message" rows="5" maxlength="5000" required></textarea>
+      </label>
+      <label class="fb-field fb-relay">Email <span class="fb-opt">(optional, only if you'd like a reply)</span>
+        <input type="email" id="fb-email" autocomplete="email" maxlength="200" inputmode="email">
+      </label>
+      <label class="check fb-attach fb-relay"><input type="checkbox" id="fb-attach"> <span>Attach the open take (its recording and settings) so we can check the transcription</span></label>
+      <details class="fb-details"><summary>Technical details that will be sent</summary><pre id="fb-diag"></pre></details>
+      <p class="fb-notice fb-relay">Your message and the technical details are posted publicly as a GitHub issue, so the fix can be tracked. Your email and any recording stay private: the email is deleted once your feedback is dealt with (at the latest after 12 months), recordings after 90 days. See the <a href="privacy.html" target="_blank" rel="noopener">privacy notice</a>.</p>
+      <p class="fb-notice fb-github" hidden>This opens a pre-filled issue on GitHub (you'll need a free GitHub account), where it's public. Don't include personal details. See the <a href="privacy.html" target="_blank" rel="noopener">privacy notice</a>.</p>
+      <div id="fb-turnstile" class="fb-turnstile"></div>
+      <p class="fb-status" id="fb-status" role="status"></p>
+      <div class="dlg-actions">
+        <button type="button" class="btn" id="fb-cancel">Cancel</button>
+        <span class="spacer"></span>
+        <button type="submit" class="btn primary" id="fb-send">Send</button>
+      </div>
     </form>
   </dialog>
 

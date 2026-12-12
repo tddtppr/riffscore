@@ -1,0 +1,52 @@
+# Feedback relay (Cloudflare Worker)
+
+Receives the app's feedback form and files it as a GitHub issue on
+[tddtppr/riffscore](https://github.com/tddtppr/riffscore/issues).
+
+- **Public:** the message and technical details (app version, browser, recent errors) become the issue.
+- **Private, in Cloudflare:** the reply email (KV, deleted after 12 months) and any recording the person chose to attach (R2, deleted after 90 days by a lifecycle rule).
+- **Not stored:** IP addresses. A salted hash is used for a one-hour rate limit (5 messages per hour) and then expires. There's also a daily cap (`DAILY_LIMIT`).
+- **Spam protection:** [Cloudflare Turnstile](https://developers.cloudflare.com/turnstile/).
+
+This matches what the [privacy notice](../privacy.html) says. If you change what's collected or how long it's kept, update the notice too.
+
+## Setup (once)
+
+You need Node.js and a Cloudflare account with `riffscore.app` on it.
+
+1. **Log in:** `npx wrangler login`
+2. **Storage:**
+   ```sh
+   npx wrangler kv namespace create FEEDBACK_KV      # put the printed id in wrangler.toml
+   npx wrangler r2 bucket create riffscore-feedback
+   npx wrangler r2 bucket lifecycle add riffscore-feedback delete-after-90-days --expire-days 90
+   ```
+3. **Turnstile:** Cloudflare dashboard → Turnstile → Add widget. Domains: `riffscore.app`, `riffscore.pasky.dev` (and `localhost` for testing). Mode: *Managed*. Note the site key and the secret key.
+4. **GitHub token:** GitHub → Settings → Developer settings → Fine-grained tokens → Generate. Repository access: only `tddtppr/riffscore`. Permissions: **Issues: Read and write** (nothing else). Pick an expiry and set a reminder to renew it.
+5. **Secrets:**
+   ```sh
+   npx wrangler secret put GITHUB_TOKEN       # the fine-grained token
+   npx wrangler secret put TURNSTILE_SECRET   # the Turnstile secret key
+   npx wrangler secret put IP_SALT            # any long random string, e.g. from: openssl rand -hex 32
+   ```
+6. **Deploy:** `npx wrangler deploy` (from this folder).
+7. **Point the app at it:** in `js/config.js` set
+   ```js
+   export const FEEDBACK_URL = 'https://feedback.riffscore.app/feedback';
+   export const TURNSTILE_SITEKEY = '<the Turnstile site key>';
+   ```
+   then commit and push.
+
+## Finding an email or a recording
+
+Each issue shows a *Feedback ID*.
+
+- **Email:** `npx wrangler kv key get --binding FEEDBACK_KV "contact:<id>"`
+- **Recording:** Cloudflare dashboard → R2 → `riffscore-feedback` → folder `<id>/`.
+
+## Deletion requests
+
+If someone asks for their data to be deleted, do all three:
+1. Delete the issue: on GitHub, open the issue → *Delete issue*.
+2. Delete the email: `npx wrangler kv key delete --binding FEEDBACK_KV "contact:<id>"`.
+3. Delete the recording: in R2, delete the `<id>/` folder.

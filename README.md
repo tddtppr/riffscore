@@ -24,7 +24,8 @@ Riff Score listens to something you play on piano, guitar, bass or anything else
 - **Edit chords** with a tap, and adjust tempo, meter, key, rhythm and bar lines.
 - **Fix the melody:** drag notes to change their pitch or timing, drag new notes from a palette onto the staff, and change lengths and accidentals, with undo.
 - **Export** to MuseScore, Sibelius, Finale, Dorico or Guitar Pro (MusicXML), to MIDI, or print to PDF.
-- **Private and offline:** everything runs in your browser, recordings never leave your device, and your takes are saved automatically in an on-device library.
+- **Private and offline:** everything runs in your browser, recordings stay on your device, and your takes are saved automatically in an on-device library you can **back up and restore** as one file. See the [privacy notice](https://riffscore.pasky.dev/privacy.html).
+- **Feedback built in:** report a bug, a bad transcription (optionally with the take attached) or an idea from inside the app.
 - **Lightweight:** no dependencies and no build step, about 100 KB of plain JavaScript. Installable on your phone as an app (PWA).
 
 <p align="center">
@@ -43,7 +44,7 @@ Riff Score listens to something you play on piano, guitar, bass or anything else
    - press **✎ Edit notes** to fix the melody: drag a note up/down or sideways, drag a note length from the palette onto the staff (or tap the staff) to add one, and use ♯ ♭ ♮, dot, 🗑 and ↶ ↷. Arrow keys, Delete and Ctrl/⌘ Z work too;
    - use **Tempo**, **Time**, **Melody** and **Adjust** to fix the analysis;
    - press **Export** for PDF, MusicXML, MIDI or JSON.
-4. Everything is saved to the **Library** automatically.
+4. Everything is saved to the **Library** automatically. Use **Back up library** there to keep a copy or move to another device.
 
 ### Tips for better results
 
@@ -87,7 +88,7 @@ All the analysis is plain DSP in [`js/`](js). There's no machine learning and no
 
 ## Contributing
 
-Contributions are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for how to run it locally and how the code is organized. In short:
+Contributions are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for how to run it locally and how the code is organized. The in-app feedback form is relayed to GitHub issues by a small Cloudflare Worker in [`worker/`](worker) (setup in its README). In short:
 
 ```sh
 npm start      # dev server at http://localhost:8000 (no install needed)

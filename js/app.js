@@ -8,7 +8,9 @@ import { renderScore } from './render.js';
 import { toMusicXML } from './musicxml.js';
 import { toMidi } from './midi.js';
 import { INSTRUMENTS, ALL_KEYS, chordName, spell } from './theory.js';
-import { saveTake, listTakes, getTake, deleteTake } from './storage.js';
+import { saveTake, listTakes, getTake, deleteTake, deleteLibrary } from './storage.js';
+import { exportLibrary, importLibrary } from './backup.js';
+import { initFeedback, openFeedback } from './feedback.js';
 import { ScoreFollower } from './follow.js';
 import { Transport } from './transport.js';
 import { pickChord } from './chordpicker.js';
@@ -120,6 +122,27 @@ function busy(on, text = 'Analyzing…') {
 }
 
 $('help-btn').addEventListener('click', () => $('help-dlg').showModal());
+
+// ---------- Feedback ----------
+
+initFeedback({
+  toast,
+  // App context for bug reports: what's on screen and the score's shape, nothing personal.
+  getContext: () => {
+    const sc = state.score;
+    return {
+      view: state.view,
+      score: sc ? {
+        instrument: sc.instrument, tempo: sc.tempo, meter: `${sc.beatsPerBar}/4`, key: sc.key.name, bars: sc.measures,
+        notes: sc.notes.length, chords: sc.chords.filter((c) => c.root >= 0).length, melodyEdited: !!sc.melodyEdited,
+        trimmedStart: sc.startTrimmed, trimmedEnd: sc.trimmed, repeats: (sc.repeats || []).length,
+      } : null,
+    };
+  },
+  getTake: () => (state.blob && state.score ? { blob: state.blob, settings: state.settings } : null),
+});
+$('feedback-link').addEventListener('click', () => openFeedback());
+$('help-feedback').addEventListener('click', () => { $('help-dlg').close(); openFeedback(); });
 
 // ---------- Recording ----------
 
@@ -795,6 +818,50 @@ async function refreshLibrary() {
     list.append(li);
   }
 }
+
+// ---------- Backup, restore, delete ----------
+
+$('lib-export').addEventListener('click', async () => {
+  const btn = $('lib-export');
+  btn.disabled = true;
+  try {
+    const { blob, count } = await exportLibrary();
+    if (!count) { toast('Your library is empty: nothing to back up yet.'); return; }
+    await deliver(`riffscore-library-${new Date().toISOString().slice(0, 10)}.zip`, blob, 'application/zip');
+    toast(`Backed up ${count} riff${count > 1 ? 's' : ''}.`);
+  } catch (err) {
+    toast(`Backup failed: ${err.message || err}`, 4000);
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+$('lib-import').addEventListener('change', async (e) => {
+  const f = e.target.files[0];
+  e.target.value = '';
+  if (!f) return;
+  try {
+    const r = await importLibrary(f);
+    const parts = [];
+    if (r.added) parts.push(`${r.added} added`);
+    if (r.updated) parts.push(`${r.updated} updated`);
+    if (r.skipped) parts.push(`${r.skipped} already here`);
+    toast(`Restored: ${parts.join(', ') || 'nothing new'}.`, 3500);
+    refreshLibrary();
+  } catch (err) {
+    toast(`Couldn’t restore: ${err.message || err}`, 4500);
+  }
+});
+
+$('lib-wipe').addEventListener('click', async () => {
+  if (!confirm('Delete all your riffs, recordings and settings stored on this device? This can’t be undone. (Make a backup first if you want to keep them.)')) return;
+  transport.halt();
+  await deleteLibrary().catch(() => {});
+  localStorage.clear();
+  if (window.caches) for (const k of await caches.keys()) await caches.delete(k);
+  if (navigator.serviceWorker) for (const r of await navigator.serviceWorker.getRegistrations()) await r.unregister();
+  location.reload();
+});
 
 // ---------- PWA ----------
 

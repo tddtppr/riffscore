@@ -1,0 +1,24 @@
+# Riff Score feedback relay. Setup steps: see README.md in this folder.
+name = "riffscore-feedback"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+
+# Serve it at feedback.riffscore.app (needs the riffscore.app zone on Cloudflare).
+routes = [{ pattern = "feedback.riffscore.app", custom_domain = true }]
+
+[vars]
+GITHUB_REPO = "tddtppr/riffscore"
+ALLOWED_ORIGINS = "https://riffscore.app,https://www.riffscore.app,https://riffscore.pasky.dev"
+DAILY_LIMIT = "100"
+
+[[kv_namespaces]]
+binding = "FEEDBACK_KV"
+id = "REPLACE_WITH_KV_NAMESPACE_ID" # from: npx wrangler kv namespace create FEEDBACK_KV
+
+[[r2_buckets]]
+binding = "FEEDBACK_FILES"
+bucket_name = "riffscore-feedback"
+
+# No request logs: feedback content shouldn't end up in log storage.
+[observability]
+enabled = false

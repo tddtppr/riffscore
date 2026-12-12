@@ -291,3 +291,13 @@ test('a soft intro is kept, not trimmed away', () => {
   assert.ok(s.startTrimmed <= 1.05, `score starts ${s.startTrimmed}s in`);
   assert.deepEqual(s.notes.slice(0, 4).map((n) => n.midi), [60, 64, 67, 72], `got ${s.notes.slice(0, 4).map((n) => n.midi)}`);
 });
+
+test('library backup zip round-trips', async () => {
+  const { zip, unzip } = await import('../js/backup.js');
+  const enc = new TextEncoder();
+  const audio = new Uint8Array(5000).map((_, i) => (i * 7) % 256);
+  const blob = zip([{ name: 'library.json', data: enc.encode('{"a":1}') }, { name: 'audio/ü.webm', data: audio }]);
+  const files = unzip(await blob.arrayBuffer());
+  assert.equal(new TextDecoder().decode(files['library.json']), '{"a":1}');
+  assert.deepEqual([...files['audio/ü.webm']], [...audio]);
+});

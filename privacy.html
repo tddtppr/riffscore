@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Privacy notice · Riff Score</title>
+  <meta name="description" content="How Riff Score handles your data: recordings stay on your device; feedback is optional.">
+  <meta name="theme-color" content="#ffffff">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header class="top">
+    <a href="./" aria-label="Riff Score home"><img class="logo" src="icons/logo.svg" alt="Riff Score" width="118" height="33"></a>
+    <a class="btn small" href="./">Open the app</a>
+  </header>
+
+  <main class="legal">
+    <h1>Privacy notice</h1>
+    <p class="updated">Last updated: 13 December 2026</p>
+
+    <div class="card summary">
+      <h2>In short</h2>
+      <ul>
+        <li><b>Your music stays on your device.</b> Recording, transcription and your library all happen in your browser. We don't receive your recordings or scores.</li>
+        <li><b>No accounts, no ads, no tracking, no analytics, no cookies of our own.</b></li>
+        <li><b>Feedback is optional.</b> If you send some, your message becomes a public GitHub issue. An email address or recording, if you choose to add one, is kept private and deleted automatically.</li>
+        <li>You can ask to see, correct or delete your data at any time: <a class="contact-email" href="mailto:privacy@riffscore.app">privacy@riffscore.app</a>.</li>
+      </ul>
+    </div>
+
+    <h2 id="who">1. Who is responsible</h2>
+    <p>Riff Score is a free, non-commercial, open-source project (<a href="https://github.com/tddtppr/riffscore">source code</a>). The controller responsible for the processing described here, under the EU General Data Protection Regulation (GDPR), is the project's maintainer (GitHub user <a href="https://github.com/tddtppr">tddtppr</a>), reachable at <a class="contact-email" href="mailto:privacy@riffscore.app">privacy@riffscore.app</a>. We're not required to appoint a data protection officer.</p>
+
+    <h2 id="app">2. Using the app</h2>
+    <p><b>Microphone and recordings.</b> The app uses your microphone only after you allow it, and only while you record or while the tuner is open. Audio is analysed on your device and saved there. It isn't sent to us or anyone else, unless you choose to attach a recording to feedback (see <a href="#feedback">section 4</a>).</p>
+    <p><b>What's stored on your device.</b> To work, the app stores the following in your browser:</p>
+    <ul>
+      <li>your riffs (recordings, titles, edits) in the browser's database (IndexedDB);</li>
+      <li>preferences such as instrument, countdown and playback options (localStorage);</li>
+      <li>a copy of the app's files, so it also works offline (service worker cache).</li>
+    </ul>
+    <p>This is strictly necessary to provide the service you ask for, so no consent banner is needed under the ePrivacy rules (Art. 5(3) of Directive 2002/58/EC). It never leaves your device, and we can't access it. The app sets no cookies of its own.</p>
+    <p><b>Deleting it.</b> You can delete single riffs in the Library, or everything at once with <i>Library → Delete everything Riff Score stored on this device</i>. Clearing your browser's site data does the same. <i>Library → Back up library</i> gives you all your data as a file you can keep or take elsewhere.</p>
+
+    <h2 id="hosting">3. Delivering the website</h2>
+    <p>The app is hosted on <b>GitHub Pages</b> (GitHub, Inc.) and delivered through <b>Cloudflare</b> (Cloudflare, Inc.). To send you the app and protect it from attacks, these providers necessarily process technical data such as your IP address, browser type and the pages requested. They may keep short-lived server logs and may set strictly necessary security cookies.</p>
+    <p>Legal basis: our legitimate interest in providing a secure, working website (Art. 6(1)(f) GDPR). See the <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">GitHub privacy statement</a> and the <a href="https://www.cloudflare.com/privacypolicy/">Cloudflare privacy policy</a>.</p>
+
+    <h2 id="feedback">4. Sending feedback (optional)</h2>
+    <p>When you use <i>Send feedback</i>, the following is sent to our feedback service, which runs on Cloudflare:</p>
+    <table>
+      <thead><tr><th>Data</th><th>What happens to it</th><th>Kept for</th><th>Legal basis</th></tr></thead>
+      <tbody>
+        <tr><td>Your message, the feedback type</td><td>Published as an issue in the <b>public</b> GitHub repository, so the report can be tracked and fixed</td><td>As long as the project exists, unless you ask us to delete it</td><td>Legitimate interest in improving the app and fixing bugs (Art. 6(1)(f))</td></tr>
+        <tr><td>Technical details: app version, browser and device type, screen size, language, recent error messages, a summary of the open score (tempo, key, number of bars…)</td><td>Added to the issue. The form shows you exactly what is sent before you send it.</td><td>As above</td><td>As above</td></tr>
+        <tr><td>Your email address (optional)</td><td>Kept privately, only to reply to you. Never published.</td><td>Until your feedback is dealt with, at most 12 months (then deleted automatically)</td><td>Your consent, given by entering it (Art. 6(1)(a))</td></tr>
+        <tr><td>The open recording and its settings (only if you tick the box)</td><td>Kept privately, only to check and improve the transcription. Never published.</td><td>90 days (then deleted automatically)</td><td>Your consent, given by ticking the box (Art. 6(1)(a))</td></tr>
+        <tr><td>Your IP address</td><td>Used for spam protection: checked by Cloudflare Turnstile, and as a scrambled (hashed) value for a limit of 5 messages per hour. Not stored with your feedback.</td><td>Hashed value: 1 hour</td><td>Legitimate interest in preventing abuse (Art. 6(1)(f))</td></tr>
+      </tbody>
+    </table>
+    <p><b>Spam check.</b> The form uses <a href="https://www.cloudflare.com/turnstile-privacy-policy/">Cloudflare Turnstile</a>, a privacy-friendly alternative to a CAPTCHA. It loads from Cloudflare only when you open the feedback form.</p>
+    <p><b>AI-assisted handling.</b> To sort reports and suggest fixes faster, feedback may be analysed with the help of an AI assistant (Claude, by Anthropic PBC). It works with the public issue and, for transcription problems, the attached recording and settings. A person decides on every change to the app. Anthropic processes this data on our behalf and doesn't use it to train its models.</p>
+    <p><b>Before the feedback service is switched on</b>, or if you prefer, the form opens a pre-filled issue on GitHub instead. You then post it yourself under your GitHub account, and the <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">GitHub privacy statement</a> applies.</p>
+    <p>Sending feedback is entirely voluntary. Please don't put personal details in your message, since it's published.</p>
+
+    <h2 id="recipients">5. Who receives data, and transfers outside the EU</h2>
+    <p>We don't sell or share personal data. The service providers named above (GitHub, Cloudflare and Anthropic) process data on our behalf or to host the public issues. They're based in the United States. Transfers rely on the EU–US Data Privacy Framework (Art. 45 GDPR) where the provider is certified, and otherwise on the European Commission's Standard Contractual Clauses (Art. 46 GDPR). Public GitHub issues can be read by anyone.</p>
+
+    <h2 id="rights">6. Your rights</h2>
+    <p>Under the GDPR you have the right to:</p>
+    <ul>
+      <li>access your data (Art. 15) and get a copy in a portable format (Art. 20);</li>
+      <li>have it corrected (Art. 16) or deleted (Art. 17), for example removing a feedback issue, email address or recording;</li>
+      <li>restrict processing (Art. 18) and object to processing based on legitimate interest (Art. 21);</li>
+      <li>withdraw your consent at any time, without affecting what was done before (Art. 7(3));</li>
+      <li>complain to a data protection authority, in particular the one where you live (Art. 77). The <a href="https://www.edpb.europa.eu/about-edpb/about-edpb/members_en">EDPB has a list of authorities</a>.</li>
+    </ul>
+    <p>Write to <a class="contact-email" href="mailto:privacy@riffscore.app">privacy@riffscore.app</a>. If it's about feedback, mention the issue number or the date you sent it. We'll answer within one month. Data on your device is under your control: see <a href="#app">section 2</a>.</p>
+
+    <h2 id="other">7. Other information</h2>
+    <ul>
+      <li>We don't make automated decisions about you that have legal or similarly significant effects (Art. 22).</li>
+      <li>Riff Score isn't aimed at children. If you're under 16, please don't send an email address or a recording with feedback without a parent's or guardian's permission.</li>
+      <li>All connections are encrypted (HTTPS), and access to private feedback data is limited to the maintainer.</li>
+      <li>If this notice changes, the new version will be published here with a new date. The full history is in the <a href="https://github.com/tddtppr/riffscore/commits/main/privacy.html">project's repository</a>.</li>
+    </ul>
+  </main>
+
+  <footer class="about"><a href="./">Back to Riff Score</a> · <a href="https://github.com/tddtppr/riffscore">Source on GitHub</a></footer>
+</body>
+</html>
