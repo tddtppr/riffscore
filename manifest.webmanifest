@@ -1,7 +1,7 @@
 {
   "name": "Riff Score",
   "short_name": "Riff Score",
-  "description": "Record a riff and get a rough lead sheet: tempo, time signature, chords and melody.",
+  "description": "Record a riff and get the chords, sheet music and tabs. Jam along with backing tracks or write your own progressions.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

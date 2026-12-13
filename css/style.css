@@ -494,3 +494,10 @@ footer.about a { color: inherit; }
 .cg-beat.on { background: var(--accent-soft); }
 .chip.kc { display: inline-flex; flex-direction: column; align-items: center; line-height: 1.1; padding-top: 5px; padding-bottom: 4px; }
 .chip.kc small { font-size: 0.66rem; opacity: 0.65; font-weight: 400; }
+
+/* Home page introduction (also what search engines read). */
+.intro { margin: 28px 4px 8px; color: var(--muted); font-size: 0.88rem; }
+.intro h1 { font-size: 1.15rem; color: var(--ink); margin: 0 0 6px; }
+.intro h2 { font-size: 0.92rem; color: var(--ink); margin: 0 0 3px; }
+.intro p { margin: 0 0 10px; line-height: 1.45; }
+.intro-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 6px 20px; margin-top: 12px; }
