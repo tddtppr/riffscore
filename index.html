@@ -145,10 +145,12 @@
           </select>
         </label>
         <label class="check" data-jam-hide><input type="checkbox" id="melody-on" checked> Melody</label>
+        <label class="check" data-shared-show><input type="checkbox" id="tabs-on-s"> Tabs</label>
         <div class="jam-tools" data-jam-show><button class="btn" id="jam-change">Change…</button><button class="btn" id="jam-another" title="Another progression in the same style">🎲 Another</button><button class="btn" id="chord-edit-btn" aria-pressed="false" title="Tap beats on the score to change chords">✎ Edit chords</button></div>
         <span class="spacer"></span>
         <button class="btn" data-jam-hide id="edit-btn" aria-pressed="false" title="Drag, add and change melody notes">✎ Edit notes</button>
         <button class="btn" data-jam-hide id="adjust-btn" aria-expanded="false" aria-controls="adjust">Adjust ▾</button>
+        <button class="btn" id="share-btn" title="Send a link to this score">Share</button>
         <div class="menu">
           <button class="btn primary" id="export-btn" aria-haspopup="true" aria-expanded="false">Export ▾</button>
           <div class="menu-list" id="export-menu" role="menu" hidden>
@@ -206,6 +208,7 @@
       </details>
 
       <div class="jam-info no-print" id="jam-info" data-jam-show></div>
+      <p class="shared-note no-print" data-shared-show>Shared with you. The original recording isn't included, so this plays with built-in sounds. Tap a chord to change it.</p>
 
       <div class="trim-note no-print" id="trim-note" role="status" hidden>
         <span id="trim-text"></span>
@@ -329,6 +332,7 @@
         <li><b>⟲ Loop</b> repeats a bar while you practise: tap bars or type them, or loop the <b>Whole piece</b>. <b>Add repeat</b> puts repeat signs around the looped bars in the score; set how many times in <b>Adjust → Repeats</b>.</li>
         <li><b>Jam along:</b> <b>Make a backing track</b> picks a standard progression (pop, rock, blues, jazz, funk, latin, country) in any key, tempo and length, with drums, bass and chords, and suggests scales to solo with. It loops until you stop it. Press <b>✎ Edit chords</b> and tap any beat on the score to put a different chord there (a bar can hold several), then <b>Update backing track</b> once you're done; <b>Chords only</b> lets you hear your changes before that. It's saved in your Library like a recording.</li>
         <li><b>Blank page:</b> <b>Start from scratch</b> gives you empty bars in the key, time (4/4 or 3/4), groove and tempo you choose. Tap a beat on the score (or in the <b>Chords</b> chart) and pick a chord: the ones that belong to the key come first. Press <b>Update backing track</b> to hear them with the band. Each chord lasts until the next one, and the backing track follows.</li>
+        <li><b>Share:</b> <b>Share</b> gives you a link to the score (chords, melody, title) or, for a backing track, the recipe for the same track. Everything is inside the link, so nothing is uploaded. Whoever opens it gets a copy in their Library; a shared transcription plays with built-in sounds because the recording stays with you.</li>
         <li><b>Tabs:</b> under <b>Adjust</b>, tick <b>Tabs under the melody</b> to add guitar tablature (bass tab for bass takes). Frets are chosen to keep your hand in one place; tabs print and go into the MusicXML export.</li>
         <li>Open the <b>Tuner</b> under the Record button to tune up first. It only listens while it's open.</li>
         <li>Press <b>✎ Edit notes</b> to fix the melody: drag a note up/down or sideways, drag a note length from the palette onto the staff (or tap the staff) to add one, and use ♯ ♭, dot, delete and undo.</li>
@@ -432,6 +436,22 @@
         <button type="button" class="btn" id="cmp-cancel">Cancel</button>
         <span class="spacer"></span>
         <button type="submit" class="btn primary" id="cmp-make">Start</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Share -->
+  <dialog id="share-dlg" class="dlg" aria-labelledby="share-title">
+    <form method="dialog">
+      <h2 id="share-title">Share this score</h2>
+      <p class="hint" id="share-what"></p>
+      <input type="text" id="share-url" class="share-url" readonly aria-label="Share link">
+      <p class="hint">Anyone with the link can open it, and nobody else. Everything is inside the link itself: nothing is uploaded, and we never see it.</p>
+      <div class="dlg-actions">
+        <button value="close" class="btn">Close</button>
+        <span class="spacer"></span>
+        <button type="button" class="btn" id="share-native" hidden>Send…</button>
+        <button type="button" class="btn primary" id="share-copy">Copy link</button>
       </div>
     </form>
   </dialog>

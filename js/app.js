@@ -1,7 +1,7 @@
 // Riff Score UI controller: views, recording, analysis, score controls,
 // export, library (auto-saved). Playback lives in transport.js.
 
-import { startRecording, decodeToMono, playNote, audioContext, cue } from './audio.js';
+import { startRecording, decodeToMono, playNote, audioContext, cue, encodeWav } from './audio.js';
 import { transcribe, DEFAULT_OPTIONS } from './transcribe.js';
 import { extractFeatures } from './analysis.js';
 import { renderScore } from './render.js';
@@ -23,7 +23,8 @@ import {
   STYLES, PROGRESSIONS, PROGRESSION_BY_ID, COMPOSE_FEELS, jamScore, soloScales, progressionInKey, defaultBars,
   specProgression, specBeats, isCompose, keyChords,
 } from './progressions.js';
-import { renderBacking, FEEL_LABELS } from './backing.js';
+import { renderBacking, FEEL_LABELS, FEELS } from './backing.js';
+import { packScore, unpackScore, shareUrl, readShare, shareId } from './share.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -500,6 +501,7 @@ async function openJam(blob, { settings, id = null, created = 0, title = '', sav
   const player = $('player');
   if (player.src) URL.revokeObjectURL(player.src);
   player.src = URL.createObjectURL(blob);
+  setSharedMode(false);
   setJamMode(true);
   if (transport.source !== 'audio') transport.setSource('audio');
   $('jam-another').style.display = isCompose(settings.jam) ? 'none' : '';
@@ -567,7 +569,9 @@ $('jam-another').addEventListener('click', () => {
 
 async function loadBlob(blob, { metronome = null, title = '', settings = null, id = null, created = 0, skip = 0 } = {}) {
   if (settings && settings.jam) { openJam(blob, { title, settings, id, created }); return; }
+  if (settings && settings.shared) { openSharedScore({ title, settings, id, created }); return; }
   setJamMode(false);
+  setSharedMode(false);
   setChordEditing(false);
   state.jamDraft = null;
   renderPending();
@@ -871,6 +875,7 @@ $('score').addEventListener('click', async (e) => {
   const chord = state.score.chords.find((c) => c.start === start);
   if (!chord) return;
   if (state.settings.jam) { editJamChord(start); return; }
+  if (state.settings.shared) { editSharedChord(chord); return; }
   const fifths = state.score.key.fifths;
   const res = await pickChord({ chord, fifths, edited: !!chord.edited, bar: Math.floor(start / state.score.beatsPerBar) + 1 });
   if (res === null) return;
@@ -995,6 +1000,140 @@ $('cg-bars').addEventListener('click', (e) => {
   const b = e.target.closest('.cg-beat');
   if (b) editJamChord(Number(b.dataset.beat));
 });
+
+// ---------- Share by link ----------
+
+/** Shared scores have no recording: they play with the built-in sounds only. */
+let sourceBeforeShared = null;
+function setSharedMode(on) {
+  $('view-score').classList.toggle('shared', on);
+  const [rec] = document.querySelectorAll('#tp-source button');
+  rec.hidden = on;
+  if (on && transport.source !== 'synth') { sourceBeforeShared = transport.source; transport.halt(); transport.source = 'synth'; transport.ui(); }
+  if (!on && sourceBeforeShared) { transport.halt(); transport.source = sourceBeforeShared; sourceBeforeShared = null; transport.ui(); }
+}
+
+async function openSharedScore({ title = '', settings, id = null, created = 0, save = false }) {
+  transport.halt();
+  setEditing(false);
+  setChordEditing(false);
+  setJamMode(false);
+  state.jamDraft = null;
+  renderPending();
+  $('trim-note').hidden = true;
+  state.id = id;
+  state.created = created || Date.now();
+  state.blob = encodeWav(new Float32Array(1), 8000); // a placeholder: the Library stores every take with audio
+  state.features = null;
+  state.audio = null;
+  state.settings = settings;
+  state.score = unpackScore(settings.shared);
+  $('title').value = title || 'Shared score';
+  $('tabs-on-s').checked = $('tabs-on').checked;
+  setSharedMode(true);
+  showView('score');
+  transport.setScore(state.score);
+  if (save) scheduleSave();
+  else $('save-status').textContent = 'Saved in Library';
+}
+
+async function editSharedChord(chord) {
+  const sc = state.score, fifths = sc.key.fifths;
+  const res = await pickChord({ chord, fifths, edited: false, bar: Math.floor(chord.start / sc.beatsPerBar) + 1, keyChords: keyChords(sc.key) });
+  if (!res || res === 'reset') return;
+  chord.root = res.root; chord.quality = res.quality; chord.edited = true;
+  state.settings = { ...state.settings, shared: packScore(sc) };
+  drawScore();
+  transport.swapScore(sc);
+  scheduleSave();
+}
+
+$('tabs-on-s').addEventListener('change', () => { $('tabs-on').checked = $('tabs-on-s').checked; $('tabs-on').dispatchEvent(new Event('change')); });
+
+/** Only the fields a backing-track recipe may have, within sensible limits. */
+function cleanSpec(s) {
+  const int = (v, lo, hi, d) => (Number.isFinite(Number(v)) ? Math.max(lo, Math.min(hi, Math.round(Number(v)))) : d);
+  const progression = typeof s.progression === 'string' && Object.hasOwn(PROGRESSION_BY_ID, s.progression) ? s.progression : null;
+  const edits = {};
+  for (const [b, name] of Object.entries(s.edits && typeof s.edits === 'object' ? s.edits : {})) {
+    if (/^\d+$/.test(b) && typeof name === 'string' && name.length <= 12 && parseChord(name)) edits[b] = name;
+  }
+  const spec = {
+    progression, tonic: int(s.tonic, 0, 11, 0), tempo: int(s.tempo, 40, 240, 100), bars: int(s.bars, 1, 128, 8),
+    drums: s.drums !== false, bass: s.bass !== false, chords: s.chords !== false, countIn: s.countIn !== false,
+    seed: int(s.seed, 0, 1e9, 1), edits,
+  };
+  if (!progression) Object.assign(spec, { mode: s.mode === 'minor' ? 'minor' : 'major', beats: s.beats === 3 ? 3 : 4, feel: typeof s.feel === 'string' && Object.hasOwn(FEELS, s.feel) ? s.feel : 'pop' });
+  if (!spec.drums && !spec.bass && !spec.chords) spec.chords = true;
+  return spec;
+}
+
+/** Open a share link from the address bar, then tidy the address. */
+async function openShareLink() {
+  const hash = location.hash;
+  let data;
+  try { data = await readShare(hash); } catch (err) {
+    history.replaceState(null, '', location.pathname + location.search);
+    toast(`Couldn’t open that link: ${err.message || err}`, 4500);
+    return;
+  }
+  if (!data) return;
+  history.replaceState(null, '', location.pathname + location.search);
+  const id = await shareId(hash);
+  const title = typeof data.t === 'string' ? data.t.slice(0, 120) : '';
+  const existing = await getTake(id).catch(() => null);
+  if (existing) { // opened before: keep any changes made since
+    loadBlob(existing.audio, { title: existing.title, settings: existing.settings, id, created: existing.created });
+    return;
+  }
+  if (data.k === 'score') {
+    const settings = { ...DEFAULT_OPTIONS, chordEdits: {}, shared: data.s };
+    try { unpackScore(data.s); } catch { toast('That link is damaged.', 4000); return; }
+    await openSharedScore({ title, settings, id, save: true });
+  } else {
+    const spec = cleanSpec(data.spec || {});
+    busy(true, 'Making the backing track…');
+    let blob;
+    try { blob = await renderBacking(jamScore(spec), spec); } catch (err) {
+      busy(false); toast(`Could not make the backing track: ${err.message || err}`, 4000); return;
+    }
+    busy(false);
+    await openJam(blob, { settings: { ...DEFAULT_OPTIONS, melody: false, chordEdits: {}, jam: spec }, id, title: title || jamTitle(spec), save: true });
+  }
+  clearTimeout(saveTimer);
+  await saveNow(); // keep it even if the page is closed straight away
+  toast('Opened a shared score. It’s in your Library now.', 3500);
+}
+
+$('share-btn').addEventListener('click', async () => {
+  const sc = state.score;
+  if (!sc) return;
+  let payload, what;
+  if (state.settings.jam) {
+    payload = { k: 'jam', t: title(), spec: jamSpec() };
+    what = 'The chords and the groove: whoever opens it gets the same backing track.';
+  } else {
+    payload = { k: 'score', t: title(), s: packScore(sc) };
+    what = `The chords${sc.notes.length ? ' and the melody' : ''}, ready to play, print or export. Your recording stays on this device.`;
+  }
+  const url = await shareUrl(payload);
+  $('share-url').value = url;
+  $('share-what').textContent = what + (url.length > 6000 ? ' (It’s a long link: some apps may cut it short, so email works best.)' : '');
+  $('share-native').hidden = !navigator.share;
+  $('share-dlg').showModal();
+  $('share-url').select();
+});
+$('share-copy').addEventListener('click', async () => {
+  const input = $('share-url');
+  try { await navigator.clipboard.writeText(input.value); } catch { input.select(); document.execCommand('copy'); }
+  $('share-copy').textContent = 'Copied ✓';
+  setTimeout(() => ($('share-copy').textContent = 'Copy link'), 1800);
+});
+$('share-native').addEventListener('click', () => {
+  navigator.share({ title: title(), text: `${title()} — on Riff Score`, url: $('share-url').value }).catch(() => {});
+});
+window.addEventListener('hashchange', openShareLink);
+openShareLink();
 
 // ---------- Note editor ----------
 

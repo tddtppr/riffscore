@@ -67,8 +67,9 @@ export function parseChord(str) {
   if (!m) return null;
   const base = PC_SHARP.indexOf(m[1].toUpperCase());
   const acc = m[2] === '#' || m[2] === '♯' ? 1 : m[2] === 'b' || m[2] === '♭' ? -1 : 0;
-  const q = QUALITY_ALIASES[m[3].trim()];
-  if (q === undefined) return null;
+  const suffix = m[3].trim();
+  if (!Object.hasOwn(QUALITY_ALIASES, suffix)) return null;
+  const q = QUALITY_ALIASES[suffix];
   return { root: mod12(base + acc), quality: q };
 }
 

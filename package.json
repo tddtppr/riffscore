@@ -1,6 +1,6 @@
 {
   "name": "riffscore",
-  "version": "0.6.1",
+  "version": "0.7.0",
   "description": "Record a riff, get a rough lead sheet: tempo, time signature, chords and melody. Runs entirely in the browser.",
   "private": true,
   "type": "module",

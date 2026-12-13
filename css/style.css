@@ -451,6 +451,11 @@ footer.about a { color: inherit; }
 #view-score.jam [data-jam-show] { display: revert !important; }
 #view-score.jam .jam-tools { display: flex !important; }
 #view-score.jam [data-jam-hide], #view-score.jam #adjust, #view-score.jam #trim-note { display: none !important; }
+[data-shared-show] { display: none !important; }
+#view-score.shared [data-shared-show] { display: revert !important; }
+#view-score.shared [data-jam-hide], #view-score.shared #adjust, #view-score.shared #trim-note { display: none !important; }
+.shared-note { font-size: 0.85rem; color: var(--muted); background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 8px 14px; margin: 0 0 14px; }
+.share-url { width: 100%; box-sizing: border-box; font: 0.85rem ui-monospace, Menlo, monospace; padding: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); }
 .jam-tools { gap: 8px; }
 .jam-info { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 14px; margin-bottom: 14px; font-size: 0.9rem; }
 .jam-info .jam-prog { color: var(--muted); font-size: 0.82rem; margin-top: 2px; }
