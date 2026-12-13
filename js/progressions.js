@@ -89,40 +89,66 @@ export function progressionBars(prog) {
   return prog.bars.split('|').map((bar) => bar.trim().split(/\s+/).map(parseRoman));
 }
 
-const BEATS = 4;
 export const COUNT_IN_BARS = 1;
+
+// A blank page has no progression: just a key, a meter and a groove.
+export const COMPOSE_FEELS = {
+  4: ['pop', 'rock', 'ballad', 'shuffle', 'slowblues', 'swing', 'funk', 'bossa', 'son', 'country'],
+  3: ['waltz', 'jazzwaltz'],
+};
+const BLANK_SCALES = { major: ['majpent', 'major'], minor: ['minpent', 'minor'] };
+
+/** The progression (or a stand-in for a blank page) a backing-track spec is built on. */
+export function specProgression(spec) {
+  const p = spec.progression && PROGRESSION_BY_ID[spec.progression];
+  if (p) return p;
+  const mode = spec.mode === 'minor' ? 'minor' : 'major';
+  return { id: null, name: 'Blank page', mode, feel: spec.feel || 'pop', tempo: spec.tempo || 100, bars: '', scales: BLANK_SCALES[mode] };
+}
+
+/** Is this spec a blank page (composed chord by chord) rather than a standard progression? */
+export const isCompose = (spec) => !spec.progression;
+
+/** Beats in a bar for a spec (standard progressions are all in 4/4). */
+export const specBeats = (spec) => (isCompose(spec) && Number(spec.beats) === 3 ? 3 : 4);
+
+const sameChord = (a, b) => a.root === b.root && a.quality === b.quality;
 
 /**
  * Lay a progression out over `bars` bars in a key (cycling the pattern), as a
- * score the renderer, player and exporters understand. `edits` maps a chord's
- * start beat to a chord name typed or picked by hand.
+ * score the renderer, player and exporters understand. `edits` maps a beat to
+ * a chord name picked by hand: that chord starts on that beat and lasts until
+ * the next chord change, so a bar can be split into several chords.
  */
 export function jamScore(spec) {
-  const prog = PROGRESSION_BY_ID[spec.progression];
+  const prog = specProgression(spec);
+  const beats = specBeats(spec);
   const key = makeKey(spec.tonic, prog.mode);
-  const pattern = progressionBars(prog);
-  const chords = [];
+  const pattern = prog.bars ? progressionBars(prog) : [];
+  const total = spec.bars * beats;
+  // The progression's own chords, by the beat they start on.
+  const base = new Map();
   for (let b = 0; b < spec.bars; b++) {
-    const bar = pattern[b % pattern.length];
-    const len = BEATS / bar.length;
-    bar.forEach((c, i) => {
-      const start = b * BEATS + i * len;
-      const last = chords[chords.length - 1];
-      const root = mod12(key.tonic + c.offset);
-      if (last && last.root === root && last.quality === c.quality && !spec.edits?.[start]) last.dur += len;
-      else chords.push({ start, dur: len, root, quality: c.quality });
-    });
+    const bar = pattern.length ? pattern[b % pattern.length] : null;
+    if (!bar) { if (b === 0) base.set(0, { root: -1, quality: '' }); continue; }
+    const len = beats / bar.length;
+    bar.forEach((c, i) => base.set(b * beats + i * len, { root: mod12(key.tonic + c.offset), quality: c.quality }));
   }
-  for (const c of chords) {
-    const edit = spec.edits && spec.edits[c.start];
-    const p = edit && parseChord(edit);
-    if (p) { c.root = p.root; c.quality = p.quality; c.edited = true; }
+  const chords = [];
+  for (let beat = 0; beat < total; beat++) {
+    const edit = spec.edits && spec.edits[beat];
+    const picked = edit != null && parseChord(edit);
+    const next = picked || base.get(beat);
+    const last = chords[chords.length - 1];
+    if (!next) { if (last) last.dur += 1; continue; }
+    // Repeated chords of the progression run on as one; hand-picked ones stay marked.
+    if (last && !picked && !last.edited && sameChord(last, next)) { last.dur += 1; continue; }
+    chords.push({ start: beat, dur: 1, root: next.root, quality: next.quality, ...(picked ? { edited: true } : {}) });
   }
-  const spb = 60 / spec.tempo, lead = spec.countIn ? COUNT_IN_BARS * BEATS * spb : 0;
-  const total = spec.bars * BEATS;
+  const spb = 60 / spec.tempo, lead = spec.countIn ? COUNT_IN_BARS * beats * spb : 0;
   return {
     tempo: spec.tempo,
-    beatsPerBar: BEATS,
+    beatsPerBar: beats,
     beatTimes: Array.from({ length: total + 1 }, (_, i) => lead + i * spb),
     key,
     measures: spec.bars,
@@ -140,8 +166,20 @@ export function jamScore(spec) {
     instrument: 'piano',
     slashes: true,
     melodyEdited: false,
-    jam: { progression: prog, feel: prog.feel, lead, patternBars: pattern.length },
+    jam: { progression: prog, feel: spec.feel || prog.feel, lead, patternBars: pattern.length || 4 },
   };
+}
+
+/** Chords that belong to a key, for quick picking: [{root, quality, numeral}]. */
+export function keyChords(key) {
+  const minor = key.mode === 'minor';
+  const list = minor
+    ? ['i', 'iiø7', 'bIII', 'iv', 'v', 'V7', 'bVI', 'bVII']
+    : ['I', 'ii', 'iii', 'IV', 'V', 'V7', 'vi', 'viiø7'];
+  return list.map((n) => {
+    const c = parseRoman(n);
+    return { root: mod12(key.tonic + c.offset), quality: c.quality, numeral: n.replace('b', '♭') };
+  });
 }
 
 /** Spell a scale by letter names, e.g. A harmonic minor → A B C D E F G#. */
@@ -186,6 +224,7 @@ export function progressionInKey(prog, tonic) {
 
 /** A sensible default length: the pattern repeated to about 16 bars (blues: one chorus). */
 export function defaultBars(prog) {
+  if (!prog.bars) return 8;
   const n = progressionBars(prog).length;
   return n >= 12 ? n : n * Math.max(1, Math.round(16 / n));
 }

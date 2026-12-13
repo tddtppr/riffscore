@@ -23,7 +23,7 @@ export class ScoreFollower {
     }));
     this.boxes = [...this.container.querySelectorAll('.mbox')].map((el) => ({
       m: Number(el.dataset.m), x: Number(el.dataset.x), w: Number(el.dataset.w),
-      top: Number(el.dataset.top), line: Number(el.dataset.line),
+      top: Number(el.dataset.top), bottom: Number(el.dataset.bottom), line: Number(el.dataset.line),
     }));
     this.line = -1;
   }
@@ -38,7 +38,7 @@ export class ScoreFollower {
     const x = box.x + ((beat - box.m * this.M) / this.M) * box.w;
     const p = this.playhead;
     p.setAttribute('x1', x); p.setAttribute('x2', x);
-    p.setAttribute('y1', box.top - 8); p.setAttribute('y2', box.top + 4 * SP + 8);
+    p.setAttribute('y1', box.top - 8); p.setAttribute('y2', (box.bottom || box.top + 4 * SP) + 8);
     p.setAttribute('visibility', 'visible');
     if (box.line !== this.line) { this.line = box.line; this.scrollIntoView(box); }
   }
@@ -53,7 +53,7 @@ export class ScoreFollower {
     if (!this.svg) return;
     const r = this.svg.getBoundingClientRect();
     const scale = r.height / this.svg.viewBox.baseVal.height;
-    const top = r.top + (box.top - 96) * scale, bottom = r.top + (box.top + 4 * SP + 24) * scale;
+    const top = r.top + (box.top - 96) * scale, bottom = r.top + ((box.bottom || box.top + 4 * SP) + 24) * scale;
     const limit = this.topOffset();
     if (top < limit || bottom > window.innerHeight) {
       window.scrollBy({ top: top - limit - 8, behavior: 'smooth' });

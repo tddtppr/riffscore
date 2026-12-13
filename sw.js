@@ -1,14 +1,14 @@
 // Offline support. App files are fetched from the network first, so a new
 // version shows up on the next load, and the cache is only used when offline.
 // Instrument samples never change, so they're served straight from the cache.
-const CACHE = 'riffscore-v16';
+const CACHE = 'riffscore-v17';
 const SHELL = [
   './', 'index.html', 'privacy.html', 'stats.html', 'manifest.webmanifest', 'css/style.css',
-  'js/config.js', 'js/diagnostics.js', 'js/feedback.js', 'js/backup.js', 'js/stats.js', 'js/progressions.js', 'js/backing.js', 'js/sound.js',
+  'js/config.js', 'js/diagnostics.js', 'js/feedback.js', 'js/backup.js', 'js/stats.js', 'js/progressions.js', 'js/backing.js', 'js/sound.js', 'js/tab.js',
   'js/app.js', 'js/chordpicker.js',
   'js/editor.js', 'js/transport.js', 'js/analysis.js', 'js/audio.js', 'js/dsp.js', 'js/follow.js', 'js/guitar.js', 'js/midi.js', 'js/musicxml.js',
   'js/render.js', 'js/sampler.js', 'js/score.js', 'js/storage.js', 'js/theory.js', 'js/transcribe.js', 'js/tuner.js', 'js/worker.js',
-  'icons/icon.svg', 'icons/logo.svg', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png',
+  'icons/icon.svg', 'icons/logo.svg', 'icons/logo-ink.svg', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png',
 ];
 
 self.addEventListener('install', (e) => {

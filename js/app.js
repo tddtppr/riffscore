@@ -5,9 +5,10 @@ import { startRecording, decodeToMono, playNote, audioContext, cue } from './aud
 import { transcribe, DEFAULT_OPTIONS } from './transcribe.js';
 import { extractFeatures } from './analysis.js';
 import { renderScore } from './render.js';
+import { TAB_TUNINGS } from './tab.js';
 import { toMusicXML } from './musicxml.js';
 import { toMidi } from './midi.js';
-import { INSTRUMENTS, ALL_KEYS, chordName, spell } from './theory.js';
+import { INSTRUMENTS, ALL_KEYS, chordName, parseChord, spell } from './theory.js';
 import { saveTake, listTakes, getTake, deleteTake, deleteLibrary } from './storage.js';
 import { exportLibrary, importLibrary } from './backup.js';
 import { initFeedback, openFeedback } from './feedback.js';
@@ -18,8 +19,11 @@ import { NoteEditor, LENGTHS, noteIcon } from './editor.js';
 import { Tuner } from './tuner.js';
 import { ping, fetchStats, weekLine } from './stats.js';
 import { noteError } from './diagnostics.js';
-import { STYLES, PROGRESSIONS, PROGRESSION_BY_ID, jamScore, soloScales, progressionInKey, defaultBars } from './progressions.js';
-import { renderBacking } from './backing.js';
+import {
+  STYLES, PROGRESSIONS, PROGRESSION_BY_ID, COMPOSE_FEELS, jamScore, soloScales, progressionInKey, defaultBars,
+  specProgression, specBeats, isCompose, keyChords,
+} from './progressions.js';
+import { renderBacking, FEEL_LABELS } from './backing.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -49,6 +53,7 @@ $('countdown-field').hidden = $('metro-on').checked; // the metronome has its ow
 $('key-sel').add(new Option('Auto', 'auto'));
 for (const k of ALL_KEYS) $('key-sel').add(new Option(k.name, k.name));
 $('diagrams-on').checked = localStorage.getItem('riffscore.diagrams') !== '0';
+$('tabs-on').checked = localStorage.getItem('riffscore.tabs') === '1';
 $('play-sound').value = localStorage.getItem('riffscore.sound') || 'samples';
 for (const id of ['play-melody', 'play-chords', 'play-bass']) $(id).checked = localStorage.getItem(`riffscore.${id}`) !== '0';
 
@@ -312,8 +317,82 @@ function setJamMode(on) {
 }
 
 function jamTitle(spec) {
+  if (isCompose(spec)) return `New song in ${jamScore(spec).key.name}`;
   const p = PROGRESSION_BY_ID[spec.progression];
   return `${p.name} in ${jamScore(spec).key.name}`;
+}
+
+const COMPOSE_KEY = 'riffscore.compose';
+const composeLast = () => { try { return JSON.parse(localStorage.getItem(COMPOSE_KEY)) || {}; } catch { return {}; } };
+
+/** The blank-page dialog. Resolves to a spec without a progression, or null if cancelled. */
+function askCompose(start = {}) {
+  const dlg = $('compose-dlg');
+  const last = { ...composeLast(), ...start };
+  const tonicSel = $('cmp-tonic'), modeSel = $('cmp-mode'), beatsSel = $('cmp-beats'), feelSel = $('cmp-feel');
+  tonicSel.innerHTML = Array.from({ length: 12 }, (_, pc) => `<option value="${pc}"></option>`).join('');
+  const names = () => {
+    // Spell each key the usual way for the chosen mode.
+    [...tonicSel.options].forEach((o) => {
+      o.textContent = jamScore({ tonic: Number(o.value), mode: modeSel.value, tempo: 100, bars: 1 }).key.name.replace(/ (major|minor)$/, '');
+    });
+  };
+  const feels = (want) => {
+    const list = COMPOSE_FEELS[beatsSel.value] || COMPOSE_FEELS[4];
+    feelSel.innerHTML = list.map((f) => `<option value="${f}">${FEEL_LABELS[f] || f}</option>`).join('');
+    feelSel.value = list.includes(want) ? want : list[0];
+  };
+  modeSel.onchange = names;
+  beatsSel.onchange = () => feels(feelSel.value);
+  modeSel.value = last.mode === 'minor' ? 'minor' : 'major';
+  beatsSel.value = String(last.beats === 3 ? 3 : 4);
+  names();
+  tonicSel.value = String(last.tonic ?? 0);
+  feels(last.feel || 'pop');
+  $('cmp-tempo').value = last.tempo || 100;
+  $('cmp-bars').value = last.bars || 8;
+  for (const k of ['drums', 'bass', 'chords']) $(`cmp-${k}`).checked = last[k] !== false;
+  $('cmp-countin').checked = last.countIn !== false;
+  $('cmp-make').textContent = start.feel ? 'Apply' : 'Start';
+
+  return new Promise((resolve) => {
+    const done = (spec) => { dlg.close(); $('compose-form').onsubmit = null; $('cmp-cancel').onclick = null; resolve(spec); };
+    $('cmp-cancel').onclick = () => done(null);
+    dlg.oncancel = () => resolve(null);
+    $('compose-form').onsubmit = (e) => {
+      e.preventDefault();
+      const spec = {
+        progression: null,
+        mode: modeSel.value,
+        beats: Number(beatsSel.value),
+        feel: feelSel.value,
+        tonic: Number(tonicSel.value),
+        tempo: Math.max(40, Math.min(240, Math.round(Number($('cmp-tempo').value)) || 100)),
+        bars: Math.max(1, Math.min(128, Math.round(Number($('cmp-bars').value)) || 8)),
+        drums: $('cmp-drums').checked,
+        bass: $('cmp-bass').checked,
+        chords: $('cmp-chords').checked,
+        countIn: $('cmp-countin').checked,
+        seed: start.seed ?? Math.floor(Math.random() * 1e9),
+        edits: {},
+      };
+      if (!spec.drums && !spec.bass && !spec.chords) { toast('Pick at least one of drums, bass or chords.'); return; }
+      localStorage.setItem(COMPOSE_KEY, JSON.stringify({ ...spec, edits: undefined, seed: undefined }));
+      done(spec);
+    };
+    dlg.showModal();
+  });
+}
+
+/** Move per-beat chord edits to a new meter, keeping each chord in its bar. */
+function remapEdits(edits, from, to) {
+  if (from === to) return { ...edits };
+  const out = {};
+  for (const [b, name] of Object.entries(edits || {})) {
+    const bar = Math.floor(Number(b) / from), pos = Math.min(Number(b) % from, to - 1);
+    out[bar * to + pos] = name;
+  }
+  return out;
 }
 
 /** The dialog. Resolves to a backing-track spec, or null if cancelled. */
@@ -422,7 +501,9 @@ async function openJam(blob, { settings, id = null, created = 0, title = '', sav
   player.src = URL.createObjectURL(blob);
   setJamMode(true);
   if (transport.source !== 'audio') transport.setSource('audio');
+  $('jam-another').style.display = isCompose(settings.jam) ? 'none' : '';
   renderJamInfo();
+  renderChordGrid();
   showView('score');
   syncControls();
   const prev = transport.score;
@@ -437,7 +518,7 @@ async function openJam(blob, { settings, id = null, created = 0, title = '', sav
 }
 
 function renderJamInfo() {
-  const spec = state.settings.jam, p = PROGRESSION_BY_ID[spec.progression];
+  const spec = state.settings.jam, p = specProgression(spec);
   const esc = (t) => String(t).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
   const scales = soloScales(p, spec.tonic).map((x) => `<li><b>${esc(x.name)}</b> <span class="notes">${esc(x.notes)}</span></li>`).join('');
   $('jam-info').innerHTML = `<div><b>Solo with</b></div><ul>${scales}</ul>`;
@@ -448,8 +529,23 @@ $('jam-btn').addEventListener('click', async () => {
   const spec = await askJam();
   if (spec) makeJam(spec);
 });
+$('compose-btn').addEventListener('click', async () => {
+  audioContext(); // start audio during the tap (iOS)
+  const spec = await askCompose();
+  if (spec) makeJam(spec);
+});
 $('jam-change').addEventListener('click', async () => {
   const cur = state.settings.jam;
+  if (isCompose(cur)) {
+    const spec = await askCompose(cur);
+    if (!spec) return;
+    // Your chords stay; a new key moves them with it.
+    const shift = spec.tonic - cur.tonic;
+    let edits = remapEdits(cur.edits, specBeats(cur), specBeats(spec));
+    if (shift) edits = Object.fromEntries(Object.entries(edits).map(([b, n]) => [b, transposeName(n, shift, jamScore(spec).key.fifths)]));
+    makeJam({ ...spec, edits }, { keep: true });
+    return;
+  }
   const spec = await askJam(cur);
   if (!spec) return;
   // Same progression and key: keep hand-picked chords.
@@ -579,17 +675,23 @@ function syncControls() {
   $('detected').textContent = `${sc.notes.length} notes${sc.melodyEdited ? ' (edited)' : ''} · ${chords} chord symbols` + (s.tempo ? '' : ' · tempo detected automatically');
 }
 
+/** The tab tuning to draw under the melody, or null. */
+function tabTuning(sc) {
+  if (!$('tabs-on').checked || sc.jam || !sc.notes.length) return null;
+  return TAB_TUNINGS[sc.instrument === 'bass' ? 'bass' : 'guitar'];
+}
+
 let printing = false;
 function drawScore() {
   const sc = state.score;
   if (!sc || state.view !== 'score') return;
   $('sheet-meta').textContent = sc.jam
-    ? `♩ = ${sc.tempo} · ${sc.beatsPerBar}/4 · ${sc.key.name} · backing track · ${sc.measures} bars`
+    ? `♩ = ${sc.tempo} · ${sc.beatsPerBar}/4 · ${sc.key.name} · ${FEEL_LABELS[sc.jam.feel] || 'backing track'} · ${sc.measures} bars`
     : `♩ = ${sc.tempo} · ${sc.beatsPerBar}/4 · ${sc.key.name} · ${INSTRUMENTS[sc.instrument].label} · ${sc.measures} bars`;
   const width = printing ? 760 : Math.max(320, Math.min(940, $('sheet').clientWidth - 16));
   $('score').innerHTML = renderScore(sc, {
     width, measuresPerLine: printing ? 4 : undefined, diagrams: $('diagrams-on').checked, diagramScale: printing ? 1.2 : undefined,
-    selected: editor.active && !printing ? editor.selected : null,
+    selected: editor.active && !printing ? editor.selected : null, tab: tabTuning(sc),
   });
   follower.refresh(sc.beatsPerBar);
   if (transport.score === sc) transport.afterRedraw();
@@ -629,6 +731,10 @@ $('instrument-adj').addEventListener('change', () => {
   $('instrument').value = state.settings.instrument;
   localStorage.setItem('riffscore.instrument', state.settings.instrument);
   analyze();
+});
+$('tabs-on').addEventListener('change', () => {
+  localStorage.setItem('riffscore.tabs', $('tabs-on').checked ? '1' : '0');
+  drawScore();
 });
 $('diagrams-on').addEventListener('change', () => {
   localStorage.setItem('riffscore.diagrams', $('diagrams-on').checked ? '1' : '0');
@@ -752,21 +858,67 @@ $('score').addEventListener('click', async (e) => {
   const start = Number(el.dataset.start);
   const chord = state.score.chords.find((c) => c.start === start);
   if (!chord) return;
+  if (state.settings.jam) { editJamChord(start); return; }
   const fifths = state.score.key.fifths;
   const res = await pickChord({ chord, fifths, edited: !!chord.edited, bar: Math.floor(start / state.score.beatsPerBar) + 1 });
   if (res === null) return;
-  if (state.settings.jam) {
-    const edits = { ...(state.settings.jam.edits || {}) };
-    if (res === 'reset') delete edits[start];
-    else edits[start] = chordName(res, fifths);
-    makeJam({ ...state.settings.jam, edits }, { keep: true });
-    return;
-  }
   const edits = { ...state.settings.chordEdits };
   if (res === 'reset') delete edits[start];
   else edits[start] = chordName(res, fifths);
   state.settings.chordEdits = edits;
   retranscribe();
+});
+
+// ---------- Chord chart (backing tracks and blank pages) ----------
+
+function transposeName(name, shift, fifths) {
+  const c = parseChord(name);
+  return c && c.root >= 0 ? chordName({ root: (c.root + shift + 120) % 12, quality: c.quality }, fifths) : name;
+}
+
+/** One cell per beat: the chord that starts there, or a dot while the last one rings on. */
+function renderChordGrid() {
+  const sc = state.score, M = sc.beatsPerBar, fifths = sc.key.fifths;
+  const edits = state.settings.jam.edits || {};
+  const at = new Map(sc.chords.map((c) => [c.start, c]));
+  let html = '';
+  for (let bar = 0; bar < sc.measures; bar++) {
+    html += `<div class="cg-bar"><span class="cg-num">${bar + 1}</span>`;
+    for (let i = 0; i < M; i++) {
+      const b = bar * M + i, c = at.get(b);
+      // A chord ringing over the bar line is named again at the start of the bar, greyed.
+      const ringing = !c && i === 0 ? sc.chords.find((x) => b > x.start && b < x.start + x.dur) : null;
+      const label = c ? chordName(c, fifths) : ringing ? chordName(ringing, fifths) : '·';
+      const cls = c ? (b in edits ? ' edited' : '') : ringing ? ' cont ring' : ' cont';
+      const tip = `Bar ${bar + 1}, beat ${i + 1}: ${c ? label : 'tap to put a chord here'}`;
+      html += `<button type="button" class="cg-beat${cls}" data-beat="${b}" title="${tip}" aria-label="${tip}">${label.replace('N.C.', '–')}</button>`;
+    }
+    html += '</div>';
+  }
+  $('cg-bars').innerHTML = html;
+}
+
+/** Pick the chord that starts on `beat` of a backing track, then re-render it. */
+async function editJamChord(beat) {
+  const spec = state.settings.jam, sc = state.score, M = sc.beatsPerBar, fifths = sc.key.fifths;
+  const sounding = sc.chords.find((c) => beat >= c.start && beat < c.start + c.dur) || { root: -1, quality: '' };
+  const edited = spec.edits && beat in spec.edits;
+  const res = await pickChord({
+    chord: sounding, fifths, edited,
+    where: `Bar ${Math.floor(beat / M) + 1}, beat ${(beat % M) + 1}`,
+    keyChords: keyChords(sc.key),
+    resetLabel: isCompose(spec) ? 'Remove' : 'Back to the progression',
+  });
+  if (res === null) return;
+  const edits = { ...(spec.edits || {}) };
+  if (res === 'reset') delete edits[beat];
+  else edits[beat] = chordName(res, fifths);
+  makeJam({ ...spec, edits }, { keep: true });
+}
+
+$('cg-bars').addEventListener('click', (e) => {
+  const b = e.target.closest('.cg-beat');
+  if (b) editJamChord(Number(b.dataset.beat));
 });
 
 // ---------- Note editor ----------
@@ -922,7 +1074,7 @@ function exportAs(fmt) {
     window.print();
     setTimeout(() => (document.title = prev), 1000);
   } else if (fmt === 'musicxml') {
-    deliver(`${name}.musicxml`, toMusicXML(sc, title()), 'application/vnd.recordare.musicxml+xml');
+    deliver(`${name}.musicxml`, toMusicXML(sc, title(), { tab: tabTuning(sc) }), 'application/vnd.recordare.musicxml+xml');
   } else if (fmt === 'midi') {
     deliver(`${name}.mid`, toMidi(sc, title()), 'audio/midi');
   } else if (fmt === 'json') {

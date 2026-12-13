@@ -9,7 +9,6 @@ import { QUALITY_BY_ID, mod12 } from './theory.js';
 import { fullVoicing, upperVoicing, pan, sendToReverb } from './sound.js';
 
 const RATE = 32000;
-const BEATS = 4;
 
 // Grooves. Positions are in beats within a bar; swing moves off-beat 8ths late.
 // comp: [position, length] chord hits. drums: lists of positions per instrument.
@@ -27,6 +26,15 @@ export const FEELS = {
   bossa: { swing: 0, voice: 'guitar', bass: 'bossa', comp: [[0, 1.2], [1.5, 0.8], [2.5, 1.2]], drums: { kick: [0, 1.5, 2, 3.5], rim: [0, 1.5, 3], rim2: [1, 2.5], hat: E8 }, soft: true },
   son: { swing: 0, voice: 'piano', bass: 'tumbao', comp: [[0.5, 0.4], [1.5, 0.4], [2, 0.4], [3, 0.4], [3.5, 0.4]], drums: { clave: [0, 1.5, 3], clave2: [1, 2], hat: E8, kick: [1.5, 3.5] } },
   country: { swing: 0, voice: 'guitar', bass: 'rootfifth', comp: [[1, 0.5], [3, 0.5]], drums: { kick: [0, 2], snare: [1, 3], hat: E8 }, pad: 0.05, fill: true },
+  // 3/4
+  waltz: { swing: 0, voice: 'piano', bass: 'waltz', comp: [[1, 0.8], [2, 0.8]], drums: { kick: [0], rim: [1, 2], hat: [0, 1, 2] }, soft: true, pad: 0.1 },
+  jazzwaltz: { swing: 1, voice: 'piano', bass: 'walk', comp: [[0, 0.8], [1.5, 0.5]], drums: { ride: [0, 1, 1.5, 2], pedal: [1, 2], kick: [] }, soft: true },
+};
+
+/** Names for the groove menu. */
+export const FEEL_LABELS = {
+  pop: 'Pop', rock: 'Rock', ballad: 'Ballad', shuffle: 'Blues shuffle', slowblues: 'Slow blues', swing: 'Jazz swing',
+  funk: 'Funk', bossa: 'Bossa nova', son: 'Son / salsa', country: 'Country', waltz: 'Waltz', jazzwaltz: 'Jazz waltz',
 };
 
 /** Small seeded random generator, so a given track always sounds the same. */
@@ -46,11 +54,14 @@ function bassNote(pc, near, lo = 31, hi = 50) {
 
 /** Bass line: [{beat, dur, midi}] for the whole score. */
 export function bassLine(score, feel, rand) {
+  const BEATS = score.beatsPerBar || 4;
   const out = [];
   const at = (b) => score.chords.find((c) => b >= c.start && b < c.start + c.dur) || score.chords[score.chords.length - 1];
   const total = score.measures * BEATS;
-  let prev = 40;
+  let prev = 40, barStart = 0;
   const push = (beat, dur, pc) => {
+    if (beat - barStart >= BEATS - 1e-6) return; // pattern steps past a short (3/4) bar
+    if (at(beat).root < 0) return; // no chord: the bass rests
     const m = bassNote(pc, prev);
     if (m == null) return;
     out.push({ beat, dur, midi: m });
@@ -58,6 +69,7 @@ export function bassLine(score, feel, rand) {
   };
   for (let bar = 0; bar < score.measures; bar++) {
     const b0 = bar * BEATS;
+    barStart = b0;
     const rootAt = (p) => at(b0 + p).root;
     switch (feel.bass) {
       case 'eighths': for (const p of E8) push(b0 + p, 0.45, rootAt(p)); break;
@@ -68,7 +80,7 @@ export function bassLine(score, feel, rand) {
       case 'tumbao': { const c = at(b0 + 1.5), n = at(b0 + 4 < total ? b0 + 4 : b0 + 3); push(b0 + 1.5, 1.4, c.root + 7); push(b0 + 3, 1, n.root); break; }
       case 'funk': { // root, syncopated root, octave pop, then root, 7th and 5th
         push(b0, 0.4, rootAt(0)); push(b0 + 0.75, 0.2, rootAt(0.75));
-        const low = prev; out.push({ beat: b0 + 1.5, dur: 0.2, midi: low + 12 });
+        const low = prev; if (at(b0 + 1.5).root >= 0) out.push({ beat: b0 + 1.5, dur: 0.2, midi: low + 12 });
         const c = at(b0 + 3), seventh = tones(c).includes(10) ? 10 : 7;
         push(b0 + 2.5, 0.4, rootAt(2.5)); push(b0 + 3.25, 0.2, c.root + seventh); push(b0 + 3.5, 0.3, rootAt(3.5) + 7);
         break;
@@ -81,13 +93,15 @@ export function bassLine(score, feel, rand) {
         steps.forEach((s, i) => push(b0 + i, 0.9, at(b0 + i).root + s));
         break;
       }
+      case 'waltz': { const c = at(b0); push(b0, 0.95, c.root + (bar % 2 && c.start < b0 ? 7 : 0)); break; }
       case 'walk':
       default: {
         for (let i = 0; i < BEATS; i++) {
           const b = b0 + i, c = at(b), next = b + 1 < total ? at(b + 1) : score.chords[0];
           const changeNext = next !== c || b + 1 >= total;
+          if (c.root < 0) continue;
           if (b === c.start) { push(b, 0.95, c.root); continue; }
-          if (changeNext) { // approach the next root by a half step from above or below
+          if (changeNext && next.root >= 0) { // approach the next root by a half step from above or below
             const target = bassNote(next.root, prev);
             out.push({ beat: b, dur: 0.95, midi: target + (rand() < 0.5 ? -1 : 1) });
             prev = target;
@@ -105,21 +119,24 @@ export function bassLine(score, feel, rand) {
 
 /** Chord hits: [{beat, dur, midis}] for the whole score. */
 export function compPart(score, feel, rand) {
+  const BEATS = score.beatsPerBar || 4;
   const out = [];
-  const at = (b) => score.chords.find((c) => b >= c.start && b < c.start + c.dur);
+  const at = (b) => score.chords.find((c) => b >= c.start && b < c.start + c.dur && c.root >= 0);
   const voicing = (c) => fullVoicing(c, feel.voice);
   for (let bar = 0; bar < score.measures; bar++) {
     const b0 = bar * BEATS;
     if (feel.comp === 'arp') {
       for (const p of E8) {
+        if (p >= BEATS) break;
         const c = at(b0 + p); if (!c) continue;
         const v = upperVoicing(c), idx = [0, 1, 2, 1, 3, 1, 2, 1][E8.indexOf(p)] % v.length;
         out.push({ beat: b0 + p, dur: 0.9, midis: [v[idx]] });
       }
-      const c = at(b0); if (c) out.push({ beat: b0, dur: 3.9, midis: fullVoicing(c, 'piano').filter((m) => m < 57), quiet: true });
+      const c = at(b0); if (c) out.push({ beat: b0, dur: BEATS - 0.1, midis: fullVoicing(c, 'piano').filter((m) => m < 57), quiet: true });
       continue;
     }
     for (const [p, len] of feel.comp) {
+      if (p >= BEATS) continue;
       const c = at(b0 + p); if (!c) continue;
       out.push({ beat: b0 + p, dur: len, midis: voicing(c), accent: p % 1 === 0, skip: feel.voice === 'piano' && rand() < 0.04 });
     }
@@ -129,6 +146,7 @@ export function compPart(score, feel, rand) {
 
 /** Sustained pad notes: the chord around middle C, struck each bar. */
 export function padPart(score) {
+  const BEATS = score.beatsPerBar || 4;
   const out = [];
   for (const c of score.chords) {
     if (c.root < 0) continue;
@@ -199,6 +217,7 @@ function synthNote(ac, out, midi, t, dur, level, type) {
  */
 export async function renderBacking(score, { drums = true, bass = true, chords = true, seed = 1 } = {}) {
   const feel = FEELS[score.jam.feel] || FEELS.pop;
+  const BEATS = score.beatsPerBar || 4;
   const rand = rng(seed);
   const spb = 60 / score.tempo, lead = score.jam.lead, total = score.measures * BEATS;
   const passBars = score.jam.patternBars || score.measures;
@@ -257,7 +276,8 @@ export async function renderBacking(score, { drums = true, bass = true, chords =
         const play = kit[base];
         if (!play) continue;
         for (const p of list) {
-          if (fill && p >= 3 && base !== 'kick') continue; // the fill takes over beat 4
+          if (p >= BEATS) continue;
+          if (fill && p >= BEATS - 1 && base !== 'kick') continue; // the fill takes over the last beat
           if (passStart && p === 0 && base === 'hat' && feel.fill) continue; // the crash replaces it
           const accent = base === 'hat' ? (p % 1 === 0 ? 1 : 0.7) : 1;
           play(feel.triplets ? lead + (b0 + p) * spb : time(b0 + p), accent * human());
@@ -265,9 +285,9 @@ export async function renderBacking(score, { drums = true, bass = true, chords =
       }
       if (fill) {
         // Snare and toms down the kit over beat 4.
-        const steps = feel.swing ? [[3, 'snare', 1], [3 + 1 / 3, 'tom', 1.3], [3 + 2 / 3, 'tom', 0.8]] : [[3, 'snare', 1], [3.25, 'snare', 0.8], [3.5, 'tom', 1.25], [3.75, 'tom', 0.8]];
-        steps.forEach(([p, piece, pitch], i) => kit[piece](lead + (b0 + p) * spb, (0.8 + i * 0.07) * human(), pitch));
-      } else if (feel.openHat && !feel.drums.ride) kit.openHat(time(b0 + 3.5), 0.8);
+        const steps = feel.swing ? [[0, 'snare', 1], [1 / 3, 'tom', 1.3], [2 / 3, 'tom', 0.8]] : [[0, 'snare', 1], [0.25, 'snare', 0.8], [0.5, 'tom', 1.25], [0.75, 'tom', 0.8]];
+        steps.forEach(([p, piece, pitch], i) => kit[piece](lead + (b0 + BEATS - 1 + p) * spb, (0.8 + i * 0.07) * human(), pitch));
+      } else if (feel.openHat && !feel.drums.ride) kit.openHat(time(b0 + BEATS - 0.5), 0.8);
     }
   }
 

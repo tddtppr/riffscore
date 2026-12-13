@@ -44,7 +44,7 @@ export const QUALITY_BY_ID = Object.fromEntries(CHORD_QUALITIES.map((q) => [q.id
 
 export function chordName(chord, fifths = 0) {
   if (!chord || chord.root < 0) return 'N.C.';
-  return pcName(chord.root, fifths) + chord.quality;
+  return pcName(chord.root, fifths) + (chord.quality === 'm7b5' ? 'm7♭5' : chord.quality);
 }
 
 const QUALITY_ALIASES = {

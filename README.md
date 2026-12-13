@@ -18,7 +18,9 @@ Riff Score listens to something you play on piano, guitar, bass or anything else
 - **Lead sheet from a recording:** chord symbols, melody, key and time signature.
 - **Guitar chord diagrams** above every chord.
 - **Built-in tuner** (chromatic, with guitar and bass strings), tucked away until you open it.
-- **Jam along:** backing tracks with standard progressions to solo over (pop, rock, blues, jazz, funk, latin, country) in any key, tempo and length, with drums, bass and chords, plus the scales to solo with. Rendered in your browser and saved like a recording.
+- **Jam along:** backing tracks with standard progressions to solo over (pop, rock, blues, jazz, funk, latin, country) in any key, tempo and length, with drums, bass and chords, plus the scales to solo with. Rendered in your browser and saved like a recording. Tap any beat in the chord chart to change or add a chord.
+- **Blank page:** write your own changes from empty bars: choose the key, 4/4 or 3/4, groove and tempo, then tap beats to place chords; the backing track follows.
+- **Tabs:** guitar or bass tablature under the melody, with frets chosen to keep the hand in one position, on screen, in print and in MusicXML.
 - **Follow along:** play your recording or the transcription, and the current notes and chord light up.
 - **Loop** a few bars or the whole piece while you practise, and add **repeat signs** (×2, ×3…) that playback and exports follow.
 - **Trimmed to what you played:** the score starts at your first note and ends after your last, leaving out the fumbling around Record and Stop.

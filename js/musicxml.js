@@ -2,6 +2,7 @@
 
 import { DIV, layoutMeasures } from './score.js';
 import { QUALITY_BY_ID, spell, pcName, INSTRUMENTS } from './theory.js';
+import { scoreTab } from './tab.js';
 
 const esc = (s) => String(s).replace(/[<>&"']/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', "'": '&apos;' })[c]);
 
@@ -15,8 +16,15 @@ function harmonyXml(chord, fifths, offset) {
   return x + '</harmony>';
 }
 
-export function toMusicXML(score, title = 'Untitled riff') {
+/** `tab` (optional): {strings, names} to add a tablature staff under the melody. */
+export function toMusicXML(score, title = 'Untitled riff', { tab = null } = {}) {
   const measures = layoutMeasures(score);
+  const frets = tab && score.notes.length ? scoreTab(score, tab.strings) : null;
+  const mu = score.beatsPerBar * DIV;
+  const pitchXml = (midi) => {
+    const p = spell(midi + (score.transpose || 0), fifths);
+    return `<pitch><step>${p.step}</step>` + (p.alter ? `<alter>${p.alter}</alter>` : '') + `<octave>${p.octave}</octave></pitch>`;
+  };
   const fifths = score.key.fifths;
   const inst = INSTRUMENTS[score.instrument] || INSTRUMENTS.piano;
   const out = [];
@@ -36,10 +44,18 @@ export function toMusicXML(score, title = 'Untitled riff') {
     out.push(`<measure number="${m.index + 1}">`);
     if (m.index === 0) {
       const clef = score.clef === 'bass' ? '<sign>F</sign><line>4</line>' : '<sign>G</sign><line>2</line>';
+      const STEPS = ['C', 'C', 'D', 'D', 'E', 'F', 'F', 'G', 'G', 'A', 'A', 'B'];
+      const tabAttrs = frets
+        ? `<clef number="2"><sign>TAB</sign><line>5</line></clef><staff-details number="2"><staff-lines>${tab.strings.length}</staff-lines>` +
+          tab.strings.slice().reverse().map((m, k) => `<staff-tuning line="${tab.strings.length - k}"><tuning-step>${STEPS[m % 12]}</tuning-step>` +
+            ([1, 3, 6, 8, 10].includes(m % 12) ? '<tuning-alter>1</tuning-alter>' : '') + `<tuning-octave>${Math.floor(m / 12) - 1}</tuning-octave></staff-tuning>`).join('') +
+          '</staff-details>'
+        : '';
       out.push(`<attributes><divisions>${DIV}</divisions>` +
         `<key><fifths>${fifths}</fifths><mode>${score.key.mode}</mode></key>` +
         `<time><beats>${score.beatsPerBar}</beats><beat-type>4</beat-type></time>` +
-        `<clef>${clef}</clef>` +
+        (frets ? '<staves>2</staves>' : '') +
+        `<clef${frets ? ' number="1"' : ''}>${clef}</clef>${tabAttrs}` +
         (score.transpose ? `<transpose><diatonic>0</diatonic><chromatic>0</chromatic><octave-change>${-Math.round(score.transpose / 12)}</octave-change></transpose>` : '') +
         '</attributes>');
       out.push('<direction placement="above"><direction-type><metronome><beat-unit>quarter</beat-unit>' +
@@ -58,7 +74,7 @@ export function toMusicXML(score, title = 'Untitled riff') {
       }
       if (ev.kind === 'rest') {
         out.push(`<note><rest${ev.measureRest ? ' measure="yes"' : ''}/><duration>${ev.dur}</duration><voice>1</voice>` +
-          (ev.measureRest ? '' : `<type>${ev.type}</type>${'<dot/>'.repeat(ev.dots)}`) + '</note>');
+          (ev.measureRest ? '' : `<type>${ev.type}</type>${'<dot/>'.repeat(ev.dots)}`) + (frets ? '<staff>1</staff>' : '') + '</note>');
       } else {
         const p = spell(ev.midi + (score.transpose || 0), fifths);
         let x = `<note><pitch><step>${p.step}</step>` + (p.alter ? `<alter>${p.alter}</alter>` : '') +
@@ -66,10 +82,31 @@ export function toMusicXML(score, title = 'Untitled riff') {
         if (ev.tieStop) x += '<tie type="stop"/>';
         if (ev.tieStart) x += '<tie type="start"/>';
         x += `<voice>1</voice><type>${ev.type}</type>${'<dot/>'.repeat(ev.dots)}`;
+        if (frets) x += '<staff>1</staff>';
         if (ev.tieStop || ev.tieStart) {
           x += '<notations>' + (ev.tieStop ? '<tied type="stop"/>' : '') + (ev.tieStart ? '<tied type="start"/>' : '') + '</notations>';
         }
         out.push(x + '</note>');
+      }
+    }
+    if (frets) {
+      // The same rhythm again on the tab staff, with string and fret for each note.
+      out.push(`<backup><duration>${mu}</duration></backup>`);
+      for (const ev of m.events) {
+        if (ev.kind === 'rest') {
+          out.push(`<note print-object="no"><rest${ev.measureRest ? ' measure="yes"' : ''}/><duration>${ev.dur}</duration><voice>2</voice>` +
+            (ev.measureRest ? '' : `<type>${ev.type}</type>${'<dot/>'.repeat(ev.dots)}`) + '<staff>2</staff></note>');
+          continue;
+        }
+        const f = frets.get(ev.i);
+        let x = `<note>${pitchXml(ev.midi)}<duration>${ev.dur}</duration>`;
+        if (ev.tieStop) x += '<tie type="stop"/>';
+        if (ev.tieStart) x += '<tie type="start"/>';
+        x += `<voice>2</voice><type>${ev.type}</type>${'<dot/>'.repeat(ev.dots)}<staff>2</staff><notations>`;
+        if (ev.tieStop) x += '<tied type="stop"/>';
+        if (ev.tieStart) x += '<tied type="start"/>';
+        x += `<technical><string>${tab.strings.length - f.string}</string><fret>${f.fret}</fret></technical></notations></note>`;
+        out.push(x);
       }
     }
     const repEnd = rep.find((r) => r.end === m.index);

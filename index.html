@@ -16,7 +16,7 @@
 </head>
 <body>
   <header class="top">
-    <img class="logo" src="icons/logo.svg" alt="Riff Score" width="118" height="33">
+    <img class="logo" src="icons/logo-ink.svg" alt="Riff Score" width="118" height="33">
     <nav class="tabs" aria-label="Views">
       <button data-view="record" class="active">Record</button>
       <button data-view="score" id="tab-score" hidden>Score</button>
@@ -54,9 +54,15 @@
         <p class="hint">Single-note lines give the best melody. For strummed parts, the chord chart is the useful part.</p>
       </div>
 
-      <div class="card jam-card no-print">
-        <div class="jam-card-text"><b>Jam along</b><span>Backing tracks with standard progressions to solo over: pop, rock, blues, jazz, funk, latin, country.</span></div>
-        <button class="btn primary" id="jam-btn">Make a backing track</button>
+      <div class="start-row no-print">
+        <div class="card jam-card">
+          <div class="jam-card-text"><b>Jam along</b><span>A backing track with a standard progression to solo over: pop, rock, blues, jazz, funk, latin, country.</span></div>
+          <button class="btn primary" id="jam-btn">Make a backing track</button>
+        </div>
+        <div class="card jam-card">
+          <div class="jam-card-text"><b>Blank page</b><span>Write your own changes: set the key, time and groove, then tap any beat to put a chord there.</span></div>
+          <button class="btn primary" id="compose-btn">Start from scratch</button>
+        </div>
       </div>
 
       <details class="card tuner no-print" id="tuner">
@@ -120,6 +126,7 @@
             <select id="play-sound"><option value="samples">Instruments</option><option value="synth">Simple synth</option></select>
           </label>
           <label class="check"><input type="checkbox" id="diagrams-on" checked> Guitar chord diagrams</label>
+          <label class="check"><input type="checkbox" id="tabs-on"> Tabs under the melody</label>
         </div>
         <div class="repeats-field">
           <span class="field-label">Repeats</span>
@@ -128,6 +135,11 @@
         </div>
         <p class="detected" id="detected"></p>
       </div>
+
+      <details class="card chord-grid no-print" id="chord-grid" data-jam-show open>
+        <summary><b>Chords</b> <span class="hint">tap a beat to put a chord there</span></summary>
+        <div class="cg-bars" id="cg-bars"></div>
+      </details>
 
       <div class="jam-info no-print" id="jam-info" data-jam-show></div>
 
@@ -224,6 +236,7 @@
         <div id="cp-preview"></div>
         <div><div class="cp-name" id="cp-name">C</div><div class="cp-bar" id="cp-bar"></div></div>
       </div>
+      <div id="cp-key-wrap" hidden><div class="cp-label">In this key</div><div class="chips" id="cp-key"></div></div>
       <div class="cp-label">Root</div>
       <div class="chips" id="cp-roots"></div>
       <div class="cp-label">Type</div>
@@ -250,7 +263,9 @@
         <li>After you tap <b>Record</b>, a short <b>countdown</b> (3, 2, 1) gives you time to get ready; start playing when it says <b>Play!</b> Bar 1 starts on your first note. Set the countdown under the Record button, or use the metronome's count-in.</li>
         <li>The score starts at the bar of your first note or chord and ends at the bar of your last, so the pauses around them are left out. Change it with <b>Adjust → Start</b> and <b>Last bar</b>.</li>
         <li><b>⟲ Loop</b> repeats a bar while you practise: tap bars or type them, or loop the <b>Whole piece</b>. <b>Add repeat</b> puts repeat signs around the looped bars in the score; set how many times in <b>Adjust → Repeats</b>.</li>
-        <li><b>Jam along:</b> <b>Make a backing track</b> picks a standard progression (pop, rock, blues, jazz, funk, latin, country) in any key, tempo and length, with drums, bass and chords, and suggests scales to solo with. It loops until you stop it. Tap a chord to change it; it's saved in your Library like a recording.</li>
+        <li><b>Jam along:</b> <b>Make a backing track</b> picks a standard progression (pop, rock, blues, jazz, funk, latin, country) in any key, tempo and length, with drums, bass and chords, and suggests scales to solo with. It loops until you stop it. In the <b>Chords</b> chart, tap any beat to put a different chord there (a bar can hold several); it's saved in your Library like a recording.</li>
+        <li><b>Blank page:</b> <b>Start from scratch</b> gives you empty bars in the key, time (4/4 or 3/4), groove and tempo you choose. Tap a beat in the <b>Chords</b> chart and pick a chord: the ones that belong to the key come first. Each chord lasts until the next one, and the backing track follows.</li>
+        <li><b>Tabs:</b> under <b>Adjust</b>, tick <b>Tabs under the melody</b> to add guitar tablature (bass tab for bass takes). Frets are chosen to keep your hand in one place; tabs print and go into the MusicXML export.</li>
         <li>Open the <b>Tuner</b> under the Record button to tune up first. It only listens while it's open.</li>
         <li>Press <b>✎ Edit notes</b> to fix the melody: drag a note up/down or sideways, drag a note length from the palette onto the staff (or tap the staff) to add one, and use ♯ ♭, dot, delete and undo.</li>
         <li>Found a bug, or have an idea? Use <b>Send feedback</b> (below, or at the bottom of the page). For a bad transcription, attach the take so it can be checked.</li>
@@ -326,6 +341,33 @@
         <button type="button" class="btn" id="jam-cancel">Cancel</button>
         <span class="spacer"></span>
         <button type="submit" class="btn primary" id="jam-make">Make it</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Blank page -->
+  <dialog id="compose-dlg" class="dlg jam-dlg" aria-labelledby="compose-title">
+    <form id="compose-form" method="dialog">
+      <h2 id="compose-title">Start from scratch</h2>
+      <div class="jam-grid">
+        <label class="field">Key <select id="cmp-tonic"></select></label>
+        <label class="field">Mode <select id="cmp-mode"><option value="major">Major</option><option value="minor">Minor</option></select></label>
+        <label class="field">Time <select id="cmp-beats"><option value="4">4/4</option><option value="3">3/4</option></select></label>
+        <label class="field">Groove <select id="cmp-feel"></select></label>
+        <label class="field">Tempo <span class="inline"><input type="number" id="cmp-tempo" min="40" max="240" step="1"> BPM</span></label>
+        <label class="field">Bars <input type="number" id="cmp-bars" min="1" max="128" step="1"></label>
+      </div>
+      <p class="hint">You start with empty bars. Tap a beat in the chord chart to add a chord; it lasts until the next one.</p>
+      <div class="jam-parts">
+        <label class="check"><input type="checkbox" id="cmp-drums" checked> Drums</label>
+        <label class="check"><input type="checkbox" id="cmp-bass" checked> Bass</label>
+        <label class="check"><input type="checkbox" id="cmp-chords" checked> Chords</label>
+        <label class="check"><input type="checkbox" id="cmp-countin" checked> Count-in</label>
+      </div>
+      <div class="dlg-actions">
+        <button type="button" class="btn" id="cmp-cancel">Cancel</button>
+        <span class="spacer"></span>
+        <button type="submit" class="btn primary" id="cmp-make">Start</button>
       </div>
     </form>
   </dialog>

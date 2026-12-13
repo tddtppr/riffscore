@@ -113,3 +113,40 @@ test('mix finishing: louder on average, never clips', async () => {
   assert.ok(peak < 0.86, `peak ${peak}`);
   assert.ok(Math.abs(20 * Math.log10(Math.sqrt(sum / 64000)) + 15) < 0.6, 'about -15 dB RMS');
 });
+
+test('a chord picked on a beat splits the bar and lasts until the next change', () => {
+  const sc = jamScore({ progression: 'pop-axis', tonic: 0, tempo: 100, bars: 4, edits: { 2: 'Em' } });
+  assert.deepEqual(sc.chords.slice(0, 3).map((c) => [c.start, c.dur, c.root, c.quality]), [[0, 2, 0, ''], [2, 2, 4, 'm'], [4, 4, 7, '']]);
+  assert.ok(sc.chords[1].edited);
+});
+
+test('blank page: no chords until you add them, in 3/4', () => {
+  const blank = jamScore({ progression: null, mode: 'minor', beats: 3, tonic: 9, tempo: 120, bars: 4 });
+  assert.equal(blank.beatsPerBar, 3);
+  assert.equal(blank.key.name, 'A minor');
+  assert.deepEqual(blank.chords, [{ start: 0, dur: 12, root: -1, quality: '' }]);
+  const sc = jamScore({ progression: null, mode: 'minor', beats: 3, tonic: 9, tempo: 120, bars: 4, edits: { 3: 'Dm', 6: 'E7' } });
+  assert.deepEqual(sc.chords.map((c) => [c.start, c.dur, c.root]), [[0, 3, -1], [3, 3, 2], [6, 6, 4]]);
+});
+
+test('no bass or chords where there is no chord; 3/4 grooves stay in the bar', () => {
+  const sc = jamScore({ progression: null, mode: 'major', beats: 3, tonic: 0, tempo: 120, bars: 4, feel: 'waltz', edits: { 3: 'F', 6: 'G7', 9: 'C' } });
+  const rand = () => 0.5;
+  for (const feel of ['waltz', 'jazzwaltz']) {
+    const bass = bassLine(sc, FEELS[feel], rand), comp = compPart(sc, FEELS[feel], rand);
+    assert.ok(bass.length && comp.length, feel);
+    assert.ok(bass.every((n) => n.beat >= 3), `${feel}: bass rests in the empty first bar`);
+    assert.ok(comp.every((h) => h.beat >= 3), `${feel}: chords rest in the empty first bar`);
+    for (const h of comp) {
+      const c = sc.chords.find((x) => h.beat >= x.start && h.beat < x.start + x.dur);
+      const pcs = QUALITY_BY_ID[c.quality].intervals.map((i) => mod12(c.root + i));
+      assert.ok(h.midis.every((m) => pcs.includes(mod12(m))), `${feel}: chord tones`);
+    }
+  }
+});
+
+test('key chords for quick picking', async () => {
+  const { keyChords } = await import('../js/progressions.js');
+  const { makeKey } = await import('../js/theory.js');
+  assert.deepEqual(keyChords(makeKey(7, 'major')).slice(0, 4).map((c) => [c.root, c.quality]), [[7, ''], [9, 'm'], [11, 'm'], [0, '']]);
+});

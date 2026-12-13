@@ -9,8 +9,10 @@ const QUALITY_LABEL = { '': 'maj', m: 'm', '7': '7', maj7: 'maj7', m7: 'm7', dim
 /**
  * Open the picker. Resolves to {root, quality} to apply, 'reset' to restore the
  * detected chord, or null if cancelled.
+ * keyChords: optional [{root, quality, numeral}] offered first, for quick picks.
+ * where: label such as "Bar 3" or "Bar 3, beat 2". resetLabel: text of the reset button.
  */
-export function pickChord({ chord, fifths, edited, bar }) {
+export function pickChord({ chord, fifths, edited, bar, where = '', keyChords = null, resetLabel = 'Use detected' }) {
   const dlg = $('chord-dlg');
   let root = chord.root >= 0 ? chord.root : 0;
   let quality = chord.root >= 0 ? chord.quality : '';
@@ -34,7 +36,20 @@ export function pickChord({ chord, fifths, edited, bar }) {
   const nc = $('cp-nc');
   nc.onclick = () => { noChord = true; update(); };
   $('cp-reset').hidden = !edited;
-  $('cp-bar').textContent = `Bar ${bar}`;
+  $('cp-reset').textContent = resetLabel;
+  $('cp-bar').textContent = where || `Bar ${bar}`;
+  const keyRow = $('cp-key');
+  keyRow.innerHTML = '';
+  $('cp-key-wrap').hidden = !keyChords;
+  for (const kc of keyChords || []) {
+    const b = Object.assign(document.createElement('button'), { type: 'button', className: 'chip kc' });
+    b.innerHTML = `${chordName(kc, fifths)}<small>${kc.numeral}</small>`;
+    b.dataset.pc = kc.root; b.dataset.q = kc.quality;
+    b.onclick = () => { root = kc.root; quality = kc.quality; noChord = false; update(); };
+    // Double-tap a key chord to apply it straight away.
+    b.ondblclick = () => { root = kc.root; quality = kc.quality; noChord = false; dlg.close('ok'); };
+    keyRow.append(b);
+  }
 
   function update() {
     const c = noChord ? { root: -1, quality: '' } : { root, quality };
@@ -42,6 +57,7 @@ export function pickChord({ chord, fifths, edited, bar }) {
     roots.querySelectorAll('button').forEach((b) => b.classList.toggle('active', !noChord && Number(b.dataset.pc) === root));
     quals.querySelectorAll('button').forEach((b) => b.classList.toggle('active', !noChord && b.dataset.q === quality));
     nc.classList.toggle('active', noChord);
+    keyRow.querySelectorAll('button').forEach((b) => b.classList.toggle('active', !noChord && Number(b.dataset.pc) === root && b.dataset.q === quality));
     const shape = noChord ? null : guitarShape(root, quality);
     $('cp-preview').innerHTML = shape
       ? `<svg viewBox="-1 -1 36 48" width="54" height="72" class="score-svg">${diagramSvg(shape, 0, 0)}</svg>` : '';

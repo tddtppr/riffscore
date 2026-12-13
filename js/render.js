@@ -4,6 +4,9 @@
 import { DIV, layoutMeasures } from './score.js';
 import { LETTERS, chordName, keyAlter, spell } from './theory.js';
 import { DIAGRAM_H, DIAGRAM_W, diagramSvg, guitarShape } from './guitar.js';
+import { scoreTab } from './tab.js';
+
+const TS = 9; // tab line spacing in px
 
 const SP = 8; // staff space in px
 
@@ -16,7 +19,7 @@ const esc = (s) => String(s).replace(/[<>&"]/g, (c) => ({ '<': '&lt;', '>': '&gt
  * Render a score as SVG. Notes, slashes and chords carry data-s/data-e (beat range)
  * for playback highlighting; .mbox rects carry measure geometry for the playhead.
  */
-export function renderScore(score, { width = 800, measuresPerLine, diagrams = false, diagramScale, selected = null } = {}) {
+export function renderScore(score, { width = 800, measuresPerLine, diagrams = false, diagramScale, selected = null, tab = null } = {}) {
   const dk = diagramScale || (width >= 700 ? 1.35 : 1); // chord diagram scale
   const DH = DIAGRAM_H * dk, DW = DIAGRAM_W * dk;
   const M = score.beatsPerBar, mu = M * DIV;
@@ -32,6 +35,9 @@ export function renderScore(score, { width = 800, measuresPerLine, diagrams = fa
   const repeats = score.repeats || [];
   const repStart = new Set(repeats.map((r) => r.start));
   const repEnd = new Map(repeats.map((r) => [r.end, r.times]));
+  const frets = tab && score.notes.length ? scoreTab(score, tab.strings) : null;
+  const nStr = frets ? tab.strings.length : 0;
+  const tabH = (nStr - 1) * TS;
   const bar = (x, cls = 'bar') => `<line class="${cls}" x1="${x}" x2="${x}" y1="__ST__" y2="__SB__"/>`;
 
   const lines = [];
@@ -65,6 +71,10 @@ export function renderScore(score, { width = 800, measuresPerLine, diagrams = fa
       lineBottom = Math.max(lineBottom, bottom + 14);
     }
     const st = cursorY - lineTop;
+    // The tab staff sits under the notation; string 1 (highest) is the top line.
+    const tt = frets ? st + lineBottom + 4 : 0;
+    if (frets) lineBottom += tabH + 18;
+    const tabY = (s) => tt + (nStr - 1 - s) * TS;
     cursorY += lineBottom - lineTop + 4;
     const yOf = (d) => st + relY(d);
     const ksW = Math.abs(fifths) * 8;
@@ -81,6 +91,12 @@ export function renderScore(score, { width = 800, measuresPerLine, diagrams = fa
 
     for (let k = 0; k < 5; k++) svg.push(`<line class="staff" x1="${x0}" x2="${xEnd}" y1="${st + k * SP}" y2="${st + k * SP}"/>`);
     svg.push(`<line class="bar" x1="${x0}" x2="${x0}" y1="${st}" y2="${st + 4 * SP}"/>`);
+    if (frets) {
+      for (let k = 0; k < nStr; k++) svg.push(`<line class="tab-line" x1="${x0}" x2="${xEnd}" y1="${tt + k * TS}" y2="${tt + k * TS}"/>`);
+      svg.push(`<line class="bar" x1="${x0}" x2="${x0}" y1="${tt}" y2="${tt + tabH}"/>`);
+      const lh = nStr > 4 ? 14 : 10, ly = tt + tabH / 2 - 1.5 * lh;
+      ['T', 'A', 'B'].forEach((c, k) => svg.push(`<text class="tab-clef" x="${x0 + 12}" y="${ly + k * lh + lh * 0.75}" text-anchor="middle" font-size="${lh}">${c}</text>`));
+    }
 
     // Clef
     if (bassClef) {
@@ -110,7 +126,7 @@ export function renderScore(score, { width = 800, measuresPerLine, diagrams = fa
       const xAt = (u) => mx + padL + (u / mu) * (mw - padL - padR);
       const accState = {};
       const beat0 = m.index * M;
-      svg.push(`<rect class="mbox" data-m="${m.index}" data-x="${mx + padL}" data-w="${mw - padL - padR}" data-top="${st}" data-line="${li}" x="${mx}" y="${st - 24}" width="${mw}" height="${4 * SP + 40}"/>`);
+      svg.push(`<rect class="mbox" data-m="${m.index}" data-x="${mx + padL}" data-w="${mw - padL - padR}" data-top="${st}" data-bottom="${frets ? tt + tabH : st + 4 * SP}" data-line="${li}" x="${mx}" y="${st - 24}" width="${mw}" height="${4 * SP + 40}"/>`);
 
       // Chord symbols (with optional guitar diagrams)
       for (const c of m.chords) {
@@ -175,6 +191,13 @@ export function renderScore(score, { width = 800, measuresPerLine, diagrams = fa
             svg.push(`<circle class="dot" cx="${x + 8 + k * 4}" cy="${dy}" r="1.5"/>`);
           }
           svg.push('</g>');
+          const fp = frets && !ev.tieStop && frets.get(ev.i);
+          if (fp) {
+            const ty = tabY(fp.string), label = String(fp.fret), w = label.length * 6 + 3;
+            svg.push(`<g class="n tab-n${ev.i === selected ? ' sel' : ''}" data-i="${ev.i}" data-s="${beat0 + ev.start / DIV}" data-e="${beat0 + (ev.start + ev.dur) / DIV}">` +
+              `<rect class="tab-bg" x="${x - w / 2}" y="${ty - 5.5}" width="${w}" height="11"/>` +
+              `<text class="tab-fret" x="${x}" y="${ty + 4}" text-anchor="middle">${label}</text></g>`);
+          }
           // Ties
           const tieY = down ? y - 6 : y + 6, bend = down ? -5 : 5;
           if (ev.tieStop && pendingTie) {
@@ -191,6 +214,10 @@ export function renderScore(score, { width = 800, measuresPerLine, diagrams = fa
       }
       const last = m.index === measures.length - 1;
       const bx = mx + mw;
+      if (frets) {
+        svg.push(`<line class="bar" x1="${bx}" x2="${bx}" y1="${tt}" y2="${tt + tabH}"/>`);
+        if (last) svg.push(`<line class="bar final" x1="${bx - 1}" x2="${bx - 1}" y1="${tt}" y2="${tt + tabH}"/>`, `<line class="bar" x1="${bx - 4}" x2="${bx - 4}" y1="${tt}" y2="${tt + tabH}"/>`);
+      }
       const fill = (str) => str.replace('__ST__', st).replace('__SB__', st + 4 * SP);
       const dots = (x) => `<circle class="rep-dot" cx="${x}" cy="${st + 1.5 * SP}" r="1.7"/><circle class="rep-dot" cx="${x}" cy="${st + 2.5 * SP}" r="1.7"/>`;
       if (repStart.has(m.index)) {
