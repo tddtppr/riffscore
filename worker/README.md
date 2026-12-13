@@ -20,6 +20,8 @@ This matches what the [privacy notice](../privacy.html) says. If you change what
 
 You need Node.js and a Cloudflare account with `riffscore.app` on it.
 
+**Run every command below from this `worker` folder** (`cd worker` from the repo root). Wrangler reads `wrangler.toml` from the current folder; elsewhere it fails with *"Required Worker name missing"*.
+
 1. **Log in:** `npx wrangler login`
 2. **Storage:**
    ```sh
