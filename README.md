@@ -20,6 +20,7 @@ Riff Score listens to something you play on piano, guitar, bass or anything else
 - **Built-in tuner** (chromatic, with guitar and bass strings), tucked away until you open it.
 - **Jam along:** backing tracks with standard progressions to solo over (pop, rock, blues, jazz, funk, latin, country) in any key, tempo and length, with drums, bass and chords, plus the scales to solo with. Rendered in your browser and saved like a recording. Tap any beat in the chord chart to change or add a chord.
 - **Blank page:** write your own changes from empty bars: choose the key, 4/4 or 3/4, groove and tempo, then tap beats to place chords; the backing track follows.
+- **Add a melody:** record yourself over a backing track or blank page (with headphones) and see your melody written over its chords. The beat is already known, so only your notes are detected, and the timing is lined up automatically; play both together, edit the notes, add tabs.
 - **Trim and compose:** press **▦ Bars**, tap bars, then delete, keep or insert; turn a recording into an editable composition (insert/delete bars anywhere, edit notes and chords on any beat, change the tempo).
 - **Richer chords by hand:** 9ths and 13ths (9, maj9, m9, 13, maj13, m13) and slash chords such as F/A, followed by the bass line, MIDI and MusicXML.
 - **Share by link:** the score (or a backing track's recipe) is compressed into the link after `#`, so nothing is uploaded and no account is needed; opening the link saves a copy in the recipient's Library.
@@ -104,7 +105,7 @@ npm test       # synthesizes audio and checks tempo, meter, chords, melody, expo
 
 ## Roadmap
 
-- **Multitrack arrangements:** record new parts over earlier ones (with headphones), with automatic latency alignment, loop recording, and multi-part MusicXML/MIDI.
+- **More parts:** a melody can already be recorded over a backing track; next, several parts (bass line, harmony) over one another, loop recording, and multi-part MusicXML/MIDI.
 - Polyphonic note detection, so chords and melody can come from the same take.
 - 6/8 and other compound meters; triplets.
 - Guitar tab output.

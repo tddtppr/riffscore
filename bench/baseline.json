@@ -6,11 +6,12 @@
    "band",
    "chords",
    "melody",
-   "lead"
+   "lead",
+   "overdub"
   ],
   "app": "0.9.1",
   "browser": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
-  "date": "2026-12-13T17:51:13.090Z"
+  "date": "2026-12-13T18:26:49.330Z"
  },
  "summary": {
   "band": {
@@ -24,6 +25,7 @@
    "tempo": 0.9,
    "meter": 0.9,
    "key": 0.3,
+   "align": null,
    "keyScore": 0.56
   },
   "chords": {
@@ -37,6 +39,7 @@
    "tempo": 0.3,
    "meter": 0.7,
    "key": 0.6,
+   "align": null,
    "keyScore": 0.74
   },
   "melody": {
@@ -50,6 +53,7 @@
    "tempo": 0.6,
    "meter": 0.6,
    "key": 0.4,
+   "align": null,
    "keyScore": 0.59
   },
   "lead": {
@@ -69,10 +73,25 @@
    "tempo": 0.6,
    "meter": 0.8,
    "key": 0.5,
+   "align": null,
    "keyScore": 0.64
   },
+  "overdub": {
+   "cases": 10,
+   "notes": {
+    "precision": 0.956,
+    "recall": 0.962,
+    "f": 0.959,
+    "octaveF": 0.959
+   },
+   "tempo": null,
+   "meter": null,
+   "key": null,
+   "align": 0.9,
+   "keyScore": null
+  },
   "all": {
-   "cases": 40,
+   "cases": 50,
    "chords": {
     "root": 0.7579,
     "majmin": 0.7474,
@@ -80,14 +99,15 @@
     "changeRatio": 1
    },
    "notes": {
-    "precision": 0.5136,
-    "recall": 0.5179,
-    "f": 0.5157,
-    "octaveF": 0.5199
+    "precision": 0.6238,
+    "recall": 0.6288,
+    "f": 0.6263,
+    "octaveF": 0.6294
    },
    "tempo": 0.6,
    "meter": 0.75,
    "key": 0.45,
+   "align": 0.9,
    "keyScore": 0.6325
   }
  },
@@ -1171,6 +1191,156 @@
    "keyScore": 1,
    "refKey": "A major",
    "estKey": "A major"
+  },
+  {
+   "id": "overdub-1",
+   "kind": "overdub",
+   "instrument": "piano",
+   "chords": null,
+   "notes": {
+    "ref": 9,
+    "est": 9,
+    "hits": 9,
+    "octaveHits": 9
+   },
+   "lag": 0.084,
+   "estLag": 0.09,
+   "alignOk": true
+  },
+  {
+   "id": "overdub-2",
+   "kind": "overdub",
+   "instrument": "guitar",
+   "chords": null,
+   "notes": {
+    "ref": 26,
+    "est": 26,
+    "hits": 26,
+    "octaveHits": 26
+   },
+   "lag": 0.084,
+   "estLag": 0.09,
+   "alignOk": true
+  },
+  {
+   "id": "overdub-3",
+   "kind": "overdub",
+   "instrument": "guitar",
+   "chords": null,
+   "notes": {
+    "ref": 16,
+    "est": 16,
+    "hits": 16,
+    "octaveHits": 16
+   },
+   "lag": 0.096,
+   "estLag": 0.1,
+   "alignOk": true
+  },
+  {
+   "id": "overdub-4",
+   "kind": "overdub",
+   "instrument": "voice",
+   "chords": null,
+   "notes": {
+    "ref": 13,
+    "est": 14,
+    "hits": 7,
+    "octaveHits": 7
+   },
+   "lag": 0.034,
+   "estLag": 0.07,
+   "alignOk": false
+  },
+  {
+   "id": "overdub-5",
+   "kind": "overdub",
+   "instrument": "guitar",
+   "chords": null,
+   "notes": {
+    "ref": 17,
+    "est": 17,
+    "hits": 17,
+    "octaveHits": 17
+   },
+   "lag": 0.053,
+   "estLag": 0.055,
+   "alignOk": true
+  },
+  {
+   "id": "overdub-6",
+   "kind": "overdub",
+   "instrument": "piano",
+   "chords": null,
+   "notes": {
+    "ref": 16,
+    "est": 16,
+    "hits": 16,
+    "octaveHits": 16
+   },
+   "lag": 0.108,
+   "estLag": 0.11,
+   "alignOk": true
+  },
+  {
+   "id": "overdub-7",
+   "kind": "overdub",
+   "instrument": "piano",
+   "chords": null,
+   "notes": {
+    "ref": 12,
+    "est": 12,
+    "hits": 12,
+    "octaveHits": 12
+   },
+   "lag": 0.024,
+   "estLag": 0.025,
+   "alignOk": true
+  },
+  {
+   "id": "overdub-8",
+   "kind": "overdub",
+   "instrument": "guitar",
+   "chords": null,
+   "notes": {
+    "ref": 10,
+    "est": 10,
+    "hits": 10,
+    "octaveHits": 10
+   },
+   "lag": 0.008,
+   "estLag": 0.015,
+   "alignOk": true
+  },
+  {
+   "id": "overdub-9",
+   "kind": "overdub",
+   "instrument": "guitar",
+   "chords": null,
+   "notes": {
+    "ref": 26,
+    "est": 26,
+    "hits": 26,
+    "octaveHits": 26
+   },
+   "lag": 0.127,
+   "estLag": 0.13,
+   "alignOk": true
+  },
+  {
+   "id": "overdub-10",
+   "kind": "overdub",
+   "instrument": "guitar",
+   "chords": null,
+   "notes": {
+    "ref": 13,
+    "est": 13,
+    "hits": 13,
+    "octaveHits": 13
+   },
+   "lag": 0.141,
+   "estLag": 0.145,
+   "alignOk": true
   }
  ]
 }

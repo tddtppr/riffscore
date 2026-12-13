@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { extractFeatures } from '../js/analysis.js';
-import { transcribe } from '../js/transcribe.js';
+import { transcribe, transcribeMelody, alignMelody } from '../js/transcribe.js';
 import { chordName, parseChord, detectKey } from '../js/theory.js';
 import { toMusicXML } from '../js/musicxml.js';
 import { toMidi } from '../js/midi.js';
@@ -326,4 +326,19 @@ test('WAV fallback: header and samples round-trip', async () => {
   assert.equal(buf.getUint32(24, true), 22050);
   assert.equal(buf.getUint32(40, true), n * 2);
   for (const i of [0, 100, 1000, 2204]) assert.ok(Math.abs(buf.getInt16(44 + i * 2, true) / 0x7fff - x[i]) < 1e-3);
+});
+
+test('a melody recorded over a backing track: late notes are lined up with the grid', () => {
+  const spb = 0.5, lag = 0.08; // 120 BPM; the recording is 80 ms late (latency)
+  const line = [[0, 1, 67], [1, 0.5, 69], [1.5, 0.5, 71], [2, 2, 72], [4, 1, 71], [5, 1, 69], [6, 1, 67], [7, 1, 64], [8, 2, 67], [10, 1, 65], [11, 1, 64], [12, 4, 60]];
+  const buf = render(16 * spb + 1, (b) => line.forEach(([s, d, m]) => pluck(b, s * spb + lag, d * spb * 0.95, m)));
+  const F = extractFeatures(buf, SR, { minF: 70, maxF: 1500 });
+  const grid = Array.from({ length: 17 }, (_, i) => i * spb);
+  const shift = alignMelody(F, grid);
+  assert.ok(Math.abs(shift - lag) <= 0.02, `shift ${shift}`);
+  const notes = transcribeMelody(F, { beatTimes: grid.map((t) => t + shift), grid: 2 });
+  assert.deepEqual(notes.map((n) => [n.start, n.midi]), line.map(([s, , m]) => [s, m]));
+  // Without any notes to go on, no shift is guessed.
+  const quiet = extractFeatures(render(4, () => {}), SR, { minF: 70, maxF: 1500 });
+  assert.equal(alignMelody(quiet, grid.slice(0, 8)), 0);
 });

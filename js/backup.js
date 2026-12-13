@@ -85,10 +85,16 @@ export async function exportLibrary() {
   for (const t of list) {
     const full = await getTake(t.id);
     if (!full) continue;
-    const { audio, ...meta } = full;
+    const { audio, melodyAudio, ...meta } = full;
     const file = `audio/${full.id}.${extFor(audio.type)}`;
-    takes.push({ ...meta, audioFile: file, audioType: audio.type });
+    const entry = { ...meta, audioFile: file, audioType: audio.type };
     files.push({ name: file, data: new Uint8Array(await audio.arrayBuffer()) });
+    if (melodyAudio) { // a melody recorded over a backing track
+      entry.melodyFile = `audio/${full.id}-melody.${extFor(melodyAudio.type)}`;
+      entry.melodyType = melodyAudio.type;
+      files.push({ name: entry.melodyFile, data: new Uint8Array(await melodyAudio.arrayBuffer()) });
+    }
+    takes.push(entry);
   }
   const index = { format: FORMAT, version: 1, exported: new Date().toISOString(), takes };
   files.unshift({ name: 'library.json', data: new TextEncoder().encode(JSON.stringify(index, null, 2)) });
@@ -110,8 +116,13 @@ export async function importLibrary(file) {
     if (!t.id || !data) { res.skipped++; continue; }
     const existing = await getTake(t.id);
     if (existing && (existing.updated || 0) >= (t.updated || 0)) { res.skipped++; continue; }
-    const { audioFile, audioType, ...meta } = t;
-    await saveTake({ ...meta, audio: new Blob([data], { type: audioType || 'audio/webm' }) });
+    const { audioFile, audioType, melodyFile, melodyType, ...meta } = t;
+    const melody = melodyFile && files[melodyFile];
+    await saveTake({
+      ...meta,
+      audio: new Blob([data], { type: audioType || 'audio/webm' }),
+      ...(melody ? { melodyAudio: new Blob([melody], { type: melodyType || 'audio/wav' }) } : {}),
+    });
     res[existing ? 'updated' : 'added']++;
   }
   return res;

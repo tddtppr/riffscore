@@ -153,6 +153,26 @@ button.btn.small, a.btn.small { padding: 5px 9px; font-size: 0.85rem; }
 .score-svg .chord.ringing { fill: #a9a39a; font-style: italic; font-weight: 400; }
 .jam-pending { position: sticky; top: 62px; z-index: 4; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; background: #fff7f5; border: 1px solid #f1c5bb; border-radius: var(--radius); padding: 8px 12px; margin-bottom: 14px; box-shadow: 0 4px 14px rgb(0 0 0 / 0.06); font-size: 0.9rem; }
 .jam-pending[hidden] { display: none; }
+.rec-over { position: sticky; top: 62px; z-index: 5; display: flex; align-items: center; flex-wrap: wrap; gap: 10px; background: #fff; border: 2px solid var(--accent); border-radius: var(--radius); padding: 8px 12px; margin-bottom: 14px; box-shadow: 0 4px 14px rgb(0 0 0 / 0.1); font-weight: 600; }
+.rec-over[hidden] { display: none; }
+.rec-dot { width: 12px; height: 12px; border-radius: 50%; background: var(--accent); animation: rec-pulse 1s ease-in-out infinite; }
+@keyframes rec-pulse { 50% { opacity: 0.3; } }
+.rec-over-meter { width: 120px; height: 8px; border-radius: 4px; background: #eee; }
+.melody-card { margin-bottom: 14px; padding: 10px 14px; }
+.melody-card[hidden] { display: none; }
+.melody-head { margin-bottom: 6px; }
+.melody-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; }
+.melody-group { display: inline-flex; align-items: center; gap: 6px; }
+.melody-group[hidden] { display: none; }
+.melody-row .field-label { font-size: 0.85rem; color: var(--muted, #666); }
+.melody-card .hint { margin: 6px 0 0; }
+.melody-card .hint:empty { display: none; }
+#melody-offset { min-width: 5.5em; text-align: center; }
+.headphones { background: #fff7e0; border: 1px solid #f0d58a; border-radius: 8px; padding: 8px 10px; }
+#view-score.jam.has-melody #edit-btn { display: revert !important; }
+#view-score.jam.has-melody #melody-btn { display: none !important; }
+body.recording-over .toolbar, body.recording-over #melody-card, body.recording-over #chord-grid { opacity: 0.4; pointer-events: none; }
+body.recording-over #transport { opacity: 0.4; pointer-events: none; }
 .cg-beat.pending { color: var(--accent); font-style: italic; }
 .score-svg .mbox { fill: transparent; pointer-events: none; }
 .score-svg .playhead { stroke: var(--accent); stroke-width: 2; opacity: 0.55; stroke-linecap: round; }

@@ -7,12 +7,14 @@
 //   chords  chords alone (like strumming a guitar or comping on a piano)
 //   melody  a single line alone (like recording a riff or humming a tune)
 //   lead    a melody over soft chords
+//   overdub a melody recorded over a backing track (Add melody): the beat grid
+//           is known, but the recording comes in late by an unknown latency
 
 import { PROGRESSIONS, progressionBars, keyChords, jamScore, COMPOSE_FEELS } from '../js/progressions.js';
 import { FEELS } from '../js/backing.js';
 import { makeKey, chordName, mod12 } from '../js/theory.js';
 
-export const KINDS = ['band', 'chords', 'melody', 'lead'];
+export const KINDS = ['band', 'chords', 'melody', 'lead', 'overdub'];
 
 /** Small seeded generator (mulberry32). */
 export function rng(seed) {
@@ -103,6 +105,13 @@ export function makeCases({ seed = 1, count = 10 } = {}) {
         const bars = int(rand, 4, 8), tempo = int(rand, 70, 140);
         const notes = melodyLine(rand, { tonic, mode, beats, bars, voice });
         out.push({ id, kind, instrument: voice, melody: { voice, notes }, tempo, beats, bars, key: makeKey(tonic, mode).name });
+      } else if (kind === 'overdub') {
+        const voice = pick(rand, ['piano', 'guitar', 'voice']);
+        const tonic = int(rand, 0, 11), mode = rand() < 0.65 ? 'major' : 'minor', beats = rand() < 0.25 ? 3 : 4;
+        const bars = int(rand, 4, 8), tempo = int(rand, 70, 140);
+        const notes = melodyLine(rand, { tonic, mode, beats, bars, voice });
+        const lag = Math.round(rand() * 150) / 1000; // unknown latency left after the browser's estimate
+        out.push({ id, kind, instrument: voice, melody: { voice, notes }, lag, tempo, beats, bars, key: makeKey(tonic, mode).name });
       } else {
         // lead: chords alone (no drums or bass), with a melody on top in the same key and meter
         const spec = progressionSpec(rand, { drums: false, bass: false });

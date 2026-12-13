@@ -1,8 +1,9 @@
 // Riff Score UI controller: views, recording, analysis, score controls,
 // export, library (auto-saved). Playback lives in transport.js.
 
-import { startRecording, decodeToMono, playNote, audioContext, cue, encodeWav } from './audio.js';
-import { transcribe, DEFAULT_OPTIONS } from './transcribe.js';
+import { startRecording, recordOver, decodeToMono, playNote, audioContext, cue, encodeWav } from './audio.js';
+import { transcribe, transcribeMelody, alignMelody, DEFAULT_OPTIONS } from './transcribe.js';
+import { resample, median } from './dsp.js';
 import { extractFeatures } from './analysis.js';
 import { renderScore } from './render.js';
 import { TAB_TUNINGS } from './tab.js';
@@ -39,6 +40,8 @@ const state = {
   score: null,
   recorder: null,
   view: 'record',
+  melodyBlob: null, // a melody recorded over a backing track (settings.overdub describes it)
+  melodyF: null, // its analysis features, kept for re-aligning
 };
 
 // ---------- Setup ----------
@@ -80,14 +83,15 @@ const editor = new NoteEditor({
   container: $('score'),
   follower,
   getScore: () => state.score,
-  getEdits: () => (state.settings.shared ? state.score.notes : state.settings.notes || null),
-  getGrid: () => state.settings.grid,
+  getEdits: () => (state.settings.shared ? state.score.notes : state.settings.jam ? state.settings.overdub?.notes || null : state.settings.notes || null),
+  getGrid: () => (state.settings.jam ? state.settings.overdub?.grid || 2 : state.settings.grid),
   onPreview: (notes) => { state.score = { ...state.score, notes }; drawScore(); },
   onCommit: (notes) => {
     if (state.settings.shared) { if (notes) updateComposition({ ...state.score, notes }); return; }
+    if (state.settings.jam) { if (state.settings.overdub) { state.settings.overdub.notes = notes; applyMelody(); } return; }
     state.settings.notes = notes; retranscribe();
   },
-  onSound: (midi) => playNote(midi, { instrument: state.settings.instrument, sound: $('play-sound').value }),
+  onSound: (midi) => playNote(midi, { instrument: state.settings.overdub?.instrument || state.settings.instrument, sound: $('play-sound').value }),
   onChange: updatePalette,
 });
 
@@ -316,6 +320,12 @@ const jamLast = () => { try { return JSON.parse(localStorage.getItem(JAM_KEY)) |
 
 function setJamMode(on) {
   $('view-score').classList.toggle('jam', on);
+  if (!on) { // a melody recorded over a track belongs to that track only
+    $('view-score').classList.remove('has-melody');
+    $('melody-card').hidden = true;
+    transport.setCompanion(null);
+    $('player').muted = false;
+  }
   const [rec, syn] = document.querySelectorAll('#tp-source button');
   rec.textContent = on ? 'Backing track' : 'Recording';
   syn.textContent = on ? 'Chords only' : 'Transcription';
@@ -467,6 +477,8 @@ function askJam(start = {}) {
 
 /** Render a backing track and open it. keep: same take (chord edit), else a new one. */
 async function makeJam(spec, { keep = false } = {}) {
+  if (keep && !melodyFits(spec) && state.settings.overdub?.audio
+    && !confirm('Your melody recording only fits this track at the same tempo, length, meter and count-in. Change it anyway? Your melody stays as written notes (played with built-in sounds); the recording itself is removed.')) return;
   transport.halt();
   busy(true, 'Making the backing track…');
   let blob;
@@ -480,16 +492,18 @@ async function makeJam(spec, { keep = false } = {}) {
   }
   busy(false);
   const settings = { ...DEFAULT_OPTIONS, melody: false, chordEdits: {}, jam: spec };
+  const melody = keep ? keptMelody(spec) : null;
+  if (melody) settings.overdub = melody.overdub;
   // Keep a title the user typed; otherwise name it after the new progression.
   const old = keep && state.settings.jam ? jamTitle(state.settings.jam) : null;
   const titleNow = $('title').value.trim();
   const name = keep && titleNow && titleNow !== old ? titleNow : jamTitle(spec);
   await openJam(blob, keep
-    ? { settings, id: state.id, created: state.created, title: name, save: true, keepLoop: true }
+    ? { settings, id: state.id, created: state.created, title: name, save: true, keepLoop: true, melodyBlob: melody ? melody.blob : null }
     : { settings, title: name, save: true });
 }
 
-async function openJam(blob, { settings, id = null, created = 0, title = '', save = false, keepLoop = false }) {
+async function openJam(blob, { settings, id = null, created = 0, title = '', save = false, keepLoop = false, melodyBlob = null }) {
   await flushSave();
   if (!keepLoop) setBarsMode(false); // the same take re-rendered keeps Bars mode on
   transport.halt();
@@ -501,6 +515,7 @@ async function openJam(blob, { settings, id = null, created = 0, title = '', sav
   state.features = null;
   state.audio = null;
   state.settings = settings;
+  setMelodyBlob(settings.overdub?.audio ? melodyBlob : null);
   state.jamDraft = settings.jamDraft || null; // chord picks not yet in the audio
   state.score = draftScore();
   $('title').value = title || jamTitle(settings.jam);
@@ -525,6 +540,7 @@ async function openJam(blob, { settings, id = null, created = 0, title = '', sav
   // A backing track goes round and round until you stop it.
   if (loop) transport.setLoop(Math.min(loop[0], state.score.measures - 1), Math.min(loop[1], state.score.measures - 1));
   else transport.setLoop(0, state.score.measures - 1);
+  renderMelodyCard();
   if (save) scheduleSave();
   else $('save-status').textContent = 'Saved in Library';
 }
@@ -573,14 +589,275 @@ $('jam-another').addEventListener('click', () => {
   makeJam(spec, { keep: true });
 });
 
-async function loadBlob(blob, { metronome = null, title = '', settings = null, id = null, created = 0, skip = 0 } = {}) {
+// ---------- Add a melody: record over a backing track ----------
+//
+// settings.overdub = {instrument, audio (a recording is stored as the take's
+// melodyAudio), start (s of track at the recording's first sample, latency
+// included), latency, shift (auto-alignment, s; + = the recording was late),
+// nudge (the user's timing tweak, s; + = melody later), grid, detected (notes
+// in beats), notes (hand-edited notes, or null)}.
+
+const HEAR_KEY = 'riffscore.hear';
+let recOver = null; // the recording in progress
+
+/** Track time of the melody recording's first sample, after alignment and the user's tweak. */
+const effStart = (od) => od.start - (od.shift || 0) + (od.nudge || 0);
+
+/** The applied track's beats on the melody recording's clock (count-in included). */
+function melodyGrid(od, extra = effStart(od)) {
+  return jamScore(state.settings.jam).beatTimes.map((t) => t - extra);
+}
+
+function setMelodyBlob(blob) {
+  state.melodyBlob = blob || null;
+  state.melodyF = null;
+  const el = $('melody-player');
+  if (el.src) URL.revokeObjectURL(el.src);
+  if (blob) el.src = URL.createObjectURL(blob); else el.removeAttribute('src');
+}
+
+/** Analysis features of the melody recording (cached for re-aligning). */
+async function melodyFeatures(audio = null) {
+  if (state.melodyF) return state.melodyF;
+  const od = state.settings.overdub, inst = INSTRUMENTS[od.instrument] || INSTRUMENTS.voice;
+  const a = audio || await decodeToMono(state.melodyBlob);
+  state.melodyF = await runExtraction(a.samples, a.sampleRate, { minF: inst.minF, maxF: inst.maxF });
+  return state.melodyF;
+}
+
+/** Find the notes of the recorded melody; `align` also lines its timing up with the beat. */
+async function detectMelody({ align = false, audio = null } = {}) {
+  const od = state.settings.overdub;
+  const F = await melodyFeatures(audio);
+  if (align) { od.nudge = 0; od.shift = alignMelody(F, melodyGrid(od, od.start)); }
+  od.detected = transcribeMelody(F, { beatTimes: melodyGrid(od), grid: od.grid || 2 });
+}
+
+/** A backing track's score with the recorded (or shared) melody written in. */
+function withMelody(sc) {
+  const od = state.settings.overdub;
+  if (!od) return sc;
+  const notes = (od.notes || od.detected || []).filter((n) => n.start < sc.measures * sc.beatsPerBar);
+  const inst = INSTRUMENTS[od.instrument] || INSTRUMENTS.voice;
+  const clef = inst.clef !== 'auto' ? inst.clef : notes.length && median(notes.map((n) => n.midi)) < 55 ? 'bass' : 'treble';
+  return { ...sc, notes, slashes: false, instrument: od.instrument, clef, transpose: inst.transpose, melodyEdited: !!od.notes };
+}
+
+/** Show a changed melody: score, playback, the melody panel; and save. */
+function applyMelody({ save = true } = {}) {
+  state.score = draftScore();
+  transport.swapScore(state.score);
+  drawScore();
+  renderMelodyCard();
+  if (save) scheduleSave();
+}
+
+function applyHear() {
+  const od = state.settings.jam && state.settings.overdub, hear = localStorage.getItem(HEAR_KEY) || 'both';
+  const live = od && od.audio && state.melodyBlob;
+  $('player').muted = !!live && hear === 'melody';
+  $('melody-player').muted = hear === 'track';
+  document.querySelectorAll('#melody-hear button').forEach((b) => b.classList.toggle('active', b.dataset.hear === hear));
+}
+
+function renderMelodyCard() {
+  const od = state.settings.jam ? state.settings.overdub : null;
+  const live = !!(od && od.audio && state.melodyBlob);
+  $('view-score').classList.toggle('has-melody', !!od);
+  $('melody-card').hidden = !od;
+  transport.setCompanion(live ? $('melody-player') : null, live ? effStart(od) : 0);
+  const [, syn] = document.querySelectorAll('#tp-source button');
+  if (state.settings.jam) syn.textContent = od ? 'Built-in sounds' : 'Chords only';
+  applyHear();
+  if (!od) return;
+  const n = (od.notes || od.detected || []).length;
+  $('melody-info').textContent = `${INSTRUMENTS[od.instrument]?.label || ''} · ${n} note${n === 1 ? '' : 's'}${od.notes ? ' (edited)' : ''}`;
+  $('melody-hear-wrap').hidden = !live;
+  $('melody-timing').hidden = !live;
+  const ms = Math.round((od.nudge || 0) * 1000);
+  $('melody-offset').textContent = ms ? `${Math.abs(ms)} ms ${ms > 0 ? 'later' : 'earlier'}` : 'auto';
+  $('melody-auto').disabled = !ms;
+  $('tabs-on-m').checked = $('tabs-on').checked;
+  $('pal-revert').disabled = !od.notes;
+  $('melody-hint').textContent = !live
+    ? 'Written notes only (the recording isn’t here), played with built-in sounds. Press Record again to record over the track.'
+    : od.notes ? 'You edited the notes, so Timing now moves only the recording, not the notes.'
+      : 'If the notes land a little early or late, move them with Timing. Press ✎ Edit notes to fix wrong notes.';
+}
+
+/** Does a recorded melody still fit a changed track? (Same timing: key, chords and groove may change.) */
+function melodyFits(spec) {
+  const cur = state.settings.jam;
+  return !!cur && spec.tempo === cur.tempo && spec.bars === cur.bars && specBeats(spec) === specBeats(cur) && !!spec.countIn === !!cur.countIn;
+}
+
+/** The melody to carry over when a track is re-made: as it is if it fits, else as written notes. */
+function keptMelody(spec) {
+  const od = state.settings.overdub;
+  if (!od) return null;
+  if (melodyFits(spec)) return { overdub: od, blob: state.melodyBlob };
+  const total = spec.bars * specBeats(spec);
+  const notes = (od.notes || od.detected || []).filter((n) => n.start < total).map((n) => ({ ...n, dur: Math.min(n.dur, total - n.start) }));
+  return { overdub: { ...od, audio: false, notes: null, detected: notes }, blob: null };
+}
+
+/** A melody that came with a share link: written notes only, checked like any shared score. */
+function sharedMelody(m, spec) {
+  if (!m || !Array.isArray(m.n) || !m.n.length) return null;
+  const sc = unpackScore({ tp: spec.tempo, b: specBeats(spec), m: spec.bars, n: m.n, i: m.i });
+  if (!sc.notes.length) return null;
+  return { instrument: sc.instrument, audio: false, start: 0, latency: 0, shift: 0, nudge: 0, grid: 2, detected: sc.notes, notes: null };
+}
+
+function drawRecLevel(v) {
+  const c = $('rec-over-meter'), g = c.getContext('2d');
+  g.clearRect(0, 0, c.width, c.height);
+  g.fillStyle = v > 0.97 ? '#d6452f' : '#3a9d5d';
+  g.fillRect(0, 0, Math.min(1, v * 1.2) * c.width, c.height);
+}
+
+function endRecOverUi() {
+  $('rec-over').hidden = true;
+  document.body.classList.remove('recording-over');
+  follower.clear();
+}
+
+$('melody-btn').addEventListener('click', () => askMelody());
+$('melody-again').addEventListener('click', () => askMelody());
+$('melody-dlg-cancel').addEventListener('click', () => $('melody-dlg').close());
+
+function askMelody() {
+  if (!state.settings.jam || recOver) return;
+  audioContext(); // start audio during the tap (iOS)
+  const sel = $('melody-inst');
+  if (!sel.options.length) for (const [id, inst] of Object.entries(INSTRUMENTS)) sel.add(new Option(inst.label, id));
+  sel.value = state.settings.overdub?.instrument || localStorage.getItem('riffscore.melodyInst') || 'voice';
+  const spec = state.settings.jam;
+  $('melody-dlg-countin').textContent = `The track starts after a one-bar count-in${spec.countIn ? '' : ' of clicks'}. Recording stops at the end of the track, or when you press Stop.`
+    + (state.settings.overdub ? ' This replaces the melody you recorded before.' : '')
+    + (state.jamDraft ? ' (Chord changes you haven’t applied yet aren’t in the track.)' : '');
+  $('melody-dlg').showModal();
+}
+
+$('melody-dlg-go').addEventListener('click', (e) => {
+  e.preventDefault();
+  $('melody-dlg').close();
+  const inst = $('melody-inst').value;
+  localStorage.setItem('riffscore.melodyInst', inst);
+  startMelodyRecording(inst);
+});
+
+async function startMelodyRecording(instrument) {
+  transport.halt();
+  setChordEditing(false);
+  setEditing(false);
+  setBarsMode(false);
+  const spec = state.settings.jam, sc = jamScore(spec), spb = 60 / spec.tempo, M = sc.beatsPerBar;
+  $('rec-over-text').textContent = 'Get ready…';
+  $('rec-over').hidden = false;
+  document.body.classList.add('recording-over');
+  transport.setScore(state.score); // its beat times are the track's: used to follow along
+  const beatAt = (t) => transport.timeToBeat(t);
+  let rec;
+  try {
+    rec = await recordOver(state.blob, {
+      clickBeats: spec.countIn ? 0 : M, spb, beatsPerBar: M,
+      onLevel: drawRecLevel,
+      onCount: (n) => { $('rec-over-text').textContent = `Count-in: ${n}`; },
+      onTick: (t) => {
+        const b = beatAt(t);
+        if (b < 0) { if (t >= 0) $('rec-over-text').textContent = 'Count-in…'; return; }
+        if (b >= sc.measures * M) return;
+        follower.update(b);
+        $('rec-over-text').textContent = `Recording · bar ${Math.floor(b / M) + 1} of ${sc.measures}`;
+      },
+    });
+  } catch (err) {
+    endRecOverUi();
+    noteError('record-melody', err);
+    toast(err && err.name === 'NotAllowedError' ? 'Microphone permission was denied.' : `Could not start recording: ${err.message || err}`, 4000);
+    return;
+  }
+  recOver = { rec, instrument };
+  rec.ended.then(() => { if (recOver && recOver.rec === rec) finishMelodyRecording(); });
+}
+
+$('rec-over-stop').addEventListener('click', () => finishMelodyRecording());
+$('rec-over-cancel').addEventListener('click', () => {
+  if (!recOver) { endRecOverUi(); return; }
+  recOver.rec.cancel();
+  recOver = null;
+  endRecOverUi();
+});
+
+async function finishMelodyRecording() {
+  if (!recOver) return;
+  const { rec, instrument } = recOver;
+  recOver = null;
+  const r = await rec.stop();
+  endRecOverUi();
+  if (!r) return;
+  let peak = 0;
+  for (let i = 0; i < r.samples.length; i++) peak = Math.max(peak, Math.abs(r.samples[i]));
+  if (peak < 0.01) { toast('The microphone didn’t pick anything up. Check it’s allowed and not muted, then try again.', 4500); return; }
+  const RATE = 32000;
+  const samples = r.sampleRate === RATE ? r.samples : resample(r.samples, r.sampleRate, RATE);
+  setMelodyBlob(encodeWav(samples, RATE));
+  state.settings.overdub = { instrument, audio: true, start: r.start, latency: r.latency, shift: 0, nudge: 0, grid: 2, detected: [], notes: null, recorded: Date.now() };
+  busy(true, 'Listening to your melody…');
+  try {
+    await detectMelody({ align: true, audio: { samples, sampleRate: RATE } });
+  } catch (err) {
+    noteError('melody', err);
+    toast(`Could not analyse the melody: ${err.message || err}`, 4000);
+  }
+  busy(false);
+  applyMelody();
+  const n = state.settings.overdub.detected.length;
+  toast(n ? `Melody added: ${n} note${n === 1 ? '' : 's'}. Press ▶ to hear it with the track.` : 'No clear notes found. Try again a little louder, one note at a time.', 4000);
+  ping('transcribe');
+}
+
+let nudgeTimer = 0;
+async function nudgeMelody(delta) {
+  const od = state.settings.overdub;
+  if (!od) return;
+  od.nudge = delta === null ? 0 : Math.max(-0.3, Math.min(0.3, Math.round(((od.nudge || 0) + delta) * 1000) / 1000));
+  renderMelodyCard(); // moves the recording at once
+  clearTimeout(nudgeTimer);
+  nudgeTimer = setTimeout(async () => {
+    if (!od.notes && state.melodyBlob) { try { await detectMelody(); } catch (err) { noteError('melody', err); } }
+    if (state.settings.overdub === od) applyMelody();
+  }, 250);
+}
+$('melody-earlier').addEventListener('click', () => nudgeMelody(-0.01));
+$('melody-later').addEventListener('click', () => nudgeMelody(0.01));
+$('melody-auto').addEventListener('click', () => nudgeMelody(null));
+$('melody-hear').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-hear]');
+  if (!b) return;
+  localStorage.setItem(HEAR_KEY, b.dataset.hear);
+  applyHear();
+});
+$('tabs-on-m').addEventListener('change', () => { $('tabs-on').checked = $('tabs-on-m').checked; $('tabs-on').dispatchEvent(new Event('change')); });
+$('melody-remove').addEventListener('click', () => {
+  if (!confirm('Remove your melody from this track?')) return;
+  transport.halt();
+  setEditing(false);
+  delete state.settings.overdub;
+  setMelodyBlob(null);
+  applyMelody();
+});
+
+async function loadBlob(blob, { metronome = null, title = '', settings = null, id = null, created = 0, skip = 0, melodyBlob = null } = {}) {
   await flushSave();
-  if (settings && settings.jam) { openJam(blob, { title, settings, id, created }); return; }
+  if (settings && settings.jam) { openJam(blob, { title, settings, id, created, melodyBlob }); return; }
   if (settings && settings.shared) { openSharedScore({ title, settings, id, created }); return; }
   setBarsMode(false);
   setJamMode(false);
   setSharedMode(false);
   setChordEditing(false);
+  setMelodyBlob(null);
   state.jamDraft = null;
   renderPending();
   transport.halt();
@@ -696,7 +973,7 @@ function syncControls() {
 
 /** The tab tuning to draw under the melody, or null. */
 function tabTuning(sc) {
-  if (!$('tabs-on').checked || sc.jam || !sc.notes.length) return null;
+  if (!$('tabs-on').checked || !sc.notes.length) return null;
   return TAB_TUNINGS[sc.instrument === 'bass' ? 'bass' : 'guitar'];
 }
 
@@ -984,7 +1261,7 @@ function draftScore() {
     const a = state.settings.jam.edits || {}, d = state.jamDraft.edits || {};
     for (const c of sc.chords) if (a[c.start] !== d[c.start]) c.pending = true;
   }
-  return sc;
+  return withMelody(sc);
 }
 
 function setJamDraft(spec) {
@@ -1054,6 +1331,7 @@ async function openSharedScore({ title = '', settings, id = null, created = 0, s
   setEditing(false);
   setChordEditing(false);
   setJamMode(false);
+  setMelodyBlob(null);
   state.jamDraft = null;
   renderPending();
   $('trim-note').hidden = true;
@@ -1118,6 +1396,7 @@ let barSel = null; // {a, z, anchor, ranged}: selected bars (0-based, inclusive)
 /** What bar editing a take allows: 'recording' (trim only), 'edit' (anything), or null. */
 function barsKind() {
   if (!state.score) return null;
+  if (state.settings.overdub) return null; // a recorded melody is tied to the track's bars
   if (state.settings.shared || (state.settings.jam && isCompose(state.settings.jam))) return 'edit';
   if (state.settings.jam) return null; // standard progressions: bars are set with Change…
   return 'recording';
@@ -1247,7 +1526,7 @@ async function openShareLink() {
   const title = typeof data.t === 'string' ? data.t.slice(0, 120) : '';
   const existing = await getTake(id).catch(() => null);
   if (existing) { // opened before: keep any changes made since
-    loadBlob(existing.audio, { title: existing.title, settings: existing.settings, id, created: existing.created });
+    loadBlob(existing.audio, { title: existing.title, settings: existing.settings, id, created: existing.created, melodyBlob: existing.melodyAudio });
     return;
   }
   if (data.k === 'score') {
@@ -1262,7 +1541,10 @@ async function openShareLink() {
       busy(false); toast(`Could not make the backing track: ${err.message || err}`, 4000); return;
     }
     busy(false);
-    await openJam(blob, { settings: { ...DEFAULT_OPTIONS, melody: false, chordEdits: {}, jam: spec }, id, title: title || jamTitle(spec), save: true });
+    const settings = { ...DEFAULT_OPTIONS, melody: false, chordEdits: {}, jam: spec };
+    const melody = sharedMelody(data.m, spec);
+    if (melody) settings.overdub = melody;
+    await openJam(blob, { settings, id, title: title || jamTitle(spec), save: true });
   }
   await flushSave(); // keep it even if the page is closed straight away
   toast('Opened a shared score. It’s in your Library now.', 3500);
@@ -1275,6 +1557,10 @@ $('share-btn').addEventListener('click', async () => {
   if (state.settings.jam) {
     payload = { k: 'jam', t: title(), spec: jamSpec() };
     what = 'The chords and the groove: whoever opens it gets the same backing track.';
+    if (sc.notes.length) {
+      payload.m = { i: sc.instrument, n: packScore(sc).n };
+      what = 'The chords, the groove and your melody (as notes): whoever opens it gets the same backing track with your melody written in. Your recording stays on this device.';
+    }
   } else {
     payload = { k: 'score', t: title(), s: packScore(sc) };
     what = `The chords${sc.notes.length ? ' and the melody' : ''}, ready to play, print or export. Your recording stays on this device.`;
@@ -1306,7 +1592,7 @@ function setEditing(on) {
   if (on === editor.active) return;
   if (on) {
     transport.pause();
-    if (!state.settings.melody) { state.settings.melody = true; retranscribe(); }
+    if (!state.settings.melody && !state.settings.jam) { state.settings.melody = true; retranscribe(); }
   }
   editor.setActive(on);
   $('edit-btn').setAttribute('aria-pressed', on);
@@ -1505,6 +1791,7 @@ async function saveNow() {
       created: state.created,
       updated: now,
       audio: state.blob,
+      ...(state.settings.jam && state.melodyBlob ? { melodyAudio: state.melodyBlob } : {}),
       settings: state.settings,
       summary: { tempo: state.score.tempo, key: state.score.key.name, meter: `${state.score.beatsPerBar}/4`, bars: state.score.measures },
     });
@@ -1536,7 +1823,7 @@ async function refreshLibrary() {
     open.append(name, meta);
     open.onclick = async () => {
       const take = await getTake(t.id);
-      loadBlob(take.audio, { title: take.title, settings: take.settings, id: take.id, created: take.created });
+      loadBlob(take.audio, { title: take.title, settings: take.settings, id: take.id, created: take.created, melodyBlob: take.melodyAudio });
     };
     const del = Object.assign(document.createElement('button'), { className: 'btn small', textContent: 'Delete' });
     del.setAttribute('aria-label', `Delete ${t.title}`);

@@ -31,6 +31,7 @@ export class Transport {
     this.raf = 0;
     this.dragging = false;
     this.chordKey = null;
+    this.companion = null; // {el, start}: a melody recorded over a backing track, played along with it
 
     $('tp-play').addEventListener('click', () => this.toggle());
     document.querySelectorAll('#tp-source button').forEach((b) =>
@@ -99,6 +100,27 @@ export class Transport {
     this.showTime(b);
   }
 
+  /**
+   * A second recording that plays along with the main one (a melody recorded
+   * over a backing track). `start` is the main recording's time at its first sample.
+   */
+  setCompanion(el, start = 0) {
+    if (this.companion && this.companion.el !== el) this.companion.el.pause();
+    this.companion = el ? { el, start } : null;
+    if (this.playing && this.source === 'audio') this.syncCompanion(true);
+  }
+
+  /** Keep the companion in step with the main recording (re-seek if it drifts). */
+  syncCompanion(force = false) {
+    const c = this.companion;
+    if (!c) return;
+    const want = this.player.currentTime - c.start;
+    const on = this.playing && this.source === 'audio' && !this.player.paused && want >= 0 && (!c.el.duration || want < c.el.duration);
+    if (!on) { if (!c.el.paused) c.el.pause(); return; }
+    if (force || Math.abs(c.el.currentTime - want) > 0.06) c.el.currentTime = want;
+    if (c.el.paused) c.el.play().catch(() => {});
+  }
+
   // --- time mapping (recording time ⇄ score beats)
   beatToTime(b) {
     const bt = this.score.beatTimes;
@@ -162,6 +184,7 @@ export class Transport {
       p.currentTime = countIn ? 0 : Math.max(0, this.beatToTime(from));
       try { await p.play(); } catch { this.halt(); return; }
       if (token !== this.token) return;
+      this.syncCompanion(true);
     } else {
       const mix = this.getMix();
       if (!mix.melody && !mix.chords) { this.toast('Turn on Melody or Chords to hear the transcription.'); this.halt(); return; }
@@ -192,6 +215,7 @@ export class Transport {
     cancelAnimationFrame(this.raf);
     if (this.synth) { const h = this.synth; this.synth = null; h.stop(); }
     if (!this.player.paused) { this.halting = true; this.player.pause(); this.halting = false; }
+    if (this.companion && !this.companion.el.paused) this.companion.el.pause();
     $('tp-play').classList.remove('loading');
     this.ui();
   }
@@ -216,6 +240,7 @@ export class Transport {
     if (this.playing && this.source === 'audio') { // seamless enough for audio: just move the playhead
       this.nextStop = this.stopPoint(beat);
       this.player.currentTime = Math.max(0, this.beatToTime(beat));
+      this.syncCompanion(true);
       return;
     }
     this.halt();
@@ -310,6 +335,7 @@ export class Transport {
     }
     this.follower.update(b);
     this.showTime(b);
+    if (this.source === 'audio') this.syncCompanion();
     this.raf = requestAnimationFrame(() => this.frame());
   }
 

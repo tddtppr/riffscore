@@ -93,7 +93,7 @@ test('test songs are the same for the same seed, and their answers line up', () 
   assert.equal(a.length, 5 * KINDS.length);
   for (const c of a) {
     const ref = reference(c);
-    if (c.kind !== 'melody') {
+    if (c.spec) {
       assert.ok(ref.chords.length > 0, c.id);
       // Chords cover the song without gaps.
       for (let i = 1; i < ref.chords.length; i++) assert.ok(Math.abs(ref.chords[i].t0 - ref.chords[i - 1].t1) < 1e-9, c.id);

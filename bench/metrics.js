@@ -179,6 +179,7 @@ export function summarize(rows) {
   out.tempo = frac('tempo', 'ok');
   out.meter = frac('meter', true);
   out.key = frac('key', true);
+  out.align = frac('alignOk', true);
   const ks = rows.filter((r) => r.keyScore != null);
   out.keyScore = ks.length ? ks.reduce((t, r) => t + r.keyScore, 0) / ks.length : null;
   return out;

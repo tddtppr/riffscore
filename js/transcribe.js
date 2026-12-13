@@ -576,3 +576,50 @@ export function transcribe(F, options = {}) {
     melodyEdited: opts.melody && Array.isArray(opts.notes),
   };
 }
+
+// ---------- A melody recorded over a backing track ----------
+// The beat grid is known (it's the backing track's), so only the notes are
+// detected. `beatTimes` are the score's beats on the recording's clock.
+
+/** Notes (in beats) of a melody recorded against a known beat grid. */
+export function transcribeMelody(F, { beatTimes, grid = 2 }) {
+  const o = onsetEnvelope(F);
+  const gate = Math.max(1e-3, 0.1 * percentile(F.rms, 0.95));
+  const raw = extractNotes(F, o, 0.5 * gate);
+  const total = beatTimes.length - 1;
+  return quantizeNotes(raw, makeBeatPos(beatTimes), grid, total)
+    .filter((n) => n.start < total - 1e-6)
+    .map((n) => ({ start: n.start || 0, dur: Math.min(n.dur, total - n.start), midi: n.midi }));
+}
+
+/**
+ * How far (seconds) the notes in a recording sit after the beat grid: the shift
+ * that best lines up note attacks with beats and off-beats. Positive = the
+ * recording is late (e.g. output/input latency not fully known), so the grid
+ * should move later by that much. Searches ±`range` s, preferring small shifts.
+ */
+export function alignMelody(F, beatTimes, { range = 0.25, step = 0.005 } = {}) {
+  const o0 = onsetEnvelope(F), hop = F.hop;
+  // Attack strength, lightly smoothed (attacks are 1–2 frames wide), read between frames.
+  const o = new Float32Array(o0.length);
+  for (let i = 0; i < o.length; i++) o[i] = 0.25 * (o0[i - 1] || 0) + 0.5 * o0[i] + 0.25 * (o0[i + 1] || 0);
+  const at = (t) => {
+    const f = t / hop, i = Math.floor(f), w = f - i;
+    return (1 - w) * (o[i] || 0) + w * (o[i + 1] || 0);
+  };
+  const points = [];
+  for (let b = 0; b < beatTimes.length - 1; b++) {
+    points.push([beatTimes[b], 1]);
+    points.push([(beatTimes[b] + beatTimes[b + 1]) / 2, 0.5]);
+  }
+  let best = 0, bestScore = -Infinity, zero = 0;
+  for (let d = -range; d <= range + 1e-9; d += step) {
+    let s = 0;
+    for (const [t, w] of points) s += w * at(t + d);
+    s *= 1 - 0.25 * Math.abs(d) / range; // a mild pull towards no shift
+    if (Math.abs(d) < step / 2) zero = s;
+    if (s > bestScore) { bestScore = s; best = d; }
+  }
+  // Too little to go on (very few notes): keep the latency estimate.
+  return bestScore > zero * 1.05 ? Math.round(best * 1000) / 1000 : 0;
+}

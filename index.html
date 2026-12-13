@@ -146,7 +146,7 @@
         </label>
         <label class="check" data-jam-hide><input type="checkbox" id="melody-on" checked> Melody</label>
         <label class="check" data-shared-show><input type="checkbox" id="tabs-on-s"> Tabs</label>
-        <div class="jam-tools" data-jam-show><button class="btn" id="jam-change">Change…</button><button class="btn" id="jam-another" title="Another progression in the same style">🎲 Another</button></div>
+        <div class="jam-tools" data-jam-show><button class="btn" id="jam-change">Change…</button><button class="btn" id="jam-another" title="Another progression in the same style">🎲 Another</button><button class="btn" id="melody-btn" title="Play or sing a melody over this track: it's written into the score">🎤 Add melody</button></div>
         <button class="btn" id="chord-edit-btn" aria-pressed="false" title="Tap any beat on the score to put a chord there">✎ Edit chords</button>
         <span class="spacer"></span>
         <button class="btn" id="bars-btn" aria-pressed="false" title="Select bars to delete, keep or add">▦ Bars</button>
@@ -215,6 +215,36 @@
         <span class="spacer"></span>
         <button class="btn" id="jam-discard">Discard</button>
         <button class="btn primary" id="jam-update">Update backing track</button>
+      </div>
+
+      <div class="rec-over no-print" id="rec-over" role="status" hidden>
+        <span class="rec-dot" aria-hidden="true"></span>
+        <span id="rec-over-text">Get ready…</span>
+        <canvas id="rec-over-meter" class="rec-over-meter" width="120" height="8" aria-hidden="true"></canvas>
+        <span class="spacer"></span>
+        <button class="btn" id="rec-over-cancel">Cancel</button>
+        <button class="btn primary" id="rec-over-stop">■ Stop</button>
+      </div>
+
+      <div class="card melody-card no-print" id="melody-card" hidden>
+        <div class="melody-head"><b>Your melody</b> <span class="hint" id="melody-info"></span></div>
+        <div class="melody-row">
+          <span class="melody-group" id="melody-hear-wrap"><span class="field-label">Hear</span>
+          <span class="seg" id="melody-hear" role="group" aria-label="Hear">
+            <button data-hear="both">Both</button><button data-hear="track">Track</button><button data-hear="melody">Melody</button>
+          </span></span>
+          <span class="melody-group" id="melody-timing"><span class="field-label">Timing</span>
+            <button class="btn small" id="melody-earlier" aria-label="Move the melody 10 milliseconds earlier">◀</button>
+            <output id="melody-offset" class="end-val">auto</output>
+            <button class="btn small" id="melody-later" aria-label="Move the melody 10 milliseconds later">▶</button>
+            <button class="btn small" id="melody-auto" title="Line the melody up with the beat automatically">Auto</button>
+          </span>
+          <label class="check"><input type="checkbox" id="tabs-on-m"> Tabs</label>
+          <span class="spacer"></span>
+          <button class="btn small" id="melody-again">🎤 Record again</button>
+          <button class="btn small" id="melody-remove">Remove</button>
+        </div>
+        <p class="hint" id="melody-hint"></p>
       </div>
 
       <details class="card chord-grid no-print" id="chord-grid" data-jam-show>
@@ -310,6 +340,7 @@
       </div>
     </div>
   </div>
+  <audio id="melody-player" preload="auto" hidden></audio>
   <audio id="player" preload="auto" hidden></audio>
 
   <!-- Chord picker -->
@@ -353,6 +384,7 @@
         <li><b>⟲ Loop</b> repeats a bar while you practise: tap bars or type them, or loop the <b>Whole piece</b>. <b>Add repeat</b> puts repeat signs around the looped bars in the score; set how many times in <b>Adjust → Repeats</b>.</li>
         <li><b>Jam along:</b> <b>Make a backing track</b> picks a standard progression (pop, rock, blues, jazz, funk, latin, country) in any key, tempo and length, with drums, bass and chords, and suggests scales to solo with. It loops until you stop it. Press <b>✎ Edit chords</b> and tap any beat on the score to put a different chord there (a bar can hold several), then <b>Update backing track</b> once you're done; <b>Chords only</b> lets you hear your changes before that. It's saved in your Library like a recording.</li>
         <li><b>Blank page:</b> <b>Start from scratch</b> gives you empty bars in the key, time (4/4 or 3/4), groove and tempo you choose. Tap a beat on the score (or in the <b>Chords</b> chart) and pick a chord: the ones that belong to the key come first. Press <b>Update backing track</b> to hear them with the band. Each chord lasts until the next one, and the backing track follows.</li>
+        <li><b>Add a melody:</b> on a backing track or blank page, press <b>🎤 Add melody</b> and play or sing over it. <b>Use headphones</b>: through speakers the microphone hears the track too. After a one-bar count-in the track plays while you record; your notes are written into the score over its chords. <b>Hear</b> plays both together, the track alone or your melody alone. If the notes sit a little early or late (Bluetooth headphones add a delay), move them with <b>Timing</b> ◀ ▶; <b>Auto</b> lines them up with the beat again. Fix wrong notes with <b>✎ Edit notes</b>, and turn on <b>Tabs</b> for guitar or bass. Changing the key, chords or groove keeps your melody; changing the tempo, length, meter or count-in keeps it as written notes only. Sharing sends your melody as notes, never the recording.</li>
         <li><b>Share:</b> <b>Share</b> gives you a link to the score (chords, melody, title) or, for a backing track, the recipe for the same track. Everything is inside the link, so nothing is uploaded. Whoever opens it gets a copy in their Library; a shared transcription plays with built-in sounds because the recording stays with you.</li>
         <li><b>Tabs:</b> under <b>Adjust</b>, tick <b>Tabs under the melody</b> to add guitar tablature (bass tab for bass takes). Frets are chosen to keep your hand in one place; tabs print and go into the MusicXML export.</li>
         <li>Open the <b>Tuner</b> under the Record button to tune up first. It only listens while it's open.</li>
@@ -462,6 +494,21 @@
   </dialog>
 
   <!-- Share -->
+  <dialog id="melody-dlg" class="dlg" aria-labelledby="melody-dlg-title">
+    <form method="dialog">
+      <h2 id="melody-dlg-title">Add a melody</h2>
+      <p class="headphones"><b>🎧 Use headphones.</b> The track plays while the microphone records you. Through speakers, the microphone would pick up the track as well, and your melody would come out wrong.</p>
+      <p class="hint" id="melody-dlg-countin"></p>
+      <label class="field">What are you playing? <select id="melody-inst"></select></label>
+      <p class="hint">Play or sing one note at a time. Your notes are written into the score over the chords; then you can line them up with the beat, edit them, and play everything together.</p>
+      <div class="dlg-actions">
+        <button type="button" class="btn" id="melody-dlg-cancel">Cancel</button>
+        <span class="spacer"></span>
+        <button type="submit" class="btn primary" id="melody-dlg-go">🎤 Start recording</button>
+      </div>
+    </form>
+  </dialog>
+
   <dialog id="share-dlg" class="dlg" aria-labelledby="share-title">
     <form method="dialog">
       <h2 id="share-title">Share this score</h2>

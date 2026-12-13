@@ -9,7 +9,7 @@ import { jamScore } from '../js/progressions.js';
 import { audioContext, decodeToMono, encodeWav } from '../js/audio.js';
 import { loadSamples, playSample } from '../js/sampler.js';
 import { extractFeatures } from '../js/analysis.js';
-import { transcribe, DEFAULT_OPTIONS } from '../js/transcribe.js';
+import { transcribe, transcribeMelody, alignMelody, DEFAULT_OPTIONS } from '../js/transcribe.js';
 import { INSTRUMENTS, chordName, makeKey, keyFromName } from '../js/theory.js';
 import { listTakes, getTake, saveTake } from '../js/storage.js';
 import { unzip } from '../js/backup.js';
@@ -35,7 +35,8 @@ async function renderCase(c) {
   const seconds = Math.max(end, backing ? backing.samples.length / backing.sampleRate : 0);
   const ac = new OfflineAudioContext(1, Math.ceil(seconds * RATE), RATE);
   await loadSamples(audioContext(), c.melody.voice, notes.map((n) => n.midi));
-  for (const n of notes) playSample(ac, ac.destination, c.melody.voice, n.midi, n.start * spb, n.dur * spb * 0.95, 0.6);
+  const lag = c.lag || 0; // overdub: the recording comes in late
+  for (const n of notes) playSample(ac, ac.destination, c.melody.voice, n.midi, lag + n.start * spb, n.dur * spb * 0.95, 0.6);
   const out = (await ac.startRendering()).getChannelData(0);
   if (backing) {
     // Mix the chords 6 dB under the tune (by RMS), as when someone plays a lead over soft chords.
@@ -74,9 +75,28 @@ function analyse(audio, options) {
   return { F, score: transcribe(F, options) };
 }
 
+/** An overdub: the grid is known (as in Add melody); only the latency is found. */
+async function runOverdub(c, t) {
+  const audio = await renderCase(c);
+  const inst = INSTRUMENTS[c.instrument];
+  const F = extractFeatures(audio.samples, audio.sampleRate, { minF: inst.minF, maxF: inst.maxF });
+  const spb = 60 / c.tempo, total = c.bars * c.beats;
+  const grid = Array.from({ length: total + 1 }, (_, i) => i * spb);
+  const shift = alignMelody(F, grid);
+  const notes = transcribeMelody(F, { beatTimes: grid.map((x) => x + shift), grid: 2 });
+  const est = notes.map((n) => ({ t0: n.start * spb, t1: (n.start + n.dur) * spb, midi: n.midi }));
+  return {
+    id: c.id, kind: c.kind, instrument: c.instrument,
+    chords: null, notes: noteScores(reference(c).notes, est),
+    lag: c.lag, estLag: shift, alignOk: Math.abs(shift - c.lag) <= 0.025,
+    ms: Math.round(performance.now() - t),
+  };
+}
+
 /** Score one test song. */
 async function runCase(c) {
   const t = performance.now();
+  if (c.kind === 'overdub') return runOverdub(c, t);
   const audio = await renderCase(c);
   const { score } = analyse(audio, { ...DEFAULT_OPTIONS, instrument: c.instrument, chordEdits: {} });
   const ref = reference(c), est = timeline(score);
@@ -188,6 +208,7 @@ const COLS = [
   ['Meter', (s) => s.meter],
   ['Key', (s) => s.key],
   ['Key score', (s) => s.keyScore],
+  ['Latency found', (s) => s.align],
 ];
 
 function delta(now, base) {
@@ -209,6 +230,7 @@ function showRows(rows) {
   const tick = (ok, est, ref) => (ok == null ? esc(est ?? '–') : `<span class="${ok === true || ok === 'ok' ? 'ok' : 'bad'}" title="real: ${esc(ref)}">${esc(est)}</span>`);
   $('rows').innerHTML = `<table><tr><th>Song</th><th>Instrument</th><th>Tempo</th><th>Meter</th><th>Key</th><th>Root</th><th>Maj/min</th><th>Exact</th><th>Changes</th><th>Note F</th><th>Any octave</th><th></th></tr>${rows.map((r, i) => {
     const nf = r.notes ? noteF(r.notes) : null, of = r.notes ? noteF({ ...r.notes, hits: r.notes.octaveHits }) : null;
+    if (r.kind === 'overdub') r = { ...r, estTempo: `lag ${Math.round(r.estLag * 1000)} ms`, tempo: r.alignOk, refTempo: `${Math.round(r.lag * 1000)} ms` };
     return `<tr><td>${esc(r.id)}</td><td>${esc(r.instrument)}</td><td>${tick(r.tempo, r.estTempo, r.refTempo)}</td><td>${tick(r.meter, r.estMeter, r.refMeter)}</td><td>${tick(r.key, r.estKey, r.refKey)}</td>`
       + `<td>${pct(r.chords && r.chords.root)}</td><td>${pct(r.chords && r.chords.majmin)}</td><td>${pct(r.chords && r.chords.exact)}</td><td>${r.chords ? `${r.chords.estChanges}/${r.chords.refChanges}` : '–'}</td>`
       + `<td>${nf ? pct(nf.f) : '–'}</td><td>${of ? pct(of.f) : '–'}</td><td>${KINDS.includes(r.kind) ? `<button data-listen="${i}">▶</button>` : ''}</td></tr>`;

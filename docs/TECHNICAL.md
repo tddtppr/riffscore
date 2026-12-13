@@ -151,6 +151,7 @@ Database `riffscore`, version 1, object store `takes`, keyPath `id`.
   title,
   created, updated,   // ms since epoch
   audio,     // Blob: the recording, the rendered backing-track WAV, or a 1-sample WAV placeholder for shared scores/compositions
+  melodyAudio, // optional Blob (16-bit WAV, 32 kHz mono): a melody recorded over a backing track (§9.3)
   settings,  // see 3.4
   summary,   // {tempo, key, meter: "4/4", bars} for the Library list
 }
@@ -209,7 +210,8 @@ The kind of a take is decided by its `settings`:
 
 Other settings keys a jam take may carry:
 
-- `settings.jamDraft` holds edits picked but not yet rendered into audio (§7.2).
+- `settings.jamDraft` holds edits picked but not yet rendered into audio (§8.2).
+- `settings.overdub` describes a melody added over the track (§9.3).
 - A jam take also stores `DEFAULT_OPTIONS` with `melody: false`. Those values are ignored.
 
 ### 3.6 Shared score and composition (`settings.shared`)
@@ -222,6 +224,7 @@ These are UI preferences only, never user content:
 
 - `riffscore.instrument`, `.metro`, `.bpm`, `.countdown`, `.diagrams`, `.tabs`, `.sound`, `.source`, `.chordchart`
 - `riffscore.jam` and `riffscore.compose`: the last dialog choices.
+- `riffscore.hear` (Both/Track/Melody) and `riffscore.melodyInst`: Add melody choices.
 - `riffscore.stats`: `'off'` means opted out of the counters.
 
 ---
@@ -548,6 +551,53 @@ The result has no audio. You can edit notes and chords, change the tempo (`withT
 
 ---
 
+### 9.3 Add a melody (record over a track)
+
+**What it is.** On a backing track or blank page, the user records a melody while the track plays, through headphones. The melody is written into the track's score. Only the notes are detected: the chords, tempo, meter and bar lines come from the track's spec, which is why this is much more accurate than a free recording. The benchmark kind `overdub` measures it (seed 1: note F 96 %, latency found in 9 of 10 songs).
+
+**Recording** (`audio.js` `recordOver(trackBlob, {clickBeats, spb, beatsPerBar, onLevel, onCount, onTick})`)
+- The track (decoded into an `AudioBuffer`) plays and the microphone is captured on the **same `AudioContext` clock**.
+  - Capture uses the AudioWorklet `riffscore-capture`, which posts `{f: currentFrame, d: samples}`. `MediaRecorder` is not used, because it can't tell when it started. The fallback is a ScriptProcessor using `playbackTime`.
+- If the spec has no count-in, `clickBeats = beatsPerBar` clicks are played before the track; otherwise the track's own count-in bar is used.
+- **Latency** `L = outputLatency + baseLatency + track.getSettings().latency`, clamped to 0–0.5 s.
+- The result's **`start`** is the track time (s) at the recording's first sample: `start = firstFrame/sampleRate − trackStart − L`. So recording time τ corresponds to track time τ + start.
+- `onTick(trackTime)` reports what the user hears now (`currentTime − outputLatency − trackStart`), which drives the playhead.
+- Recording stops when the track ends, or on Stop. Cancel discards it. If the peak is below 0.01, the app reports that the microphone heard nothing.
+- The samples are resampled to 32 kHz and stored as WAV in the take's `melodyAudio`.
+
+**`settings.overdub`**
+```js
+{ instrument,      // INSTRUMENTS key: pitch range, clef, transposition, tab tuning
+  audio,           // true if melodyAudio holds the recording (false: written notes only, e.g. from a share link)
+  start, latency,  // from recordOver
+  shift,           // auto-alignment (s): + = the recording was late; set by alignMelody
+  nudge,           // the user's Timing tweak (s): + = melody later; ±0.3 s, 10 ms steps
+  grid,            // 2 (8ths)
+  detected,        // notes found in the recording (beats), or written notes
+  notes,           // hand-edited notes, or null (like settings.notes for recordings)
+  recorded }       // ms timestamp
+```
+The **effective start** is `start − shift + nudge`. The track's `beatTimes` minus the effective start gives the beats on the recording's clock.
+
+**Analysis** (`transcribe.js`)
+- `alignMelody(F, grid)` scores shifts of ±250 ms in 5 ms steps. Each score is the lightly smoothed onset envelope sampled at beats (weight 1) and off-beats (0.5), times a mild pull towards 0 (`1 − 0.25·|d|/range`). If the best score isn't more than 5 % above "no shift", it returns 0, so sparse recordings keep the latency estimate.
+- `transcribeMelody(F, {beatTimes, grid})` runs the usual `extractNotes` and `quantizeNotes` against the given grid. No tempo, meter or bar detection.
+- The features are cached in `state.melodyF`, so Timing nudges only re-quantise. Once notes are hand-edited, Timing moves only the recording's playback, not the notes.
+
+**Score and playback** (`app.js`)
+- `withMelody(sc)` (called from `draftScore`) adds the notes, instrument, clef and transposition, and sets `slashes: false`.
+- `Transport.setCompanion(el, effectiveStart)` plays `<audio id="melody-player">` along with the track. It re-seeks the companion when they drift apart by more than 60 ms, and pauses it with the track.
+- **Hear** (Both, Track or Melody) mutes one of the two elements; the choice is stored in `riffscore.hear`. Volume can't be set on iOS, so muting is used.
+- In built-in-sounds mode, `playScore` plays the melody with the chords as usual.
+
+**Rules**
+- Changing the key, chords or groove keeps the recording (`melodyFits`: same tempo, bars, beats and count-in).
+- Changing any of those four keeps the melody as written notes only (`audio: false`; the recording is dropped), after asking.
+- **Bars mode is off** while a melody is attached, because the recording is tied to the track's bars.
+- **Share:** a jam payload gains `m: {i: instrument, n: [[midi, start, dur]]}`, which is validated with `unpackScore` against the spec's length. The recording is never shared.
+- **Backup:** `library.json` entries gain `melodyFile` and `melodyType`.
+- **Testing without a microphone:** headless Chromium/Brave with `--use-fake-ui-for-media-stream --use-fake-device-for-media-stream --use-file-for-fake-audio-capture=<wav>` needs `--no-sandbox`; otherwise the sandbox can't read the file and the "microphone" is silent.
+
 ## 10. Share links (`share.js`)
 
 ### 10.1 Format
@@ -556,7 +606,7 @@ The result has no audio. You can edit notes and chords, change the tempo (`withT
 https://riffscore.app/#share=<c><payload>
   c = 'z' : payload = base64url(deflate-raw(JSON))   (CompressionStream, when available)
   c = 'j' : payload = base64url(JSON)
-JSON = {v: 1, k: 'jam',   t: title, spec: <jam spec>}
+JSON = {v: 1, k: 'jam',   t: title, spec: <jam spec>, m?: {i, n}}   (m: an added melody, §9.3)
      | {v: 1, k: 'score', t: title, s: <packed score>}
 ```
 
@@ -701,6 +751,7 @@ Open `/bench/` (locally: `http://localhost:8771/bench/`; it is also deployed, bu
 | `chords` | The chord part alone, sometimes with bass: like strumming or comping. | Chords, tempo, meter, key |
 | `melody` | A single line (piano, guitar or choir sample), mostly steps with some leaps and rests. | Notes, tempo, meter, key |
 | `lead` | A melody with soft chords mixed 6 dB lower (RMS). | Chords and notes |
+| `overdub` | A melody recorded over a track (Add melody). The beat grid is known, but the audio comes in 0–150 ms late. | Notes; **Latency found** (within 25 ms) |
 
 Songs are rendered with the app's own `renderBacking` and samples, so they sound like Jam along. Transcription runs with `DEFAULT_OPTIONS`: everything automatic, as for a fresh recording.
 
@@ -767,6 +818,7 @@ Add a unit test for any pure logic you change.
 ## 18. Known limitations and ideas
 
 **Limitations**
+- **Add melody:** one melody per track for now. It assumes headphones, since nothing removes the track from the microphone signal.
 - **Monophonic melody only:** chords played on the same instrument as the melody can confuse pitch tracking.
 - Chord detection covers triads and the common 7ths. 9ths, 13ths, m7♭5 and slash chords must be picked by hand.
 - **Meter:** only 3/4 and 4/4 are detected, and there is no mid-song meter or tempo change. Rubato playing without a metronome can drift.

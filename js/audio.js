@@ -18,13 +18,13 @@ function pickMime() {
   return types.find((t) => window.MediaRecorder && MediaRecorder.isTypeSupported(t)) || '';
 }
 
-function click(ac, time, accent) {
+function click(ac, time, accent, dest = ac.destination) {
   const osc = ac.createOscillator(), g = ac.createGain();
   osc.frequency.value = accent ? 1760 : 1175;
   g.gain.setValueAtTime(0.0001, time);
   g.gain.exponentialRampToValueAtTime(accent ? 0.5 : 0.3, time + 0.002);
   g.gain.exponentialRampToValueAtTime(0.0001, time + 0.05);
-  osc.connect(g).connect(ac.destination);
+  osc.connect(g).connect(dest);
   osc.start(time); osc.stop(time + 0.06);
 }
 
@@ -139,8 +139,10 @@ function mediaRecorder(stream) {
 // Fallback for browsers without MediaRecorder (Ladybird, for one): take the raw
 // samples through Web Audio and save them as a WAV file at the analysis rate.
 const WAV_RATE = 22050;
+// Each block carries the frame it was captured at, so a recording can be lined
+// up exactly with sound played on the same audio clock (see recordOver).
 const CAPTURE = `registerProcessor('riffscore-capture', class extends AudioWorkletProcessor {
-  process(inputs) { const c = inputs[0] && inputs[0][0]; if (c) this.port.postMessage(c.slice(0)); return true; }
+  process(inputs) { const c = inputs[0] && inputs[0][0]; if (c) this.port.postMessage({ f: currentFrame, d: c.slice(0) }); return true; }
 });`;
 let captureModule = null; // added once per audio context
 
@@ -159,7 +161,7 @@ async function pcmRecorder(ac, src) {
       }
       await captureModule;
       node = new AudioWorkletNode(ac, 'riffscore-capture', { channelCount: 1, channelCountMode: 'explicit' });
-      node.port.onmessage = (e) => { if (on) chunks.push(e.data); };
+      node.port.onmessage = (e) => { if (on) chunks.push(e.data.d); };
     } catch { captureModule = null; node = null; }
   }
   if (!node) {
@@ -180,6 +182,115 @@ async function pcmRecorder(ac, src) {
       for (const c of chunks) { all.set(c, at); at += c.length; }
       const rate = Math.min(ac.sampleRate, WAV_RATE);
       return encodeWav(rate === ac.sampleRate ? all : resample(all, ac.sampleRate, rate), rate);
+    },
+  };
+}
+
+/**
+ * Record the microphone while a backing track plays, on one audio clock, so the
+ * recording can be placed exactly against the track. Use headphones: with
+ * speakers the microphone hears the track too.
+ *
+ * `clickBeats` count-in clicks (every `spb` s) come before the track starts.
+ * Resolves (once the track has started playing) to
+ *   {stop(): Promise<result|null>, cancel(), ended: Promise, trackStart}
+ * where result = {samples, sampleRate, start, latency}: `start` is the time in
+ * the backing track (s) at the recording's first sample, latency included.
+ * onTick(trackTime) is called every animation frame with what you hear now.
+ */
+export async function recordOver(track, { clickBeats = 0, spb = 0.5, beatsPerBar = 4, onLevel, onCount, onTick } = {}) {
+  const ac = audioContext();
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    throw new Error(window.isSecureContext ? "this browser doesn't offer microphone access" : 'the microphone needs a secure (https) connection');
+  }
+  const buf = await ac.decodeAudioData(await track.arrayBuffer());
+  const stream = await navigator.mediaDevices.getUserMedia({
+    audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+  });
+  const mic = ac.createMediaStreamSource(stream);
+  const out = ac.createGain(); // the track and the clicks: cut at once on cancel
+  out.connect(ac.destination);
+  const analyser = ac.createAnalyser();
+  analyser.fftSize = 1024;
+  mic.connect(analyser);
+  const level = new Float32Array(analyser.fftSize);
+  const sink = ac.createGain();
+  sink.gain.value = 0; // keeps the capture running without sending the mic to the speakers
+  sink.connect(ac.destination);
+
+  // Raw samples with their frame numbers (MediaRecorder can't tell when it started).
+  const chunks = [];
+  let first = -1, node;
+  try {
+    if (!(ac.audioWorklet && window.AudioWorkletNode)) throw new Error('no worklet');
+    if (!captureModule) {
+      const url = URL.createObjectURL(new Blob([CAPTURE], { type: 'application/javascript' }));
+      captureModule = ac.audioWorklet.addModule(url).finally(() => URL.revokeObjectURL(url));
+    }
+    await captureModule;
+    node = new AudioWorkletNode(ac, 'riffscore-capture', { channelCount: 1, channelCountMode: 'explicit' });
+    node.port.onmessage = (e) => { if (first < 0) first = e.data.f; chunks.push(e.data.d); };
+  } catch {
+    captureModule = null;
+    node = ac.createScriptProcessor(4096, 1, 1);
+    node.onaudioprocess = (e) => {
+      if (first < 0) first = Math.round((e.playbackTime - 4096 / ac.sampleRate) * ac.sampleRate);
+      chunks.push(new Float32Array(e.inputBuffer.getChannelData(0)));
+    };
+  }
+  mic.connect(node);
+  node.connect(sink);
+
+  const t0 = ac.currentTime + 0.3;
+  for (let i = 0; i < clickBeats; i++) {
+    click(ac, t0 + i * spb, i % beatsPerBar === 0, out);
+    if (onCount) setTimeout(() => onCount(clickBeats - i), Math.max(0, (t0 + i * spb - ac.currentTime) * 1000));
+  }
+  const trackStart = t0 + clickBeats * spb;
+  const player = ac.createBufferSource();
+  player.buffer = buf;
+  player.connect(out);
+  player.start(trackStart);
+  const ended = new Promise((resolve) => { player.onended = resolve; });
+
+  // What you hear lags what's scheduled by the output latency; what the mic
+  // captures lags what you play by the input latency.
+  const outLat = (ac.outputLatency || 0) + (ac.baseLatency || 0);
+  const settings = stream.getAudioTracks()[0]?.getSettings?.() || {};
+  const latency = Math.max(0, Math.min(0.5, outLat + (Number(settings.latency) || 0)));
+
+  let raf = 0;
+  const tick = () => {
+    analyser.getFloatTimeDomainData(level);
+    let peak = 0;
+    for (const v of level) peak = Math.max(peak, Math.abs(v));
+    if (onLevel) onLevel(peak);
+    if (onTick) onTick(ac.currentTime - outLat - trackStart);
+    raf = requestAnimationFrame(tick);
+  };
+  tick();
+
+  let done = false;
+  const finish = () => {
+    if (done) return false;
+    done = true;
+    cancelAnimationFrame(raf);
+    try { player.stop(); } catch { /* not started yet */ }
+    out.disconnect(); mic.disconnect(); node.disconnect(); sink.disconnect();
+    if (node.port) node.port.onmessage = null;
+    stream.getTracks().forEach((t) => t.stop());
+    return true;
+  };
+  return {
+    trackStart,
+    ended,
+    cancel: () => { finish(); },
+    stop: async () => {
+      if (!finish() || first < 0) return null;
+      const samples = new Float32Array(chunks.reduce((n, c) => n + c.length, 0));
+      let at = 0;
+      for (const c of chunks) { samples.set(c, at); at += c.length; }
+      return { samples, sampleRate: ac.sampleRate, start: first / ac.sampleRate - trackStart - latency, latency };
     },
   };
 }
