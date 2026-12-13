@@ -50,7 +50,7 @@ $('key-sel').add(new Option('Auto', 'auto'));
 for (const k of ALL_KEYS) $('key-sel').add(new Option(k.name, k.name));
 $('diagrams-on').checked = localStorage.getItem('riffscore.diagrams') !== '0';
 $('play-sound').value = localStorage.getItem('riffscore.sound') || 'samples';
-for (const id of ['play-melody', 'play-chords']) $(id).checked = localStorage.getItem(`riffscore.${id}`) !== '0';
+for (const id of ['play-melody', 'play-chords', 'play-bass']) $(id).checked = localStorage.getItem(`riffscore.${id}`) !== '0';
 
 const follower = new ScoreFollower($('score'), {
   topOffset: () => document.querySelector('header.top').offsetHeight,
@@ -58,7 +58,7 @@ const follower = new ScoreFollower($('score'), {
 const transport = new Transport({
   player: $('player'),
   follower,
-  getMix: () => ({ melody: $('play-melody').checked, chords: $('play-chords').checked, sound: $('play-sound').value }),
+  getMix: () => ({ melody: $('play-melody').checked, chords: $('play-chords').checked, bass: $('play-bass').checked, sound: $('play-sound').value }),
   showDiagrams: () => $('diagrams-on').checked,
   toast,
   onMakeRepeat: (a, z) => addRepeat(a, z),
@@ -634,7 +634,7 @@ $('diagrams-on').addEventListener('change', () => {
   localStorage.setItem('riffscore.diagrams', $('diagrams-on').checked ? '1' : '0');
   drawScore();
 });
-for (const id of ['play-melody', 'play-chords', 'play-sound']) {
+for (const id of ['play-melody', 'play-chords', 'play-bass', 'play-sound']) {
   $(id).addEventListener('change', () => {
     localStorage.setItem(`riffscore.${id === 'play-sound' ? 'sound' : id}`, id === 'play-sound' ? $(id).value : $(id).checked ? '1' : '0');
     transport.refreshMix();

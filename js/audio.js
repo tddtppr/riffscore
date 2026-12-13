@@ -1,9 +1,10 @@
 // Browser audio: microphone recording with optional metronome/count-in,
 // decoding to mono samples, and synth playback of a transcription.
 
-import { chordVoicing } from './midi.js';
+import { fullVoicing, sendToReverb } from './sound.js';
 import { CHORD_VOICE, MELODY_VOICE, loadSamples, playSample } from './sampler.js';
 import { resample } from './dsp.js';
+import { mod12 } from './theory.js';
 
 let ctx = null;
 export function audioContext() {
@@ -183,17 +184,23 @@ async function pcmRecorder(ac, src) {
   };
 }
 
-/** 16-bit mono PCM WAV. */
+/** 16-bit PCM WAV: one Float32Array (mono) or an array of channels (e.g. [left, right]). */
 export function encodeWav(samples, rate) {
-  const buf = new ArrayBuffer(44 + samples.length * 2), v = new DataView(buf);
+  const chans = Array.isArray(samples) ? samples : [samples];
+  const nc = chans.length, n = chans[0].length;
+  const buf = new ArrayBuffer(44 + n * nc * 2), v = new DataView(buf);
   const str = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
-  str(0, 'RIFF'); v.setUint32(4, 36 + samples.length * 2, true); str(8, 'WAVE');
-  str(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
-  v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
-  str(36, 'data'); v.setUint32(40, samples.length * 2, true);
-  for (let i = 0; i < samples.length; i++) {
-    const x = Math.max(-1, Math.min(1, samples[i]));
-    v.setInt16(44 + i * 2, x < 0 ? x * 0x8000 : x * 0x7fff, true);
+  str(0, 'RIFF'); v.setUint32(4, 36 + n * nc * 2, true); str(8, 'WAVE');
+  str(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, nc, true);
+  v.setUint32(24, rate, true); v.setUint32(28, rate * nc * 2, true); v.setUint16(32, nc * 2, true); v.setUint16(34, 16, true);
+  str(36, 'data'); v.setUint32(40, n * nc * 2, true);
+  let o = 44;
+  for (let i = 0; i < n; i++) {
+    for (let c = 0; c < nc; c++) {
+      const x = Math.max(-1, Math.min(1, chans[c][i]));
+      v.setInt16(o, x < 0 ? x * 0x8000 : x * 0x7fff, true);
+      o += 2;
+    }
   }
   return new Blob([buf], { type: 'audio/wav' });
 }
@@ -214,9 +221,11 @@ export async function decodeToMono(blob) {
  * Play the transcription. Uses sampled instruments (falling back to a simple
  * synth if samples can't be loaded). Resolves to {stop, position, duration}.
  * @param {object} score
- * @param {{melody?:boolean, chords?:boolean, sound?:'samples'|'synth', from?:number, to?:number, onEnd?:()=>void, onFallback?:(err)=>void}} o
+ * Chords are struck again every bar (so long chords don't fade away), with a
+ * bass note on the root underneath unless `bass` is off or the take is a bass part.
+ * @param {{melody?:boolean, chords?:boolean, bass?:boolean, sound?:'samples'|'synth', from?:number, to?:number, onEnd?:()=>void, onFallback?:(err)=>void}} o
  */
-export async function playScore(score, { melody = true, chords = true, sound = 'samples', from = 0, to = Infinity, onEnd, onFallback } = {}) {
+export async function playScore(score, { melody = true, chords = true, bass = true, sound = 'samples', from = 0, to = Infinity, onEnd, onFallback } = {}) {
   const ac = audioContext();
   const spb = 60 / score.tempo;
   const end = Math.min(to, score.measures * score.beatsPerBar);
@@ -229,7 +238,26 @@ export async function playScore(score, { melody = true, chords = true, sound = '
     : [];
   const melVoice = MELODY_VOICE[score.instrument] || 'piano';
   const chdVoice = CHORD_VOICE[score.instrument] || 'piano';
-  const chordNotes = chordList.map((c) => chordVoicing(c));
+  // Strike each chord at its start and again at every bar line inside it.
+  const M = score.beatsPerBar;
+  const strikes = [];
+  for (const c of chordList) {
+    const stops = [c.start];
+    for (let b = Math.floor(c.start / M) * M + M; b < c.start + c.dur; b += M) stops.push(b);
+    stops.forEach((b, i) => {
+      const e = i + 1 < stops.length ? stops[i + 1] : c.start + c.dur;
+      if (e > from && b < end) strikes.push({ chord: c, start: Math.max(b, from), end: Math.min(e, end), first: i === 0 });
+    });
+  }
+  const chordNotes = strikes.map((s) => fullVoicing(s.chord, chdVoice));
+  const withBass = bass && chords && score.instrument !== 'bass';
+  let prevBass = 40;
+  const bassNotes = withBass ? strikes.map((s) => {
+    let m = 31 + mod12(s.chord.root - 31); // G1..F#2
+    if (Math.abs(m + 12 - prevBass) < Math.abs(m - prevBass) && m + 12 <= 50) m += 12;
+    prevBass = m;
+    return m;
+  }) : [];
 
   let useSamples = sound === 'samples';
   if (useSamples) {
@@ -237,6 +265,7 @@ export async function playScore(score, { melody = true, chords = true, sound = '
       await Promise.all([
         loadSamples(ac, melVoice, notes.map((n) => n.midi)),
         loadSamples(ac, chdVoice, chordNotes.flat()),
+        bassNotes.length ? loadSamples(ac, 'bass', bassNotes) : null,
       ]);
     } catch (err) {
       useSamples = false;
@@ -248,6 +277,7 @@ export async function playScore(score, { melody = true, chords = true, sound = '
   const master = ac.createGain();
   master.gain.value = 0.8;
   master.connect(ac.destination);
+  const wet = sendToReverb(ac, master, 0.16); // a little room around it
   const nodes = [];
 
   const synth = (midi, start, dur, type, level) => {
@@ -272,14 +302,21 @@ export async function playScore(score, { melody = true, chords = true, sound = '
     if (useSamples) sample(melVoice, n.midi, n.start * spb, n.dur * spb * 0.95, 0.8);
     else synth(n.midi, n.start * spb, n.dur * spb * 0.95, 'triangle', 0.25);
   }
-  chordList.forEach((c, i) => {
-    const strum = chdVoice === 'guitar' ? 0.018 : 0; // little downstroke for guitar
-    chordNotes[i].forEach((p, k) => {
-      const cs = Math.max(c.start, from);
-      const start = cs * spb + k * strum, dur = (c.start + c.dur - cs) * spb * 0.98 - k * strum;
-      if (useSamples) sample(chdVoice, p, start, dur, notes.length ? 0.22 : 0.35);
-      else synth(p, start, dur, 'sine', 0.07);
+  strikes.forEach((s, i) => {
+    const strum = chdVoice === 'guitar' ? 0.014 : 0; // little downstroke for guitar
+    const vn = chordNotes[i];
+    // More notes: each softer, so the chord sits under the melody. Later strikes a bit softer.
+    const level = (notes.length ? 0.2 : 0.32) * Math.min(1, 4 / vn.length) * (s.first ? 1 : 0.8);
+    vn.forEach((p, k) => {
+      const start = s.start * spb + k * strum, dur = (s.end - s.start) * spb * 0.98 - k * strum;
+      if (useSamples) sample(chdVoice, p, start, dur, level);
+      else synth(p, start, dur, 'sine', 0.05);
     });
+    if (bassNotes.length) {
+      const dur = (s.end - s.start) * spb * 0.95;
+      if (useSamples) sample('bass', bassNotes[i], s.start * spb, dur, 0.7);
+      else synth(bassNotes[i], s.start * spb, dur, 'triangle', 0.18);
+    }
   });
 
   const total = score.measures * score.beatsPerBar * spb;
@@ -287,7 +324,7 @@ export async function playScore(score, { melody = true, chords = true, sound = '
   const stop = () => {
     clearTimeout(timer);
     master.gain.setTargetAtTime(0, ac.currentTime, 0.02);
-    setTimeout(() => { nodes.forEach((o) => { try { o.stop(); } catch { /* already stopped */ } }); master.disconnect(); }, 100);
+    setTimeout(() => { nodes.forEach((o) => { try { o.stop(); } catch { /* already stopped */ } }); master.disconnect(); if (wet) wet.disconnect(); }, 100);
     onEnd && onEnd();
   };
   return {

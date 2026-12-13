@@ -1,12 +1,14 @@
 // Renders a backing track for a generated progression (see progressions.js):
-// drums, bass and chords in a groove that suits the style, mixed offline into
-// a WAV file. Instrument samples come from sampler.js; drums are synthesized.
+// drums, bass, chords and (for some styles) a soft pad, in a groove that suits
+// the style, mixed offline in stereo with a little room reverb into a WAV file.
+// Instrument samples come from sampler.js; drums are synthesized.
 
 import { audioContext, encodeWav } from './audio.js';
 import { loadSamples, playSample } from './sampler.js';
 import { QUALITY_BY_ID, mod12 } from './theory.js';
+import { fullVoicing, upperVoicing, pan, sendToReverb } from './sound.js';
 
-const RATE = 22050;
+const RATE = 32000;
 const BEATS = 4;
 
 // Grooves. Positions are in beats within a bar; swing moves off-beat 8ths late.
@@ -14,16 +16,17 @@ const BEATS = 4;
 const E8 = [0, 0.5, 1, 1.5, 2, 2.5, 3, 3.5];
 const S16 = Array.from({ length: 16 }, (_, i) => i / 4);
 export const FEELS = {
-  pop: { swing: 0, voice: 'piano', bass: 'pop', comp: [[0, 1.4], [1.5, 1], [2.5, 1.4]], drums: { kick: [0, 2, 2.5], snare: [1, 3], hat: E8 } },
-  rock: { swing: 0, voice: 'guitar', bass: 'eighths', comp: E8.map((p) => [p, 0.42]), drums: { kick: [0, 1.5, 2, 2.5], snare: [1, 3], hat: E8 }, loud: 1.15 },
-  ballad: { swing: 0, voice: 'piano', bass: 'half', comp: 'arp', drums: { kick: [0, 2.5], snare: [2], hat: E8 }, soft: true },
-  shuffle: { swing: 1, voice: 'piano', bass: 'boogie', comp: [[0.5, 0.4], [1.5, 0.4], [2.5, 0.4], [3.5, 0.4]], drums: { kick: [0, 2], snare: [1, 3], hat: E8 } },
-  slowblues: { swing: 1, voice: 'piano', bass: 'walk', comp: [[0, 1.4], [1.5, 0.45], [2.5, 1.4], [3.5, 0.45]], drums: { kick: [0, 2], snare: [1, 3], hat: [0, 1, 2, 3].flatMap((b) => [b, b + 1 / 3, b + 2 / 3]) }, triplets: true, soft: true },
+  // pad: level of a soft sustained choir under the chords. fill: drum fill at the end of each pass.
+  pop: { swing: 0, voice: 'piano', bass: 'pop', comp: [[0, 1.4], [1.5, 1], [2.5, 1.4]], drums: { kick: [0, 2, 2.5], snare: [1, 3], hat: E8 }, pad: 0.11, fill: true, openHat: true },
+  rock: { swing: 0, voice: 'guitar', bass: 'eighths', comp: E8.map((p) => [p, 0.42]), drums: { kick: [0, 1.5, 2, 2.5], snare: [1, 3], hat: E8 }, loud: 1.1, pad: 0.06, fill: true, openHat: true },
+  ballad: { swing: 0, voice: 'piano', bass: 'half', comp: 'arp', drums: { kick: [0, 2.5], snare: [2], hat: E8 }, soft: true, pad: 0.14, fill: true },
+  shuffle: { swing: 1, voice: 'piano', bass: 'boogie', comp: [[0.5, 0.4], [1.5, 0.4], [2.5, 0.4], [3.5, 0.4]], drums: { kick: [0, 2], snare: [1, 3], hat: E8 }, pad: 0.05, fill: true },
+  slowblues: { swing: 1, voice: 'piano', bass: 'walk', comp: [[0, 1.4], [1.5, 0.45], [2.5, 1.4], [3.5, 0.45]], drums: { kick: [0, 2], snare: [1, 3], hat: [0, 1, 2, 3].flatMap((b) => [b, b + 1 / 3, b + 2 / 3]) }, triplets: true, soft: true, pad: 0.09, fill: true },
   swing: { swing: 1, voice: 'piano', bass: 'walk', comp: [[0, 0.9], [1.5, 0.6]], drums: { ride: [0, 1, 1.5, 2, 3, 3.5], hat: [], pedal: [1, 3], kick: [] }, soft: true },
-  funk: { swing: 0, voice: 'guitar', bass: 'funk', comp: [[0, 0.2], [0.75, 0.2], [1.5, 0.2], [2.25, 0.2], [2.75, 0.2], [3.5, 0.2]], drums: { kick: [0, 0.75, 2.5], snare: [1, 3], ghost: [1.75, 3.25], hat: S16 } },
+  funk: { swing: 0, voice: 'guitar', bass: 'funk', comp: [[0, 0.2], [0.75, 0.2], [1.5, 0.2], [2.25, 0.2], [2.75, 0.2], [3.5, 0.2]], drums: { kick: [0, 0.75, 2.5], snare: [1, 3], ghost: [1.75, 3.25], hat: S16 }, pad: 0.05, fill: true },
   bossa: { swing: 0, voice: 'guitar', bass: 'bossa', comp: [[0, 1.2], [1.5, 0.8], [2.5, 1.2]], drums: { kick: [0, 1.5, 2, 3.5], rim: [0, 1.5, 3], rim2: [1, 2.5], hat: E8 }, soft: true },
   son: { swing: 0, voice: 'piano', bass: 'tumbao', comp: [[0.5, 0.4], [1.5, 0.4], [2, 0.4], [3, 0.4], [3.5, 0.4]], drums: { clave: [0, 1.5, 3], clave2: [1, 2], hat: E8, kick: [1.5, 3.5] } },
-  country: { swing: 0, voice: 'guitar', bass: 'rootfifth', comp: [[1, 0.5], [3, 0.5]], drums: { kick: [0, 2], snare: [1, 3], hat: E8 } },
+  country: { swing: 0, voice: 'guitar', bass: 'rootfifth', comp: [[1, 0.5], [3, 0.5]], drums: { kick: [0, 2], snare: [1, 3], hat: E8 }, pad: 0.05, fill: true },
 };
 
 /** Small seeded random generator, so a given track always sounds the same. */
@@ -104,21 +107,16 @@ export function bassLine(score, feel, rand) {
 export function compPart(score, feel, rand) {
   const out = [];
   const at = (b) => score.chords.find((c) => b >= c.start && b < c.start + c.dur);
-  const voicing = (c) => {
-    const iv = tones(c);
-    // Close voicing around middle C, rotating so the top stays in a narrow range.
-    const notes = iv.map((x) => 52 + mod12(c.root + x - 4));
-    return notes.sort((a, b) => a - b);
-  };
+  const voicing = (c) => fullVoicing(c, feel.voice);
   for (let bar = 0; bar < score.measures; bar++) {
     const b0 = bar * BEATS;
     if (feel.comp === 'arp') {
       for (const p of E8) {
         const c = at(b0 + p); if (!c) continue;
-        const v = voicing(c), idx = [0, 1, 2, 1, 3, 1, 2, 1][E8.indexOf(p)] % v.length;
-        out.push({ beat: b0 + p, dur: 0.9, midis: [v[idx] + 12] });
+        const v = upperVoicing(c), idx = [0, 1, 2, 1, 3, 1, 2, 1][E8.indexOf(p)] % v.length;
+        out.push({ beat: b0 + p, dur: 0.9, midis: [v[idx]] });
       }
-      const c = at(b0); if (c) out.push({ beat: b0, dur: 3.9, midis: voicing(c).slice(0, 2), quiet: true });
+      const c = at(b0); if (c) out.push({ beat: b0, dur: 3.9, midis: fullVoicing(c, 'piano').filter((m) => m < 57), quiet: true });
       continue;
     }
     for (const [p, len] of feel.comp) {
@@ -129,39 +127,56 @@ export function compPart(score, feel, rand) {
   return out.filter((h) => !h.skip);
 }
 
+/** Sustained pad notes: the chord around middle C, struck each bar. */
+export function padPart(score) {
+  const out = [];
+  for (const c of score.chords) {
+    if (c.root < 0) continue;
+    const notes = tones(c).slice(0, 3).map((x) => 55 + mod12(c.root + x - 55)).sort((a, b) => a - b);
+    for (let b = c.start; b < c.start + c.dur; b += BEATS) out.push({ beat: b, dur: Math.min(BEATS, c.start + c.dur - b), midis: notes });
+  }
+  return out;
+}
+
 // ---------- synthesized drums ----------
 function noiseBuffer(ac) {
-  const b = ac.createBuffer(1, ac.sampleRate, ac.sampleRate), d = b.getChannelData(0);
+  const b = ac.createBuffer(1, ac.sampleRate * 2, ac.sampleRate), d = b.getChannelData(0);
   let s = 12345;
   for (let i = 0; i < d.length; i++) { s = (s * 1103515245 + 12345) & 0x7fffffff; d[i] = (s / 0x3fffffff) - 1; }
   return b;
 }
 
-function drumKit(ac, out, rand) {
+/** A small synthesized kit. Each piece has its own place in the stereo picture. */
+function drumKit(ac, bus, rand) {
   const noise = noiseBuffer(ac);
+  const where = (p, wet = 0) => { const n = pan(ac, p, bus); if (wet) sendToReverb(ac, n, wet); return n; };
+  const out = { kick: where(0), snare: where(0.05, 0.22), hat: where(0.4), ride: where(-0.35, 0.15), perc: where(0.3, 0.12), tom: where(0, 0.15), crash: where(-0.2, 0.2) };
   const env = (g, t, level, decay) => { g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(level, t + 0.003); g.gain.exponentialRampToValueAtTime(0.0001, t + decay); };
-  const noiseHit = (t, level, decay, type, freq, q = 1) => {
+  const noiseHit = (dest, t, level, decay, type, freq, q = 1) => {
     const src = ac.createBufferSource(); src.buffer = noise;
     const f = ac.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.Q.value = q;
     const g = ac.createGain(); env(g, t, level, decay);
-    src.connect(f).connect(g).connect(out); src.start(t, rand() * 0.5); src.stop(t + decay + 0.05);
+    src.connect(f).connect(g).connect(dest); src.start(t, rand() * 0.8); src.stop(t + decay + 0.05);
   };
-  const tone = (t, level, decay, f0, f1, type = 'sine') => {
+  const tone = (dest, t, level, decay, f0, f1, type = 'sine') => {
     const o = ac.createOscillator(); o.type = type;
     o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + decay * 0.6);
     const g = ac.createGain(); env(g, t, level, decay);
-    o.connect(g).connect(out); o.start(t); o.stop(t + decay + 0.05);
+    o.connect(g).connect(dest); o.start(t); o.stop(t + decay + 0.05);
   };
   return {
-    kick: (t, v = 1) => tone(t, 0.9 * v, 0.35, 140, 42),
-    snare: (t, v = 1) => { noiseHit(t, 0.45 * v, 0.18, 'bandpass', 1900, 0.7); tone(t, 0.3 * v, 0.1, 220, 160, 'triangle'); },
-    ghost: (t, v = 1) => noiseHit(t, 0.08 * v, 0.08, 'bandpass', 2200, 0.8),
-    hat: (t, v = 1) => noiseHit(t, 0.12 * v, 0.045, 'highpass', 7500),
-    ride: (t, v = 1) => { noiseHit(t, 0.1 * v, 0.45, 'bandpass', 6000, 1.5); tone(t, 0.025 * v, 0.4, 3150, 3100, 'triangle'); },
-    pedal: (t, v = 1) => noiseHit(t, 0.07 * v, 0.06, 'highpass', 6000),
-    rim: (t, v = 1) => tone(t, 0.25 * v, 0.04, 1700, 1600, 'square'),
-    clave: (t, v = 1) => tone(t, 0.35 * v, 0.06, 2500, 2450, 'sine'),
-    sticks: (t, v = 1) => { tone(t, 0.4 * v, 0.03, 2800, 2600, 'square'); },
+    kick: (t, v = 1) => { tone(out.kick, t, 0.95 * v, 0.4, 150, 45); noiseHit(out.kick, t, 0.12 * v, 0.012, 'highpass', 2500); },
+    snare: (t, v = 1) => { noiseHit(out.snare, t, 0.42 * v, 0.2, 'bandpass', 1800, 0.6); noiseHit(out.snare, t, 0.18 * v, 0.12, 'highpass', 5000); tone(out.snare, t, 0.32 * v, 0.11, 230, 170, 'triangle'); },
+    ghost: (t, v = 1) => noiseHit(out.snare, t, 0.07 * v, 0.07, 'bandpass', 2200, 0.8),
+    hat: (t, v = 1) => noiseHit(out.hat, t, 0.11 * v, 0.045, 'highpass', 8000),
+    openHat: (t, v = 1) => noiseHit(out.hat, t, 0.1 * v, 0.28, 'highpass', 7000),
+    ride: (t, v = 1) => { noiseHit(out.ride, t, 0.09 * v, 0.5, 'bandpass', 6500, 1.4); tone(out.ride, t, 0.03 * v, 0.45, 3200, 3150, 'triangle'); },
+    pedal: (t, v = 1) => noiseHit(out.hat, t, 0.06 * v, 0.06, 'highpass', 6000),
+    crash: (t, v = 1) => { noiseHit(out.crash, t, 0.16 * v, 1.6, 'highpass', 4500); noiseHit(out.crash, t, 0.08 * v, 0.9, 'bandpass', 3000, 0.6); },
+    tom: (t, v = 1, pitch = 1) => { tone(out.tom, t, 0.55 * v, 0.3, 190 * pitch, 110 * pitch); noiseHit(out.tom, t, 0.05 * v, 0.05, 'bandpass', 1200); },
+    rim: (t, v = 1) => tone(out.perc, t, 0.22 * v, 0.04, 1700, 1600, 'square'),
+    clave: (t, v = 1) => tone(out.perc, t, 0.32 * v, 0.06, 2500, 2450, 'sine'),
+    sticks: (t, v = 1) => tone(out.perc, t, 0.4 * v, 0.03, 2800, 2600, 'square'),
   };
 }
 
@@ -179,13 +194,14 @@ function synthNote(ac, out, midi, t, dur, level, type) {
 }
 
 /**
- * Render the backing track for a score from jamScore(). Resolves to a WAV Blob.
+ * Render the backing track for a score from jamScore(). Resolves to a stereo WAV Blob.
  * @param {{drums?:boolean, bass?:boolean, chords?:boolean, seed?:number}} parts
  */
 export async function renderBacking(score, { drums = true, bass = true, chords = true, seed = 1 } = {}) {
   const feel = FEELS[score.jam.feel] || FEELS.pop;
   const rand = rng(seed);
   const spb = 60 / score.tempo, lead = score.jam.lead, total = score.measures * BEATS;
+  const passBars = score.jam.patternBars || score.measures;
   const swingAt = (beat) => {
     const frac = beat - Math.floor(beat);
     return feel.swing && Math.abs(frac - 0.5) < 1e-6 ? beat + 1 / 6 : beat;
@@ -195,6 +211,7 @@ export async function renderBacking(score, { drums = true, bass = true, chords =
 
   const bassNotes = bass ? bassLine(score, feel, rand) : [];
   const hits = chords ? compPart(score, feel, rand) : [];
+  const pads = chords && feel.pad ? padPart(score) : [];
 
   // Instrument samples, decoded once by the page's audio context (buffers work in any context).
   let samples = true;
@@ -203,13 +220,23 @@ export async function renderBacking(score, { drums = true, bass = true, chords =
     await Promise.all([
       bassNotes.length ? loadSamples(live, 'bass', bassNotes.map((n) => n.midi)) : null,
       hits.length ? loadSamples(live, feel.voice, hits.flatMap((h) => h.midis)) : null,
+      pads.length ? loadSamples(live, 'voice', pads.flatMap((h) => h.midis)) : null,
     ]);
   } catch { samples = false; }
 
   const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
-  const ac = new OAC(1, Math.ceil(seconds * RATE), RATE);
-  const mix = ac.createGain(); mix.gain.value = 0.9; mix.connect(ac.destination);
+  const ac = new OAC(2, Math.ceil(seconds * RATE), RATE);
+  // Gentle bus compression glues the parts together.
+  const glue = typeof ac.createDynamicsCompressor === 'function' ? ac.createDynamicsCompressor() : ac.createGain();
+  if (glue.threshold) { glue.threshold.value = -16; glue.ratio.value = 2.5; glue.attack.value = 0.01; glue.release.value = 0.2; glue.knee.value = 8; }
+  glue.connect(ac.destination);
+  const mix = ac.createGain(); mix.gain.value = 0.9; mix.connect(glue);
   const drumBus = ac.createGain(); drumBus.gain.value = feel.soft ? 0.7 : 0.9; drumBus.connect(mix);
+  const bassBus = pan(ac, 0, mix);
+  const compBus = pan(ac, feel.voice === 'guitar' ? -0.3 : -0.18, mix);
+  sendToReverb(ac, compBus, 0.2);
+  const padBus = pan(ac, 0.4, mix);
+  sendToReverb(ac, padBus, 0.35);
   const kit = drumKit(ac, drumBus, rand);
   const human = () => 0.85 + rand() * 0.25;
 
@@ -218,6 +245,11 @@ export async function renderBacking(score, { drums = true, bass = true, chords =
   if (drums) {
     for (let bar = 0; bar < score.measures; bar++) {
       const b0 = bar * BEATS;
+      const passStart = bar % passBars === 0, passEnd = bar % passBars === passBars - 1 && passBars > 1;
+      // A drum fill on the last beat of each pass (not on a one-bar loop), a crash where the next starts.
+      const fill = feel.fill && passEnd && score.measures > 1;
+      if (passStart && feel.fill) kit.crash(time(b0), bar === 0 ? 0.8 : 1);
+      if (passStart && !feel.fill && feel.drums.ride) kit.crash(time(b0), 0.5);
       for (const [part, list] of Object.entries(feel.drums)) {
         // Two-bar patterns (clave, bossa rim): "rim" plays in odd bars, "rim2" in even ones.
         const base = part.replace(/2$/, ''), second = part !== base;
@@ -225,34 +257,63 @@ export async function renderBacking(score, { drums = true, bass = true, chords =
         const play = kit[base];
         if (!play) continue;
         for (const p of list) {
+          if (fill && p >= 3 && base !== 'kick') continue; // the fill takes over beat 4
+          if (passStart && p === 0 && base === 'hat' && feel.fill) continue; // the crash replaces it
           const accent = base === 'hat' ? (p % 1 === 0 ? 1 : 0.7) : 1;
           play(feel.triplets ? lead + (b0 + p) * spb : time(b0 + p), accent * human());
         }
       }
-      if (bar === score.measures - 1 && feel.drums.snare) kit.kick(time(b0 + 3.5), 0.8); // little push into the loop
+      if (fill) {
+        // Snare and toms down the kit over beat 4.
+        const steps = feel.swing ? [[3, 'snare', 1], [3 + 1 / 3, 'tom', 1.3], [3 + 2 / 3, 'tom', 0.8]] : [[3, 'snare', 1], [3.25, 'snare', 0.8], [3.5, 'tom', 1.25], [3.75, 'tom', 0.8]];
+        steps.forEach(([p, piece, pitch], i) => kit[piece](lead + (b0 + p) * spb, (0.8 + i * 0.07) * human(), pitch));
+      } else if (feel.openHat && !feel.drums.ride) kit.openHat(time(b0 + 3.5), 0.8);
     }
   }
 
-  const voiceLevel = (feel.voice === 'guitar' ? 0.32 : 0.26) * (feel.loud || 1);
+  const voiceLevel = (feel.voice === 'guitar' ? 0.27 : 0.2) * (feel.loud || 1);
   for (const n of bassNotes) {
     const t = time(n.beat), d = n.dur * spb;
-    if (samples) playSample(ac, mix, 'bass', n.midi, t, d, 0.75 * human());
-    else synthNote(ac, mix, n.midi, t, d, 0.3, 'triangle');
+    if (samples) playSample(ac, bassBus, 'bass', n.midi, t, d, 0.8 * human());
+    else synthNote(ac, bassBus, n.midi, t, d, 0.3, 'triangle');
   }
   for (const h of hits) {
     const t = time(h.beat), d = h.dur * spb;
-    const level = voiceLevel * (h.quiet ? 0.6 : h.accent ? 1 : 0.85) * human();
+    // More notes in the voicing: each a little softer, so the chord stays balanced.
+    const level = voiceLevel * Math.min(1, 4 / h.midis.length) * (h.quiet ? 0.6 : h.accent ? 1 : 0.85) * human();
     h.midis.forEach((m, k) => {
-      const strum = feel.voice === 'guitar' ? k * 0.012 : 0;
-      if (samples) playSample(ac, mix, feel.voice, m, t + strum, d - strum, level);
-      else synthNote(ac, mix, m, t + strum, d, level * 0.25, 'sine');
+      const strum = feel.voice === 'guitar' ? k * 0.011 : (k ? rand() * 0.006 : 0);
+      if (samples) playSample(ac, compBus, feel.voice, m, t + strum, d - strum, level);
+      else synthNote(ac, compBus, m, t + strum, d, level * 0.25, 'sine');
     });
+  }
+  for (const h of pads) {
+    if (!samples) break; // the simple synth would sound harsh here
+    const t = time(h.beat), d = h.dur * spb;
+    for (const m of h.midis) playSample(ac, padBus, 'voice', m, t, d * 0.98, feel.pad);
   }
 
   const buf = await ac.startRendering();
-  const data = buf.getChannelData(0);
-  let peak = 0;
-  for (let i = 0; i < data.length; i++) peak = Math.max(peak, Math.abs(data[i]));
-  if (peak > 0) { const k = 0.89 / peak; for (let i = 0; i < data.length; i++) data[i] *= k; }
-  return encodeWav(data, RATE);
+  const chans = [buf.getChannelData(0), buf.getChannelData(1)];
+  finish(chans);
+  return encodeWav(chans, RATE);
+}
+
+/**
+ * Bring the mix to a full, even level: aim for about -15 dB RMS and round off
+ * the few drum peaks that would go over with a soft limiter, never clipping.
+ */
+export function finish(chans, targetDb = -15) {
+  let sum = 0, n = 0;
+  for (const d of chans) for (let i = 0; i < d.length; i++) { sum += d[i] * d[i]; n++; }
+  const rms = Math.sqrt(sum / Math.max(1, n));
+  if (!rms) return;
+  const gain = Math.min(10 ** (targetDb / 20) / rms, 12);
+  const knee = 0.55, room = 0.3; // above 0.55, peaks are squeezed smoothly towards 0.85 (room for resampling)
+  for (const d of chans) {
+    for (let i = 0; i < d.length; i++) {
+      const x = d[i] * gain, a = Math.abs(x);
+      d[i] = a <= knee ? x : Math.sign(x) * (knee + room * Math.tanh((a - knee) / room));
+    }
+  }
 }

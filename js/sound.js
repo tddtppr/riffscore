@@ -1,0 +1,81 @@
+// Shared sound helpers for playback and backing tracks: fuller chord voicings,
+// a small room reverb and stereo placement.
+
+import { QUALITY_BY_ID, mod12 } from './theory.js';
+import { guitarShape, TUNING } from './guitar.js';
+
+/**
+ * Notes for a chord as a player would voice it.
+ * guitar: a real six-string shape. piano: left hand root + 5th or 7th around
+ * G2–F#3, right hand the chord in close position above middle C, top doubled.
+ * @returns {number[]} MIDI notes, low to high
+ */
+export function fullVoicing(chord, voice = 'piano') {
+  const iv = (QUALITY_BY_ID[chord.quality] || QUALITY_BY_ID['']).intervals;
+  if (voice === 'guitar') {
+    const shape = guitarShape(chord.root, chord.quality);
+    if (shape) return shape.frets.map((f, i) => (f < 0 ? -1 : TUNING[i] + f)).filter((m) => m >= 0);
+  }
+  const r = 43 + mod12(chord.root - 7); // G2..F#3
+  const lh = [r, r + (iv.length > 3 ? iv[3] : iv.includes(7) ? 7 : iv[iv.length - 1])];
+  // Right hand: 3rd, 5th, 7th (or root for triads) from F#3 up, closest to middle C.
+  const upper = (iv.length > 3 ? iv.slice(1) : iv).map((x) => 54 + mod12(chord.root + x - 54));
+  upper.sort((a, b) => a - b);
+  const rh = upper.map((m) => (m < 57 ? m + 12 : m)).sort((a, b) => a - b);
+  if (rh.length < 4) rh.push(rh[0] + 12); // double the lowest note an octave up
+  return [...new Set([...lh, ...rh])].sort((a, b) => a - b);
+}
+
+/** Right-hand part only (for arpeggios). */
+export function upperVoicing(chord) {
+  return fullVoicing(chord, 'piano').filter((m) => m >= 55);
+}
+
+const reverbs = new WeakMap();
+/** A shared room reverb for a context: send audio to the returned node. */
+export function reverb(ac, seconds = 1.8) {
+  if (reverbs.has(ac)) return reverbs.get(ac);
+  let node = null;
+  if (typeof ac.createConvolver === 'function') {
+    node = ac.createConvolver();
+    const len = Math.floor(seconds * ac.sampleRate);
+    const ir = ac.createBuffer(2, len, ac.sampleRate);
+    let s = 987654321;
+    for (let c = 0; c < 2; c++) {
+      const d = ir.getChannelData(c);
+      for (let i = 0; i < len; i++) {
+        s = (s * 1664525 + 1013904223) >>> 0;
+        const t = i / len;
+        d[i] = ((s / 2 ** 31) - 1) * Math.pow(1 - t, 3) * (i < ac.sampleRate * 0.01 ? i / (ac.sampleRate * 0.01) : 1);
+      }
+    }
+    // Normalise so the reverb is about as loud as what goes in.
+    let energy = 0;
+    for (let c = 0; c < 2; c++) for (const v of ir.getChannelData(c)) energy += v * v;
+    const k = 1 / Math.sqrt(energy / 2 || 1);
+    for (let c = 0; c < 2; c++) { const d = ir.getChannelData(c); for (let i = 0; i < len; i++) d[i] *= k; }
+    node.normalize = false;
+    node.buffer = ir;
+    node.connect(ac.destination);
+  }
+  reverbs.set(ac, node);
+  return node;
+}
+
+/** A stereo panner, or a plain gain where panning isn't available. */
+export function pan(ac, value, dest) {
+  const n = typeof ac.createStereoPanner === 'function' ? ac.createStereoPanner() : ac.createGain();
+  if (n.pan) n.pan.value = value;
+  if (dest) n.connect(dest);
+  return n;
+}
+
+/** Send `node` to the reverb at `amount`. Returns the send (disconnect it to stop). */
+export function sendToReverb(ac, node, amount) {
+  const rv = reverb(ac);
+  if (!rv || amount <= 0) return null;
+  const g = ac.createGain();
+  g.gain.value = amount;
+  node.connect(g).connect(rv);
+  return g;
+}

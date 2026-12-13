@@ -140,7 +140,7 @@ export function jamScore(spec) {
     instrument: 'piano',
     slashes: true,
     melodyEdited: false,
-    jam: { progression: prog, feel: prog.feel, lead },
+    jam: { progression: prog, feel: prog.feel, lead, patternBars: pattern.length },
   };
 }
 

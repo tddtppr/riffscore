@@ -1,6 +1,6 @@
 // Deployment settings. Keep secrets out of here: this file is public.
 
-export const APP_VERSION = '0.5.0';
+export const APP_VERSION = '0.5.1';
 export const REPO_URL = 'https://github.com/tddtppr/riffscore';
 
 // Feedback relay (Cloudflare Worker in worker/). If FEEDBACK_URL is empty, the

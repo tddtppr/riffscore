@@ -74,3 +74,42 @@ test('backing parts: bass in range on chord tones at chord changes, comping uses
     }
   }
 });
+
+test('fuller voicings: only chord tones, two hands on piano, real shapes on guitar', async () => {
+  const { fullVoicing, upperVoicing } = await import('../js/sound.js');
+  for (let root = 0; root < 12; root++) {
+    for (const q of Object.keys(QUALITY_BY_ID)) {
+      const pcs = QUALITY_BY_ID[q].intervals.map((i) => mod12(root + i));
+      const piano = fullVoicing({ root, quality: q }, 'piano');
+      assert.ok(piano.length >= 4, `${root}${q} piano has ${piano.length} notes`);
+      for (const m of piano) assert.ok(pcs.includes(mod12(m)), `${root}${q} piano ${m}`);
+      assert.ok(piano[0] >= 43 && piano[0] <= 54 && mod12(piano[0]) === root, 'left hand starts on the root');
+      assert.ok(Math.max(...piano) <= 81, 'right hand stays in range');
+      for (const m of fullVoicing({ root, quality: q }, 'guitar')) assert.ok(pcs.includes(mod12(m)) && m >= 40 && m <= 88, `${root}${q} guitar ${m}`);
+      assert.ok(upperVoicing({ root, quality: q }).every((m) => m >= 55));
+    }
+  }
+});
+
+test('stereo WAV header', async () => {
+  const { encodeWav } = await import('../js/audio.js');
+  const L = new Float32Array([0.5, -0.5]), R = new Float32Array([0.25, 0]);
+  const v = new DataView(await encodeWav([L, R], 32000).arrayBuffer());
+  assert.equal(v.getUint16(22, true), 2);
+  assert.equal(v.getUint32(28, true), 32000 * 4);
+  assert.equal(v.getUint16(32, true), 4);
+  assert.equal(v.getUint32(40, true), 8);
+  assert.ok(Math.abs(v.getInt16(46, true) / 0x7fff - 0.25) < 1e-3, 'interleaved L, R');
+});
+
+test('mix finishing: louder on average, never clips', async () => {
+  const { finish } = await import('../js/backing.js');
+  const L = new Float32Array(32000), R = new Float32Array(32000);
+  for (let i = 0; i < L.length; i++) { L[i] = 0.05 * Math.sin(i / 7); R[i] = 0.05 * Math.sin(i / 9); }
+  L[1000] = 0.9; R[2000] = -0.9; // drum peaks
+  finish([L, R]);
+  let peak = 0, sum = 0;
+  for (const d of [L, R]) for (const v of d) { peak = Math.max(peak, Math.abs(v)); sum += v * v; }
+  assert.ok(peak < 0.86, `peak ${peak}`);
+  assert.ok(Math.abs(20 * Math.log10(Math.sqrt(sum / 64000)) + 15) < 0.6, 'about -15 dB RMS');
+});
