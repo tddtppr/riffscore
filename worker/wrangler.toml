@@ -8,7 +8,7 @@ routes = [{ pattern = "feedback.riffscore.app", custom_domain = true }]
 
 [vars]
 GITHUB_REPO = "tddtppr/riffscore"
-ALLOWED_ORIGINS = "https://riffscore.app,https://www.riffscore.app,https://riffscore.pasky.dev"
+ALLOWED_ORIGINS = "https://riffscore.app,https://www.riffscore.app"
 DAILY_LIMIT = "100"
 
 [[kv_namespaces]]

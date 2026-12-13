@@ -29,7 +29,7 @@ You need Node.js and a Cloudflare account with `riffscore.app` on it.
    npx wrangler d1 create riffscore-stats            # put the printed database_id in wrangler.toml
    npx wrangler d1 execute riffscore-stats --remote --file=schema.sql
    ```
-3. **Turnstile:** Cloudflare dashboard → Turnstile → Add widget. Domains: `riffscore.app`, `riffscore.pasky.dev` (and `localhost` for testing). Mode: *Managed*. Note the site key and the secret key.
+3. **Turnstile:** Cloudflare dashboard → Turnstile → Add widget. Domains: `riffscore.app`, `www.riffscore.app` (and `localhost` for testing). Mode: *Managed*. Note the site key and the secret key.
 4. **GitHub token:** GitHub → Settings → Developer settings → Fine-grained tokens → Generate. Repository access: only `tddtppr/riffscore`. Permissions: **Issues: Read and write** (nothing else). Pick an expiry and set a reminder to renew it.
 5. **Secrets:**
    ```sh
