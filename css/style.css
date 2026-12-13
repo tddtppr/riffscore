@@ -454,6 +454,12 @@ footer.about a { color: inherit; }
 [data-shared-show] { display: none !important; }
 #view-score.shared [data-shared-show] { display: revert !important; }
 #view-score.shared [data-jam-hide], #view-score.shared #adjust, #view-score.shared #trim-note { display: none !important; }
+/* Compositions and shared scores: notes, chords on beats and tempo can be edited. */
+#view-score.shared #edit-btn, #view-score.shared #tempo-field { display: revert !important; }
+#view-score.shared .jam-tools { display: flex !important; }
+#view-score.shared #jam-change, #view-score.shared #jam-another, #view-score.shared #tempo-auto { display: none !important; }
+.bar-tools { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+.bar-tools[hidden] { display: none; }
 .shared-note { font-size: 0.85rem; color: var(--muted); background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 8px 14px; margin: 0 0 14px; }
 .share-url { width: 100%; box-sizing: border-box; font: 0.85rem ui-monospace, Menlo, monospace; padding: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); }
 .jam-tools { gap: 8px; }

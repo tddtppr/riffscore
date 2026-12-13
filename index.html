@@ -136,7 +136,7 @@
     <!-- Score -->
     <section id="view-score" hidden>
       <div class="toolbar no-print">
-        <label class="field" data-jam-hide>Tempo
+        <label class="field" data-jam-hide id="tempo-field">Tempo
           <span class="inline"><input type="number" id="tempo" min="30" max="260"><button class="btn small" id="tempo-auto" title="Detect automatically">Auto</button></span>
         </label>
         <label class="field" data-jam-hide>Time
@@ -181,6 +181,9 @@
           <label class="field">Last bar
             <span class="inline"><button class="btn small" id="end-less" aria-label="End one bar earlier">−</button><output id="end-val" class="end-val">–</output><button class="btn small" id="end-more" aria-label="End one bar later">+</button><button class="btn small" id="end-auto">Auto</button></span>
           </label>
+          <label class="field">Composition
+            <span class="inline"><button class="btn small" id="make-comp" title="An editable copy without the recording: change notes, chords and bars freely">Make an editable copy</button></span>
+          </label>
           <label class="field">Playback sound
             <select id="play-sound"><option value="samples">Instruments</option><option value="synth">Simple synth</option></select>
           </label>
@@ -208,7 +211,7 @@
       </details>
 
       <div class="jam-info no-print" id="jam-info" data-jam-show></div>
-      <p class="shared-note no-print" data-shared-show>Shared with you. The original recording isn't included, so this plays with built-in sounds. Tap a chord to change it.</p>
+      <p class="shared-note no-print" id="shared-note" data-shared-show>Shared with you. The original recording isn't included, so this plays with built-in sounds. Tap a chord to change it.</p>
 
       <div class="trim-note no-print" id="trim-note" role="status" hidden>
         <span id="trim-text"></span>
@@ -291,6 +294,11 @@
         <span class="loop-range">Bars <input type="number" id="loop-from" min="1" inputmode="numeric" aria-label="First bar of the loop"> – <input type="number" id="loop-to" min="1" inputmode="numeric" aria-label="Last bar of the loop"></span>
         <button class="btn small" id="loop-all">Whole piece</button>
         <button class="btn small" id="loop-repeat" title="Put repeat signs around these bars in the score">𝄆 Add repeat 𝄇</button>
+        <span class="bar-tools" id="bar-tools">
+          <button class="btn small" id="bars-delete" title="Remove these bars from the score">✂ Delete bars</button>
+          <button class="btn small" id="bars-keep" title="Remove everything before and after these bars">Keep only these</button>
+          <button class="btn small" id="bars-insert" title="Insert an empty bar after these">＋ Bar after</button>
+        </span>
       </div>
     </div>
   </div>
@@ -328,7 +336,8 @@
         <li>Press <b>▶</b> to hear your <b>Recording</b> or the <b>Transcription</b>, and follow along on the score. Tap a bar to jump there; use <b>⟲ Loop</b> to repeat bars while you practise.</li>
         <li>Fix things with <b>Tempo</b>, <b>Time</b> and <b>Adjust</b> (key, rhythm, chord spacing, bar lines). Tap a chord to change it.</li>
         <li>After you tap <b>Record</b>, a short <b>countdown</b> (3, 2, 1) gives you time to get ready; start playing when it says <b>Play!</b> Bar 1 starts on your first note. Set the countdown under the Record button, or use the metronome's count-in.</li>
-        <li>The score starts at the bar of your first note or chord and ends at the bar of your last, so the pauses around them are left out. Change it with <b>Adjust → Start</b> and <b>Last bar</b>.</li>
+        <li>The score starts at the bar of your first note or chord and ends at the bar of your last, so the pauses around them are left out. Change it with <b>Adjust → Start</b> and <b>Last bar</b>, or press <b>⟲ Loop</b>, tap the bars you want, and use <b>✂ Delete bars</b> or <b>Keep only these</b>.</li>
+        <li><b>Make it a composition:</b> <b>Adjust → Make an editable copy</b> turns a transcription into a score you can change freely: delete or insert bars anywhere (pick them with <b>⟲ Loop</b>), edit notes, put chords on any beat with <b>✎ Edit chords</b>, and change the tempo. The recording stays in your Library as it was. Deleting bars from the middle of a recording offers this too.</li>
         <li><b>⟲ Loop</b> repeats a bar while you practise: tap bars or type them, or loop the <b>Whole piece</b>. <b>Add repeat</b> puts repeat signs around the looped bars in the score; set how many times in <b>Adjust → Repeats</b>.</li>
         <li><b>Jam along:</b> <b>Make a backing track</b> picks a standard progression (pop, rock, blues, jazz, funk, latin, country) in any key, tempo and length, with drums, bass and chords, and suggests scales to solo with. It loops until you stop it. Press <b>✎ Edit chords</b> and tap any beat on the score to put a different chord there (a bar can hold several), then <b>Update backing track</b> once you're done; <b>Chords only</b> lets you hear your changes before that. It's saved in your Library like a recording.</li>
         <li><b>Blank page:</b> <b>Start from scratch</b> gives you empty bars in the key, time (4/4 or 3/4), groove and tempo you choose. Tap a beat on the score (or in the <b>Chords</b> chart) and pick a chord: the ones that belong to the key come first. Press <b>Update backing track</b> to hear them with the band. Each chord lasts until the next one, and the backing track follows.</li>

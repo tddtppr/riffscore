@@ -17,8 +17,8 @@ export class Transport {
    *   getMix: () => {melody:boolean, chords:boolean, sound:string}, showDiagrams: () => boolean,
    *   toast: (msg:string) => void}} o
    */
-  constructor({ player, follower, getMix, showDiagrams, toast, onMakeRepeat }) {
-    Object.assign(this, { player, follower, getMix, showDiagrams, toast, onMakeRepeat });
+  constructor({ player, follower, getMix, showDiagrams, toast, onMakeRepeat, onLoopUi }) {
+    Object.assign(this, { player, follower, getMix, showDiagrams, toast, onMakeRepeat, onLoopUi });
     this.passes = new Map(); // repeat end bar → passes already played
     this.nextStop = null; // {beat, rep?}: where playback next has to jump back or stop
     this.source = localStorage.getItem('riffscore.source') === 'synth' ? 'synth' : 'audio';
@@ -360,6 +360,7 @@ export class Transport {
     }
     $('tp-loopctl').hidden = !looping;
     $('tp-loopinfo').textContent = info;
+    if (this.onLoopUi && looping) this.onLoopUi(this.loop);
     this.showTime(this.currentBeat());
   }
 }

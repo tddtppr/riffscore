@@ -25,6 +25,7 @@ import {
 } from './progressions.js';
 import { renderBacking, FEEL_LABELS, FEELS } from './backing.js';
 import { packScore, unpackScore, shareUrl, readShare, shareId } from './share.js';
+import { deleteBars, insertBars, keepBars, setChordAt, withTempo, deleteSpecBars, insertSpecBars } from './bars.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -68,6 +69,7 @@ const transport = new Transport({
   showDiagrams: () => $('diagrams-on').checked,
   toast,
   onMakeRepeat: (a, z) => addRepeat(a, z),
+  onLoopUi: (loop) => updateBarTools(loop),
 });
 
 // Keep the page's bottom padding in step with the playback bar's height.
@@ -79,10 +81,13 @@ const editor = new NoteEditor({
   container: $('score'),
   follower,
   getScore: () => state.score,
-  getEdits: () => state.settings.notes || null,
+  getEdits: () => (state.settings.shared ? state.score.notes : state.settings.notes || null),
   getGrid: () => state.settings.grid,
   onPreview: (notes) => { state.score = { ...state.score, notes }; drawScore(); },
-  onCommit: (notes) => { state.settings.notes = notes; retranscribe(); },
+  onCommit: (notes) => {
+    if (state.settings.shared) { if (notes) updateComposition({ ...state.score, notes }); return; }
+    state.settings.notes = notes; retranscribe();
+  },
   onSound: (midi) => playNote(midi, { instrument: state.settings.instrument, sound: $('play-sound').value }),
   onChange: updatePalette,
 });
@@ -486,6 +491,7 @@ async function makeJam(spec, { keep = false } = {}) {
 }
 
 async function openJam(blob, { settings, id = null, created = 0, title = '', save = false, keepLoop = false }) {
+  await flushSave();
   transport.halt();
   setEditing(false);
   $('trim-note').hidden = true;
@@ -568,6 +574,7 @@ $('jam-another').addEventListener('click', () => {
 });
 
 async function loadBlob(blob, { metronome = null, title = '', settings = null, id = null, created = 0, skip = 0 } = {}) {
+  await flushSave();
   if (settings && settings.jam) { openJam(blob, { title, settings, id, created }); return; }
   if (settings && settings.shared) { openSharedScore({ title, settings, id, created }); return; }
   setJamMode(false);
@@ -723,6 +730,7 @@ window.addEventListener('resize', () => {
 $('title').addEventListener('input', scheduleSave);
 $('tempo').addEventListener('change', () => {
   const v = Number($('tempo').value);
+  if (state.settings.shared) { if (v >= 30 && v <= 260) updateComposition(withTempo(state.score, v)); return; }
   if (v >= 30 && v <= 260) { state.settings.tempo = v; state.settings.endBar = 0; state.settings.startOffset = 0; retranscribe(); }
 });
 $('tempo-auto').addEventListener('click', () => { state.settings.tempo = 0; state.settings.rigid = false; state.settings.endBar = 0; state.settings.startOffset = 0; retranscribe(); });
@@ -861,9 +869,9 @@ $('adjust-btn').addEventListener('click', () => {
 $('score').addEventListener('click', async (e) => {
   const el = e.target.closest('.chord');
   if (!el && editor.active) return; // the editor handles taps on the staff
-  if (!el && chordEditing && state.settings.jam) {
+  if (!el && chordEditing && (state.settings.jam || state.settings.shared)) {
     const beat = follower.beatAt(e);
-    if (beat != null) editJamChord(beat);
+    if (beat != null) (state.settings.jam ? editJamChord(beat) : editCompositionChord(beat));
     return;
   }
   if (!el) {
@@ -875,7 +883,7 @@ $('score').addEventListener('click', async (e) => {
   const chord = state.score.chords.find((c) => c.start === start);
   if (!chord) return;
   if (state.settings.jam) { editJamChord(start); return; }
-  if (state.settings.shared) { editSharedChord(chord); return; }
+  if (state.settings.shared) { editCompositionChord(start); return; }
   const fifths = state.score.key.fifths;
   const res = await pickChord({ chord, fifths, edited: !!chord.edited, bar: Math.floor(start / state.score.beatsPerBar) + 1 });
   if (res === null) return;
@@ -1014,6 +1022,7 @@ function setSharedMode(on) {
 }
 
 async function openSharedScore({ title = '', settings, id = null, created = 0, save = false }) {
+  await flushSave();
   transport.halt();
   setEditing(false);
   setChordEditing(false);
@@ -1030,6 +1039,10 @@ async function openSharedScore({ title = '', settings, id = null, created = 0, s
   state.score = unpackScore(settings.shared);
   $('title').value = title || 'Shared score';
   $('tabs-on-s').checked = $('tabs-on').checked;
+  $('shared-note').textContent = settings.origin === 'recording'
+    ? 'Composition: an editable copy of your recording (the recording itself stays in your Library). Edit notes and chords, change the tempo, and use ⟲ Loop to pick bars to delete, keep or add after. It plays with built-in sounds.'
+    : "Shared with you. The original recording isn't included, so this plays with built-in sounds. Edit notes and chords, or pick bars with ⟲ Loop to change them.";
+  $('tempo').value = state.score.tempo;
   setSharedMode(true);
   showView('score');
   transport.setScore(state.score);
@@ -1037,16 +1050,99 @@ async function openSharedScore({ title = '', settings, id = null, created = 0, s
   else $('save-status').textContent = 'Saved in Library';
 }
 
-async function editSharedChord(chord) {
-  const sc = state.score, fifths = sc.key.fifths;
-  const res = await pickChord({ chord, fifths, edited: false, bar: Math.floor(chord.start / sc.beatsPerBar) + 1, keyChords: keyChords(sc.key) });
-  if (!res || res === 'reset') return;
-  chord.root = res.root; chord.quality = res.quality; chord.edited = true;
-  state.settings = { ...state.settings, shared: packScore(sc) };
+/** Save a changed composition (or shared score) and show it. */
+function updateComposition(score) {
+  const bars = score.measures !== state.score.measures;
+  state.score = score;
+  state.settings = { ...state.settings, shared: packScore(score) };
+  $('tempo').value = score.tempo;
   drawScore();
-  transport.swapScore(sc);
+  if (bars || score.tempo !== transport.score?.tempo) transport.setScore(score); else transport.swapScore(score);
   scheduleSave();
 }
+
+async function editCompositionChord(beat) {
+  const sc = state.score, M = sc.beatsPerBar, fifths = sc.key.fifths;
+  const sounding = sc.chords.find((c) => beat >= c.start && beat < c.start + c.dur) || { root: -1, quality: '' };
+  const res = await pickChord({
+    chord: sounding, fifths, edited: false,
+    where: `Bar ${Math.floor(beat / M) + 1}, beat ${Math.floor(beat % M) + 1}`, keyChords: keyChords(sc.key),
+  });
+  if (!res || res === 'reset') return;
+  updateComposition(setChordAt(sc, beat, res));
+}
+
+/** A copy of a transcribed recording that can be edited freely (bars, notes, chords). */
+async function makeComposition() {
+  const sc = state.score;
+  if (!sc || state.settings.jam || state.settings.shared) return;
+  transport.halt();
+  const settings = { ...DEFAULT_OPTIONS, chordEdits: {}, shared: packScore(sc), origin: 'recording' };
+  await openSharedScore({ title: `${title()} (composition)`, settings, save: true });
+  toast('Made an editable copy. Your recording is still in the Library as it was.', 4000);
+}
+$('make-comp').addEventListener('click', makeComposition);
+
+// ---------- Bar tools (on the ⟲ Loop selection) ----------
+
+function updateBarTools(loop) {
+  const sc = state.score;
+  if (!sc) return;
+  const spec = state.settings.jam;
+  const editable = state.settings.shared || (spec && isCompose(spec));
+  const recording = !spec && !state.settings.shared;
+  $('bar-tools').hidden = !(editable || recording);
+  const whole = loop.start === 0 && loop.end === sc.measures - 1;
+  $('bars-delete').disabled = whole;
+  $('bars-keep').disabled = whole;
+  $('bars-insert').hidden = !editable;
+  $('bars-delete').title = recording && loop.start > 0 && loop.end < sc.measures - 1
+    ? 'Bars in the middle of a recording can only be deleted from an editable copy' : 'Remove these bars from the score';
+}
+
+/** Trim a recording's score to bars a..z (bars counted in the current score). */
+function trimRecording(a, z) {
+  const sc = state.score;
+  state.settings.endBar = z + 1;
+  if (a > 0) setStartOffset(sc.startOffset + a); // also shortens endBar by a
+  else setEndBar(z + 1);
+}
+
+function barsChanged(msg) {
+  if (transport.loop.on) transport.toggleLoop();
+  toast(msg, 3000);
+}
+
+$('bars-delete').addEventListener('click', async () => {
+  const { start: a, end: z } = transport.loop, sc = state.score, last = sc.measures - 1;
+  const what = a === z ? `Bar ${a + 1}` : `Bars ${a + 1}–${z + 1}`;
+  if (state.settings.shared) { updateComposition(deleteBars(sc, a, z)); barsChanged(`${what} deleted.`); return; }
+  if (state.settings.jam) { barsChanged(`${what} deleted.`); makeJam(deleteSpecBars(jamSpec(), sc.beatsPerBar, a, z), { keep: true }); return; }
+  if (a === 0) { trimRecording(z + 1, last); barsChanged(`${what} trimmed from the start.`); return; }
+  if (z === last) { trimRecording(0, a - 1); barsChanged(`${what} trimmed from the end.`); return; }
+  if (!confirm(`${what} are in the middle of the recording, so they can't be cut from it. Make an editable copy (a composition) and delete them there? Your recording stays as it is.`)) return;
+  await makeComposition();
+  updateComposition(deleteBars(state.score, a, z));
+  barsChanged(`${what} deleted from the composition.`);
+});
+$('bars-keep').addEventListener('click', () => {
+  const { start: a, end: z } = transport.loop, sc = state.score;
+  const msg = `Kept bars ${a + 1}–${z + 1}.`;
+  if (state.settings.shared) { updateComposition(keepBars(sc, a, z)); barsChanged(msg); return; }
+  if (state.settings.jam) {
+    let spec = jamSpec();
+    if (z < sc.measures - 1) spec = deleteSpecBars(spec, sc.beatsPerBar, z + 1, sc.measures - 1);
+    if (a > 0) spec = deleteSpecBars(spec, sc.beatsPerBar, 0, a - 1);
+    barsChanged(msg); makeJam(spec, { keep: true }); return;
+  }
+  trimRecording(a, z);
+  barsChanged(msg);
+});
+$('bars-insert').addEventListener('click', () => {
+  const { end: z } = transport.loop, sc = state.score;
+  if (state.settings.shared) { updateComposition(insertBars(sc, z + 1)); barsChanged(`Empty bar added after bar ${z + 1}.`); return; }
+  if (state.settings.jam) { barsChanged(`Empty bar added after bar ${z + 1}.`); makeJam(insertSpecBars(jamSpec(), sc.beatsPerBar, z + 1), { keep: true }); }
+});
 
 $('tabs-on-s').addEventListener('change', () => { $('tabs-on').checked = $('tabs-on-s').checked; $('tabs-on').dispatchEvent(new Event('change')); });
 
@@ -1100,8 +1196,7 @@ async function openShareLink() {
     busy(false);
     await openJam(blob, { settings: { ...DEFAULT_OPTIONS, melody: false, chordEdits: {}, jam: spec }, id, title: title || jamTitle(spec), save: true });
   }
-  clearTimeout(saveTimer);
-  await saveNow(); // keep it even if the page is closed straight away
+  await flushSave(); // keep it even if the page is closed straight away
   toast('Opened a shared score. It’s in your Library now.', 3500);
 }
 
@@ -1184,7 +1279,7 @@ function updatePalette() {
   $('pal-del').disabled = !n;
   $('pal-undo').disabled = !editor.undoStack.length;
   $('pal-redo').disabled = !editor.redoStack.length;
-  $('pal-revert').disabled = !Array.isArray(state.settings.notes);
+  $('pal-revert').disabled = !Array.isArray(state.settings.notes) || !!state.settings.shared;
   if (n) {
     const sc = state.score, M = sc.beatsPerBar;
     const name = spellNote(n.midi + (sc.transpose || 0), sc.key.fifths);
@@ -1313,15 +1408,24 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Escape') setMenu(fa
 
 // ---------- Library (auto-save) ----------
 
-let saveTimer = 0;
+let saveTimer = 0, savePending = false;
 function scheduleSave() {
   if (!state.blob || !state.score) return;
   $('save-status').textContent = 'Saving…';
   clearTimeout(saveTimer);
   saveTimer = setTimeout(saveNow, 700);
+  savePending = true;
+}
+
+/** Save now if a save is waiting: call before switching to another take. */
+async function flushSave() {
+  if (!savePending) return;
+  clearTimeout(saveTimer);
+  await saveNow();
 }
 
 async function saveNow() {
+  savePending = false;
   const now = Date.now();
   state.id = state.id || (crypto.randomUUID ? crypto.randomUUID() : String(now));
   try {
