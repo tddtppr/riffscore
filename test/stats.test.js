@@ -31,7 +31,7 @@ test('stats: counts events and visitors once per day', async () => {
   const res = await worker.fetch(new Request('https://feedback.riffscore.app/stats'), env(db));
   assert.equal(res.status, 200);
   assert.equal(res.headers.get('Access-Control-Allow-Origin'), '*');
-  assert.match(res.headers.get('Cache-Control'), /max-age=300/);
+  assert.equal(res.headers.get('Cache-Control'), 'no-cache'); // browsers revalidate; only the edge caches
   const s = await res.json();
   assert.equal(s.days.length, 30);
   assert.deepEqual(s.week, { visitors: 2, open: 4, transcribe: 1, export: 1 });

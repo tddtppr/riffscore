@@ -83,20 +83,23 @@ const publicJson = (data, status = 200, extra = {}) =>
     headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*', 'Cache-Control': `public, max-age=${CACHE_SECONDS}`, ...extra },
   });
 
-/** GET /stats: public, cached for a few minutes at the edge. */
+/** GET /stats: public. Cached for a few minutes in Cloudflare's edge cache only:
+ * browsers are told to revalidate, because the zone's "Browser Cache TTL" setting
+ * would otherwise stretch any max-age we send to hours. */
 export async function handleStats(request, env, ctx) {
   const cache = typeof caches !== 'undefined' && caches.default;
   const key = new Request(new URL('/stats', request.url).href);
-  if (cache) {
-    const hit = await cache.match(key);
-    if (hit) return hit;
+  let res = cache ? await cache.match(key) : null;
+  if (!res) {
+    res = publicJson(await readStats(env.STATS_DB));
+    if (cache) {
+      const put = cache.put(key, res.clone());
+      if (ctx && ctx.waitUntil) ctx.waitUntil(put); else await put;
+    }
   }
-  const res = publicJson(await readStats(env.STATS_DB));
-  if (cache) {
-    const put = cache.put(key, res.clone());
-    if (ctx && ctx.waitUntil) ctx.waitUntil(put); else await put;
-  }
-  return res;
+  const out = new Response(res.body, res);
+  out.headers.set('Cache-Control', 'no-cache');
+  return out;
 }
 
 /** POST /ping {"e": "open" | "transcribe" | "export"}. Sent as text/plain to avoid a preflight. */
