@@ -30,7 +30,7 @@ Riff Score listens to something you play on piano, guitar, bass or anything else
 - **Trimmed to what you played:** the score starts at your first note and ends after your last, leaving out the fumbling around Record and Stop.
 - **Edit chords** with a tap, and adjust tempo, meter, key, rhythm and bar lines.
 - **Fix the melody:** drag notes to change their pitch or timing, drag new notes from a palette onto the staff, and change lengths and accidentals, with undo.
-- **Export** to MuseScore, Sibelius, Finale, Dorico or Guitar Pro (MusicXML), to MIDI, or print to PDF.
+- **Export** to MuseScore, Sibelius, Finale, Dorico or Guitar Pro (MusicXML), to MIDI, print to PDF, or save the audio (a backing track with your melody comes out mixed as one WAV).
 - **Private and offline:** everything runs in your browser, recordings stay on your device, and your takes are saved automatically in an on-device library you can **back up and restore** as one file. See the [privacy notice](https://riffscore.app/privacy.html).
 - **Feedback built in:** report a bug, a bad transcription (optionally with the take attached) or an idea from inside the app.
 - **Public, anonymous usage numbers:** see how many people use Riff Score on the [statistics page](https://riffscore.app/stats.html). Only event counts (opened, transcribed, exported) are collected, with no IDs or cookies, and you can switch it off.

@@ -141,8 +141,8 @@ export function jamScore(spec) {
     const next = picked || base.get(beat);
     const last = chords[chords.length - 1];
     if (!next) { if (last) last.dur += 1; continue; }
-    // Repeated chords of the progression run on as one; hand-picked ones stay marked.
-    if (last && !picked && !last.edited && sameChord(last, next)) { last.dur += 1; continue; }
+    // A chord repeated with nothing new runs on as one (hand-picked ones stay marked as such).
+    if (last && !!picked === !!last.edited && sameChord(last, next)) { last.dur += 1; continue; }
     chords.push({ start: beat, dur: 1, root: next.root, quality: next.quality, ...(next.bass != null ? { bass: next.bass } : {}), ...(picked ? { edited: true } : {}) });
   }
   const spb = 60 / spec.tempo, lead = spec.countIn ? COUNT_IN_BARS * beats * spb : 0;

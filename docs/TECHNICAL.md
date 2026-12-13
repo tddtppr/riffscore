@@ -224,7 +224,7 @@ These are UI preferences only, never user content:
 
 - `riffscore.instrument`, `.metro`, `.bpm`, `.countdown`, `.diagrams`, `.tabs`, `.sound`, `.source`, `.chordchart`
 - `riffscore.jam` and `riffscore.compose`: the last dialog choices.
-- `riffscore.hear` (Both/Track/Melody) and `riffscore.melodyInst`: Add melody choices.
+- `riffscore.hear` (Both/Track/Melody), `riffscore.melodyInst` and `riffscore.melodyLoop`: Add melody choices.
 - `riffscore.stats`: `'off'` means opted out of the counters.
 
 ---
@@ -439,7 +439,14 @@ Guitar and bass are written an octave above where they sound, as is standard. No
 
 There is one bar for everything: play/pause, seek (in beats), a loop of bars (inclusive), the source and Space to play.
 
-- **Source `audio`** plays the `<audio id="player">` element. The time ↔ beat mapping uses `score.beatTimes`.
+- **Source `audio`** plays the take's audio through **Web Audio**, gaplessly. The time ↔ beat mapping uses `score.beatTimes`.
+  - `setAudio(blob)` decodes the recording or backing track into an `AudioBuffer` in the background. `play()` waits for it if needed.
+  - Playback is a chain of **segments**: stretches `[from, to)` of the audio, each running up to the next stop point (loop end, repeat sign or end of the piece). Each segment is an `AudioBufferSourceNode` started with `start(when, offset, duration)`. The next one is scheduled for `when + duration`, the exact sample where the last one ends (`scheduleAhead`, about 1 s ahead). Loops and repeats therefore have **no gap**. Each segment fades in and out over 4 ms, so the joins don't click.
+  - `currentBeat()` comes from the segment sounding now, at `currentTime − outputLatency`.
+  - Seeking, or changing the loop while playing, reschedules from the current beat (`restartAt`). That re-start is not gapless, unlike loops and repeats.
+  - **Companion:** `setCompanion(blob, start)` decodes a melody recorded over the track and starts it inside every segment at `offset = from − start`, so the two are sample-locked.
+  - `setLevels({main, companion})` sets their gains; this is how Hear mutes one of them, and unlike media elements it also works on iOS.
+  - `audioContext()` sets `navigator.audioSession.type = 'playback'` where supported, so iOS plays even with the ringer switch on silent.
 - **Source `synth`** plays the score through `playScore` (built-in sounds). Shared scores and compositions always use this.
 - **Repeats:** `nextStop` and `passes` handle jumping back at a repeat's end.
 - `setScore(score)` halts playback and keeps the loop inside the new length. `swapScore(score)` replaces the score **without stopping**; it is used when chord drafts update the display.
@@ -525,8 +532,7 @@ The result has no audio. You can edit notes and chords, change the tempo (`withT
   - Roman numerals are relative to the tonic (`parseRoman` handles ♭, case for minor, and quality suffixes).
   - `|` separates bars; several chords in a bar share it equally.
 - `jamScore(spec)` cycles the pattern over `spec.bars` and applies `spec.edits` per beat.
-  - Unedited repeated chords merge.
-  - Hand-picked chords stay separate and are marked `edited`.
+  - A chord repeated with nothing new runs on as one: unedited after unedited, or hand-picked after hand-picked. A hand-picked chord after an unedited one stays separate, so it can be marked `edited`.
   - A blank page starts as one N.C. chord.
 - `beatTimes` include the count-in lead (`COUNT_IN_BARS = 1`), so the score follows the WAV.
 - `keyChords(key)` gives the diatonic chips for the picker. `soloScales` gives the "Solo with" panel.
@@ -565,6 +571,17 @@ The result has no audio. You can edit notes and chords, change the tempo (`withT
 - Recording stops when the track ends, or on Stop. Cancel discards it. If the peak is below 0.01, the app reports that the microphone heard nothing.
 - The samples are resampled to 32 kHz and stored as WAV in the take's `melodyAudio`.
 
+**Keep going round** (the dialog's checkbox, on by default, stored in `riffscore.melodyLoop`)
+- The track loops while recording: `recordOver({loop: {start: lead, end: lead + bars·beats·spb}})` sets `loop`, `loopStart` and `loopEnd` on the track's source node, so the count-in plays once.
+- Recording continues until Stop, or until the song would exceed 128 bars.
+- `recordOver`'s result also gives `end`: the track time heard at Stop, counted on through the loops.
+- `passesPlayed(spec, end)` turns that into whole passes. A pass in which less than one bar was played doesn't count: that was the reach for Stop.
+- If there was more than one pass, `repeatSpec(spec, passes)` (`bars.js`) makes the spec that many times longer:
+  - A standard progression whose bars fill whole passes of its pattern cycles on by itself, and only `edits` are copied into each pass.
+  - Otherwise (blank pages, or progressions cut mid-pattern), every chord change of pass 1, and every place the longer track's own pattern would start a chord, is written out as an edit in the later passes. Nothing can shift.
+- Then `makeJam(spec, {keep: true, extend: true})` re-renders the longer track. The melody recording is kept as it is: the longer track's timeline equals the looped one.
+- The melody is then detected over the whole length. The unit test checks that the longer track's chords match looping on every beat.
+
 **`settings.overdub`**
 ```js
 { instrument,      // INSTRUMENTS key: pitch range, clef, transposition, tab tuning
@@ -586,8 +603,8 @@ The **effective start** is `start − shift + nudge`. The track's `beatTimes` mi
 
 **Score and playback** (`app.js`)
 - `withMelody(sc)` (called from `draftScore`) adds the notes, instrument, clef and transposition, and sets `slashes: false`.
-- `Transport.setCompanion(el, effectiveStart)` plays `<audio id="melody-player">` along with the track. It re-seeks the companion when they drift apart by more than 60 ms, and pauses it with the track.
-- **Hear** (Both, Track or Melody) mutes one of the two elements; the choice is stored in `riffscore.hear`. Volume can't be set on iOS, so muting is used.
+- `Transport.setCompanion(melodyBlob, effectiveStart)` plays the recording sample-locked to the track (§7.1).
+- **Hear** (Both, Track or Melody) sets their levels with `setLevels`; the choice is stored in `riffscore.hear`.
 - In built-in-sounds mode, `playScore` plays the melody with the chords as usual.
 
 **Rules**
@@ -658,7 +675,7 @@ All exports go through one handler in `app.js`, which pings `export`:
 | PDF | `window.print()`. Print CSS hides the UI and leaves the score. |
 | MusicXML | `toMusicXML(score, title, {tab})`. `divisions = DIV`, harmony elements (with `<bass>` for slash chords), ties and repeats. With tab it adds a second TAB staff (`staff-tuning`, `<technical><string><fret>`, `<backup>`). |
 | MIDI | `toMidi(score, title)`: format 1, PPQ 480, tempo/meta track, melody track (instrument GM program), chord track (`chordVoicing`; slash bass added at `36 + bass`). |
-| Audio | The take's own audio blob |
+| Audio | The take's own audio (original format for recordings, WAV for backing tracks). For a track with a recorded melody: `mixdown()` renders track and melody together (OfflineAudioContext, 44.1 kHz stereo). The melody starts at its effective start; its gain is set so its RMS (over sound, not gaps) is 0.9 × the track's, clamped to 0.25–8. Then `finish()` levels and limits the mix, and the result is a WAV. Hidden for shared scores, which have no audio. |
 
 ---
 

@@ -1,7 +1,13 @@
 // One playback bar for both the original recording and the transcription:
 // play/pause, seek, loop a range of bars, and follow along on the score.
+//
+// Recordings and backing tracks play through Web Audio: the decoded audio is
+// played in stretches ("segments": up to the next loop end or repeat sign), each
+// scheduled to start on the exact sample the previous one ends, so loops and
+// repeats are seamless. A melody recorded over a track (the "companion") is
+// scheduled with every segment, so the two stay locked together.
 
-import { playScore } from './audio.js';
+import { playScore, audioContext } from './audio.js';
 import { chordName } from './theory.js';
 import { guitarShape, diagramSvg } from './guitar.js';
 
@@ -31,7 +37,11 @@ export class Transport {
     this.raf = 0;
     this.dragging = false;
     this.chordKey = null;
-    this.companion = null; // {el, start}: a melody recorded over a backing track, played along with it
+    this.companion = null; // {buffer, start}: a melody recorded over a backing track, played along with it
+    this.buffer = null; // decoded recording / backing track
+    this.bufferP = null; // its decoding, in progress
+    this.levels = { main: 1, companion: 1 };
+    this.segs = []; // scheduled segments: {from, to (s of audio), when (context time), nodes}
 
     $('tp-play').addEventListener('click', () => this.toggle());
     document.querySelectorAll('#tp-source button').forEach((b) =>
@@ -50,11 +60,6 @@ export class Transport {
     const seek = $('tp-seek');
     seek.addEventListener('input', () => { this.dragging = true; this.showTime(Number(seek.value)); });
     seek.addEventListener('change', () => { this.dragging = false; this.seek(Number(seek.value)); });
-    player.addEventListener('ended', () => { if (this.playing && this.source === 'audio') this.ended(); });
-    player.addEventListener('pause', () => {
-      // Paused from outside (e.g. OS media controls)
-      if (this.playing && this.source === 'audio' && !this.halting) { this.cursor = this.currentBeat(); this.halt(); }
-    });
     document.addEventListener('keydown', (e) => {
       if (e.code !== 'Space' || !this.score || $('transport').hidden) return;
       if (e.target.closest('input, select, textarea, button, dialog')) return;
@@ -100,25 +105,114 @@ export class Transport {
     this.showTime(b);
   }
 
-  /**
-   * A second recording that plays along with the main one (a melody recorded
-   * over a backing track). `start` is the main recording's time at its first sample.
-   */
-  setCompanion(el, start = 0) {
-    if (this.companion && this.companion.el !== el) this.companion.el.pause();
-    this.companion = el ? { el, start } : null;
-    if (this.playing && this.source === 'audio') this.syncCompanion(true);
+  /** The recording (or backing track) to play. Decodes in the background. */
+  setAudio(blob) {
+    this.halt();
+    this.buffer = null;
+    if (!blob) { this.bufferP = null; return null; }
+    const ac = audioContext();
+    const p = blob.arrayBuffer().then((b) => ac.decodeAudioData(b));
+    this.bufferP = p;
+    p.then((buf) => { if (this.bufferP === p) this.buffer = buf; }).catch(() => {});
+    return p;
   }
 
-  /** Keep the companion in step with the main recording (re-seek if it drifts). */
-  syncCompanion(force = false) {
+  /**
+   * A second recording that plays along with the main one (a melody recorded
+   * over a backing track). `start` is the main recording's time at its first
+   * sample. Pass the same blob again to change only `start`.
+   */
+  async setCompanion(blob, start = 0) {
+    const was = this.playing && this.source === 'audio', b = was ? this.currentBeat() : 0;
+    if (!blob) {
+      this.companion = null;
+    } else if (this.companion && this.companion.blob === blob) {
+      if (this.companion.start === start) return;
+      this.companion.start = start;
+    } else {
+      const c = { blob, start, buffer: null };
+      this.companion = c;
+      try { c.buffer = await audioContext().decodeAudioData(await blob.arrayBuffer()); } catch { if (this.companion === c) this.companion = null; return; }
+      if (this.companion !== c) return;
+    }
+    if (was && this.playing) this.restartAt(b);
+  }
+
+  /** Levels 0–1 of the recording and the companion (used to mute either). */
+  setLevels(levels) {
+    Object.assign(this.levels, levels);
+    for (const seg of this.segs) {
+      if (seg.mainGain) seg.mainGain.gain.value = this.levels.main;
+      if (seg.compGain) seg.compGain.gain.value = this.levels.companion;
+    }
+  }
+
+  /** Schedule one stretch of audio [from, to) (seconds) to start at context time `when`. */
+  schedule(from, to, when, info = {}) {
+    const ac = audioContext(), dur = to - from, F = 0.004;
+    const seg = { from, to, when, nodes: [], ...info };
+    const play = (buffer, offset, at, length, level) => {
+      if (offset >= buffer.duration || length <= 0.01) return null;
+      length = Math.min(length, buffer.duration - offset);
+      const src = ac.createBufferSource(), fade = ac.createGain(), vol = ac.createGain();
+      src.buffer = buffer;
+      vol.gain.value = level;
+      // A few ms of fade at each end: no clicks where stretches join.
+      fade.gain.setValueAtTime(0, at);
+      fade.gain.linearRampToValueAtTime(1, at + F);
+      fade.gain.setValueAtTime(1, at + length - F);
+      fade.gain.linearRampToValueAtTime(0, at + length);
+      src.connect(fade).connect(vol).connect(ac.destination);
+      src.start(at, offset, length);
+      seg.nodes.push(src);
+      return vol;
+    };
+    seg.mainGain = play(this.buffer, Math.max(0, from), when + Math.max(0, -from), dur - Math.max(0, -from), this.levels.main);
     const c = this.companion;
-    if (!c) return;
-    const want = this.player.currentTime - c.start;
-    const on = this.playing && this.source === 'audio' && !this.player.paused && want >= 0 && (!c.el.duration || want < c.el.duration);
-    if (!on) { if (!c.el.paused) c.el.pause(); return; }
-    if (force || Math.abs(c.el.currentTime - want) > 0.06) c.el.currentTime = want;
-    if (c.el.paused) c.el.play().catch(() => {});
+    if (c && c.buffer) {
+      let off = from - c.start, at = when, len = dur;
+      if (off < 0) { at -= off; len += off; off = 0; }
+      seg.compGain = play(c.buffer, off, at, len, this.levels.companion);
+    }
+    this.segs.push(seg);
+    return seg;
+  }
+
+  /** After a segment that ends at `stop` (from stopPoint): where playback goes next, or null at the end. */
+  nextAfter(stop) {
+    if (stop.rep) {
+      this.passes.set(stop.rep.end, (this.passes.get(stop.rep.end) || 0) + 1);
+      return stop.rep.start * this.M;
+    }
+    if (this.loop.on) return this.range().start;
+    return null;
+  }
+
+  /** Keep the next segment scheduled behind the last one (called every frame). */
+  scheduleAhead() {
+    const last = this.segs[this.segs.length - 1];
+    if (!last || last.final || last.queued) return;
+    if (last.when - audioContext().currentTime > 1) return; // far enough ahead
+    last.queued = true;
+    const beat = this.nextAfter(last.stop);
+    if (beat == null) { last.final = true; return; }
+    const stop = this.stopPoint(beat);
+    const seg = this.schedule(this.beatToTime(beat), this.beatToTime(stop.beat), last.when + (last.to - last.from));
+    seg.stop = stop;
+  }
+
+  /** Stop and forget every scheduled segment. */
+  unschedule() {
+    for (const seg of this.segs) for (const n of seg.nodes) { try { n.stop(); } catch { /* not started */ } }
+    this.segs = [];
+  }
+
+  /** The segment sounding now (output latency allowed for), or null. */
+  nowSeg() {
+    const ac = audioContext(), now = ac.currentTime - (ac.outputLatency || 0);
+    while (this.segs.length > 1 && now >= this.segs[1].when) this.segs.shift().nodes.length = 0;
+    const seg = this.segs[0];
+    return seg ? { seg, t: seg.from + Math.max(0, now - seg.when), now } : null;
   }
 
   // --- time mapping (recording time ⇄ score beats)
@@ -141,7 +235,10 @@ export class Transport {
 
   currentBeat() {
     if (!this.playing) return this.cursor;
-    if (this.source === 'audio') return this.timeToBeat(this.player.currentTime);
+    if (this.source === 'audio') {
+      const n = this.nowSeg();
+      return n ? this.timeToBeat(n.t) : this.cursor;
+    }
     return this.synth ? this.synth.position() : this.cursor;
   }
 
@@ -176,15 +273,18 @@ export class Transport {
     const token = ++this.token;
     this.ui();
     if (this.source === 'audio') {
-      const p = this.player;
-      if (p.readyState < 1) await new Promise((r) => p.addEventListener('loadedmetadata', r, { once: true }));
-      if (token !== this.token) return;
+      const ac = audioContext(); // resume during the tap (iOS)
+      if (!this.buffer) {
+        $('tp-play').classList.add('loading');
+        try { await this.bufferP; } catch { /* below */ }
+        $('tp-play').classList.remove('loading');
+        if (token !== this.token) return;
+        if (!this.buffer) { this.toast('Could not play this recording.'); this.halt(); return; }
+      }
       // A backing track's count-in plays when you start from the top.
       const countIn = from === 0 && this.score.jam && this.score.jam.lead;
-      p.currentTime = countIn ? 0 : Math.max(0, this.beatToTime(from));
-      try { await p.play(); } catch { this.halt(); return; }
-      if (token !== this.token) return;
-      this.syncCompanion(true);
+      const seg = this.schedule(countIn ? 0 : this.beatToTime(from), this.beatToTime(this.nextStop.beat), ac.currentTime + 0.05);
+      seg.stop = this.nextStop;
     } else {
       const mix = this.getMix();
       if (!mix.melody && !mix.chords) { this.toast('Turn on Melody or Chords to hear the transcription.'); this.halt(); return; }
@@ -214,8 +314,7 @@ export class Transport {
     this.token++;
     cancelAnimationFrame(this.raf);
     if (this.synth) { const h = this.synth; this.synth = null; h.stop(); }
-    if (!this.player.paused) { this.halting = true; this.player.pause(); this.halting = false; }
-    if (this.companion && !this.companion.el.paused) this.companion.el.pause();
+    this.unschedule();
     $('tp-play').classList.remove('loading');
     this.ui();
   }
@@ -237,12 +336,6 @@ export class Transport {
   }
 
   restartAt(beat) {
-    if (this.playing && this.source === 'audio') { // seamless enough for audio: just move the playhead
-      this.nextStop = this.stopPoint(beat);
-      this.player.currentTime = Math.max(0, this.beatToTime(beat));
-      this.syncCompanion(true);
-      return;
-    }
     this.halt();
     this.play(beat);
   }
@@ -317,26 +410,36 @@ export class Transport {
     const b = this.currentBeat();
     if (this.loop.on && (b < start || b >= end)) {
       if (this.playing) this.restartAt(start); else this.seek(start);
-    } else if (this.playing && this.source === 'synth') {
-      this.restartAt(b); // re-schedule to the new loop end
     } else if (this.playing) {
-      this.nextStop = this.stopPoint(b);
+      this.restartAt(b); // re-schedule to the new loop end
     }
     this.ui();
   }
 
   // --- display
   frame() {
+    if (this.source === 'audio') {
+      this.scheduleAhead();
+      const n = this.nowSeg();
+      if (n && n.seg.final && n.now >= n.seg.when + (n.seg.to - n.seg.from)) { this.finished(); return; }
+    }
     const b = this.currentBeat();
-    if (this.nextStop && b >= this.nextStop.beat) {
+    if (this.source === 'synth' && this.nextStop && b >= this.nextStop.beat) {
       this.ended();
-      // For the transcription, play() starts a fresh frame loop.
-      if (!this.playing || this.source === 'synth') return;
+      return; // play() starts a fresh frame loop
     }
     this.follower.update(b);
     this.showTime(b);
-    if (this.source === 'audio') this.syncCompanion();
     this.raf = requestAnimationFrame(() => this.frame());
+  }
+
+  /** Played to the end: back to the start. */
+  finished() {
+    this.halt();
+    this.cursor = 0;
+    this.passes.clear();
+    this.follower.clear();
+    this.showTime(0);
   }
 
   showTime(b) {

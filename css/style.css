@@ -171,6 +171,7 @@ button.btn.small, a.btn.small { padding: 5px 9px; font-size: 0.85rem; }
 .headphones { background: #fff7e0; border: 1px solid #f0d58a; border-radius: 8px; padding: 8px 10px; }
 #view-score.jam.has-melody #edit-btn { display: revert !important; }
 #view-score.jam.has-melody #melody-btn { display: none !important; }
+#view-score.shared #export-audio { display: none; }
 body.recording-over .toolbar, body.recording-over #melody-card, body.recording-over #chord-grid { opacity: 0.4; pointer-events: none; }
 body.recording-over #transport { opacity: 0.4; pointer-events: none; }
 .cg-beat.pending { color: var(--accent); font-style: italic; }

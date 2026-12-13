@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { deleteBars, insertBars, keepBars, setChordAt, withTempo, deleteSpecBars, insertSpecBars } from '../js/bars.js';
+import { deleteBars, insertBars, keepBars, setChordAt, withTempo, deleteSpecBars, insertSpecBars, repeatSpec } from '../js/bars.js';
+import { jamScore } from '../js/progressions.js';
 
 // 4 bars of 4/4: C | F | G (with a note ringing over into bar 4) | C
 const base = () => ({
@@ -67,4 +68,23 @@ test('blank-page recipe: bars out and in', () => {
   assert.deepEqual(deleteSpecBars(spec, 4, 1, 1), { bars: 3, edits: { 0: 'C', 4: 'G7', 8: 'C' } });
   assert.deepEqual(deleteSpecBars({ bars: 4, edits: { 0: 'C', 4: 'F' } }, 4, 1, 2), { bars: 2, edits: { 0: 'C', 4: 'F' } }, 'F carries on');
   assert.deepEqual(insertSpecBars(spec, 4, 1), { bars: 5, edits: { 0: 'C', 8: 'F', 10: 'Dm', 12: 'G7', 16: 'C' } });
+});
+
+test('a track repeated as one longer track sounds like looping it', () => {
+  const chordAt = (sc, beat) => {
+    const c = sc.chords.find((x) => beat >= x.start && beat < x.start + x.dur);
+    return c ? `${c.root}:${c.quality}:${c.bass ?? ''}` : 'none';
+  };
+  const specs = [
+    { progression: 'pop-axis', tonic: 2, tempo: 100, bars: 8, drums: true, bass: true, chords: true, countIn: false, seed: 1, edits: { 13: 'Em7' } },
+    { progression: 'blues-12', tonic: 9, tempo: 90, bars: 6, drums: true, bass: true, chords: true, countIn: true, seed: 2, edits: {} },
+    { progression: null, tonic: 0, mode: 'major', beats: 3, feel: 'waltz', tempo: 120, bars: 4, drums: true, bass: true, chords: true, countIn: false, seed: 3, edits: { 3: 'F', 7: 'G/B' } },
+  ];
+  for (const spec of specs) {
+    const one = jamScore(spec), three = jamScore(repeatSpec(spec, 3));
+    const T = one.measures * one.beatsPerBar;
+    assert.equal(three.measures, one.measures * 3);
+    for (let b = 0; b < 3 * T; b++) assert.equal(chordAt(three, b), chordAt(one, b % T), `${spec.progression} beat ${b}`);
+  }
+  assert.equal(repeatSpec(specs[0], 1), specs[0]);
 });

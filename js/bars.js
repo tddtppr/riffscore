@@ -2,6 +2,9 @@
 // and put a chord on any beat. Used by compositions (scores without a
 // recording behind them) and by blank-page backing tracks.
 
+import { chordName } from './theory.js';
+import { jamScore, specBeats, specProgression, progressionBars } from './progressions.js';
+
 const EPS = 1e-6;
 const same = (a, b) => a.root === b.root && a.quality === b.quality && (a.bass ?? -1) === (b.bass ?? -1);
 
@@ -127,4 +130,40 @@ export function insertSpecBars(spec, M, at, count = 1) {
     edits[beat >= at * M ? beat + count * M : beat] = name;
   }
   return { ...spec, bars: Math.min(128, spec.bars + count), edits };
+}
+
+/**
+ * A backing-track spec played `times` times over, as one longer track that
+ * sounds the same as looping it (used when a melody is recorded while the track
+ * goes round). Standard progressions that fill whole passes of their pattern
+ * cycle on by themselves; otherwise every chord of the later passes is written
+ * out, so nothing shifts.
+ */
+export function repeatSpec(spec, times) {
+  times = Math.max(1, Math.floor(times));
+  if (times === 1) return spec;
+  const M = specBeats(spec), T = spec.bars * M;
+  const prog = specProgression(spec), patternBars = prog.bars ? progressionBars(prog).length : 0;
+  const edits = {};
+  const cycles = patternBars && spec.bars % patternBars === 0;
+  if (cycles) {
+    for (const [b, name] of Object.entries(spec.edits || {})) for (let k = 0; k < times; k++) edits[Number(b) + k * T] = name;
+  } else {
+    const sc = jamScore(spec);
+    const at = (beat) => sc.chords.find((c) => beat >= c.start && beat < c.start + c.dur);
+    for (const [b, name] of Object.entries(spec.edits || {})) edits[b] = name;
+    // Write out every chord change of the first pass, and every place the
+    // longer track's own pattern would start a chord, so the pattern can't
+    // carry on differently from what was heard.
+    const pattern = patternBars ? progressionBars(prog) : [];
+    for (let k = 1; k < times; k++) {
+      const beats = new Set(sc.chords.map((c) => c.start));
+      for (let bar = 0; bar < spec.bars && pattern.length; bar++) {
+        const p = pattern[(bar + k * spec.bars) % pattern.length];
+        p.forEach((_, i) => beats.add(bar * M + (i * M) / p.length));
+      }
+      for (const b of beats) { const c = at(b); if (c) edits[b + k * T] = chordName(c, sc.key.fifths); }
+    }
+  }
+  return { ...spec, bars: spec.bars * times, edits };
 }

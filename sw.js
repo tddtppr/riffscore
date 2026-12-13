@@ -1,7 +1,7 @@
 // Offline support. App files are fetched from the network first, so a new
 // version shows up on the next load, and the cache is only used when offline.
 // Instrument samples never change, so they're served straight from the cache.
-const CACHE = 'riffscore-v24';
+const CACHE = 'riffscore-v25';
 const SHELL = [
   './', 'index.html', 'privacy.html', 'stats.html', 'manifest.webmanifest', 'css/style.css',
   'js/config.js', 'js/diagnostics.js', 'js/feedback.js', 'js/backup.js', 'js/stats.js', 'js/progressions.js', 'js/backing.js', 'js/sound.js', 'js/tab.js', 'js/share.js', 'js/bars.js',

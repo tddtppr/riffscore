@@ -8,7 +8,11 @@ import { mod12, bassPc } from './theory.js';
 
 let ctx = null;
 export function audioContext() {
-  if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
+  if (!ctx) {
+    // iOS: play like a music app, even with the ringer switch on silent.
+    try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch { /* older Safari */ }
+    ctx = new (window.AudioContext || window.webkitAudioContext)();
+  }
   if (ctx.state === 'suspended') ctx.resume();
   return ctx;
 }
@@ -192,13 +196,16 @@ async function pcmRecorder(ac, src) {
  * speakers the microphone hears the track too.
  *
  * `clickBeats` count-in clicks (every `spb` s) come before the track starts.
+ * `loop` {start, end} (s of the track): go round that part until stopped, so a
+ * melody can carry on for as many passes as the player likes.
  * Resolves (once the track has started playing) to
  *   {stop(): Promise<result|null>, cancel(), ended: Promise, trackStart}
- * where result = {samples, sampleRate, start, latency}: `start` is the time in
- * the backing track (s) at the recording's first sample, latency included.
+ * where result = {samples, sampleRate, start, end, latency}: `start` is the time
+ * in the backing track (s) at the recording's first sample, latency included;
+ * `end` is the track time heard when Stop was pressed (counted on through loops).
  * onTick(trackTime) is called every animation frame with what you hear now.
  */
-export async function recordOver(track, { clickBeats = 0, spb = 0.5, beatsPerBar = 4, onLevel, onCount, onTick } = {}) {
+export async function recordOver(track, { clickBeats = 0, spb = 0.5, beatsPerBar = 4, loop = null, onLevel, onCount, onTick } = {}) {
   const ac = audioContext();
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
     throw new Error(window.isSecureContext ? "this browser doesn't offer microphone access" : 'the microphone needs a secure (https) connection');
@@ -249,6 +256,7 @@ export async function recordOver(track, { clickBeats = 0, spb = 0.5, beatsPerBar
   const trackStart = t0 + clickBeats * spb;
   const player = ac.createBufferSource();
   player.buffer = buf;
+  if (loop) { player.loop = true; player.loopStart = loop.start; player.loopEnd = loop.end; }
   player.connect(out);
   player.start(trackStart);
   const ended = new Promise((resolve) => { player.onended = resolve; });
@@ -286,11 +294,12 @@ export async function recordOver(track, { clickBeats = 0, spb = 0.5, beatsPerBar
     ended,
     cancel: () => { finish(); },
     stop: async () => {
+      const end = ac.currentTime - outLat - trackStart;
       if (!finish() || first < 0) return null;
       const samples = new Float32Array(chunks.reduce((n, c) => n + c.length, 0));
       let at = 0;
       for (const c of chunks) { samples.set(c, at); at += c.length; }
-      return { samples, sampleRate: ac.sampleRate, start: first / ac.sampleRate - trackStart - latency, latency };
+      return { samples, sampleRate: ac.sampleRate, start: first / ac.sampleRate - trackStart - latency, end, latency };
     },
   };
 }
