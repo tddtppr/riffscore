@@ -13,7 +13,7 @@ DAILY_LIMIT = "100"
 
 [[kv_namespaces]]
 binding = "FEEDBACK_KV"
-id = "REPLACE_WITH_KV_NAMESPACE_ID" # from: npx wrangler kv namespace create FEEDBACK_KV
+id = "667d748a62414332b3e24884bac0a9ff" # from: npx wrangler kv namespace create FEEDBACK_KV
 
 [[r2_buckets]]
 binding = "FEEDBACK_FILES"
@@ -24,7 +24,7 @@ bucket_name = "riffscore-feedback"
 [[d1_databases]]
 binding = "STATS_DB"
 database_name = "riffscore-stats"
-database_id = "REPLACE_WITH_D1_DATABASE_ID"
+database_id = "c5253964-e4bd-42de-ab24-c90c9026da7a"
 
 # Shortly after midnight UTC, delete the previous day's statistics salt and hashes.
 [triggers]
