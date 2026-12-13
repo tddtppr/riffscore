@@ -39,12 +39,26 @@ export const CHORD_QUALITIES = [
   { id: '5', intervals: [0, 7], xml: 'power', bias: -0.07 },
   // Not guessed from recordings (too easily confused with m and dim); for picking by hand and backing tracks.
   { id: 'm7b5', intervals: [0, 3, 6, 10], xml: 'half-diminished', bias: -0.06, detect: false },
+  // Extended chords, also for picking by hand only.
+  { id: '9', intervals: [0, 4, 7, 10, 14], xml: 'dominant-ninth', bias: -0.06, detect: false },
+  { id: 'maj9', intervals: [0, 4, 7, 11, 14], xml: 'major-ninth', bias: -0.06, detect: false },
+  { id: 'm9', intervals: [0, 3, 7, 10, 14], xml: 'minor-ninth', bias: -0.06, detect: false },
+  { id: '13', intervals: [0, 4, 7, 10, 14, 21], xml: 'dominant-13th', bias: -0.06, detect: false },
+  { id: 'maj13', intervals: [0, 4, 7, 11, 14, 21], xml: 'major-13th', bias: -0.06, detect: false },
+  { id: 'm13', intervals: [0, 3, 7, 10, 14, 21], xml: 'minor-13th', bias: -0.06, detect: false },
 ];
 export const QUALITY_BY_ID = Object.fromEntries(CHORD_QUALITIES.map((q) => [q.id, q]));
 
+/** Does a chord have a bass note other than its root (a slash chord such as F/A)? */
+export const hasBass = (chord) => chord && chord.bass != null && chord.bass >= 0 && mod12(chord.bass) !== mod12(chord.root);
+
+/** The pitch class to put in the bass: the slash note, or the root. */
+export const bassPc = (chord) => (hasBass(chord) ? chord.bass : chord.root);
+
 export function chordName(chord, fifths = 0) {
   if (!chord || chord.root < 0) return 'N.C.';
-  return pcName(chord.root, fifths) + (chord.quality === 'm7b5' ? 'm7♭5' : chord.quality);
+  const name = pcName(chord.root, fifths) + (chord.quality === 'm7b5' ? 'm7♭5' : chord.quality);
+  return hasBass(chord) ? `${name}/${pcName(chord.bass, fifths)}` : name;
 }
 
 const QUALITY_ALIASES = {
@@ -57,11 +71,21 @@ const QUALITY_ALIASES = {
   sus4: 'sus4', sus: 'sus4',
   '5': '5',
   m7b5: 'm7b5', 'm7♭5': 'm7b5', ø: 'm7b5', ø7: 'm7b5', '-7b5': 'm7b5',
+  '9': '9', dom9: '9', maj9: 'maj9', M9: 'maj9', 'Δ9': 'maj9', m9: 'm9', min9: 'm9', '-9': 'm9',
+  '13': '13', dom13: '13', maj13: 'maj13', M13: 'maj13', 'Δ13': 'maj13', m13: 'm13', min13: 'm13', '-13': 'm13',
 };
 
-/** Parse "F#m7", "Bb", "N.C." → {root, quality} or null if unrecognised. */
+/** Parse "F#m7", "Bb", "F/A", "N.C." → {root, quality[, bass]} or null if unrecognised. */
 export function parseChord(str) {
-  const s = String(str).trim();
+  const whole = String(str).trim();
+  const slash = whole.match(/^(.+)\/([A-Ga-g])([#b♯♭]?)$/);
+  if (slash) {
+    const c = parseChord(slash[1]);
+    if (!c || c.root < 0) return null;
+    const pc = mod12(PC_SHARP.indexOf(slash[2].toUpperCase()) + (/[#♯]/.test(slash[3]) ? 1 : /[b♭]/.test(slash[3]) ? -1 : 0));
+    return pc === c.root ? c : { ...c, bass: pc };
+  }
+  const s = whole;
   if (/^(n\.?c\.?|n|-|none)?$/i.test(s)) return { root: -1, quality: '' };
   const m = s.match(/^([A-Ga-g])([#b♯♭]?)(.*)$/);
   if (!m) return null;

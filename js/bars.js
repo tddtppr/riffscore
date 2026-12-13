@@ -3,7 +3,7 @@
 // recording behind them) and by blank-page backing tracks.
 
 const EPS = 1e-6;
-const same = (a, b) => a.root === b.root && a.quality === b.quality;
+const same = (a, b) => a.root === b.root && a.quality === b.quality && (a.bass ?? -1) === (b.bass ?? -1);
 
 /** Join neighbouring chords that are the same, and drop empty ones. */
 function tidy(chords) {
@@ -69,15 +69,17 @@ export function keepBars(score, a, z) {
 export function setChordAt(score, beat, chord) {
   const chords = score.chords.map((c) => ({ ...c }));
   const cur = chords.find((c) => beat >= c.start - EPS && beat < c.start + c.dur - EPS);
-  if (cur && Math.abs(cur.start - beat) < EPS) Object.assign(cur, { root: chord.root, quality: chord.quality, edited: true });
+  const put = { root: chord.root, quality: chord.quality, bass: chord.bass != null && chord.bass !== chord.root ? chord.bass : undefined, edited: true };
+  if (put.bass === undefined) delete put.bass;
+  if (cur && Math.abs(cur.start - beat) < EPS) { delete cur.bass; Object.assign(cur, put); }
   else if (cur) {
     const end = cur.start + cur.dur;
     cur.dur = beat - cur.start;
-    chords.push({ start: beat, dur: end - beat, root: chord.root, quality: chord.quality, edited: true });
+    chords.push({ start: beat, dur: end - beat, ...put });
   } else {
     const total = score.measures * score.beatsPerBar;
     const next = chords.filter((c) => c.start > beat).sort((x, y) => x.start - y.start)[0];
-    chords.push({ start: beat, dur: (next ? next.start : total) - beat, root: chord.root, quality: chord.quality, edited: true });
+    chords.push({ start: beat, dur: (next ? next.start : total) - beat, ...put });
   }
   return { ...score, chords: tidy(chords) };
 }

@@ -30,7 +30,7 @@ export function packScore(sc) {
     tp: sc.tempo, b: sc.beatsPerBar, kt: sc.key.tonic, km: sc.key.mode, m: sc.measures,
     i: sc.instrument, c: sc.clef, x: sc.transpose || 0,
     r: (sc.repeats || []).map((r) => [r.start, r.end, r.times]),
-    ch: sc.chords.map((c) => [r3(c.start), r3(c.dur), c.root, c.quality]),
+    ch: sc.chords.map((c) => (c.bass != null && c.bass !== c.root ? [r3(c.start), r3(c.dur), c.root, c.quality, c.bass] : [r3(c.start), r3(c.dur), c.root, c.quality])),
     n: sc.notes.map((n) => [n.midi, r3(n.start), r3(n.dur)]),
   };
 }
@@ -43,7 +43,7 @@ export function unpackScore(p) {
   const list = (a) => (Array.isArray(a) ? a.slice(0, 20000) : []);
   const notes = list(p.n).filter((n) => Array.isArray(n) && num(n[0], 0, 127) && num(n[1], 0, total) && num(n[2], 0.01, total)).map(([midi, start, dur]) => ({ midi, start, dur }));
   const chords = list(p.ch).filter((c) => Array.isArray(c) && num(c[0], 0, total) && num(c[1], 0.01, total) && num(c[2], -1, 11) && Object.hasOwn(QUALITY_BY_ID, c[3] || ''))
-    .map(([start, dur, root, quality]) => ({ start, dur, root, quality: quality || '' }));
+    .map(([start, dur, root, quality, bass]) => ({ start, dur, root, quality: quality || '', ...(num(bass, 0, 11) && root >= 0 ? { bass } : {}) }));
   const repeats = list(p.r).filter((r) => Array.isArray(r) && num(r[0], 0, bars - 1) && num(r[1], r[0], bars - 1) && num(r[2], 2, 8)).map(([start, end, times]) => ({ start, end, times }));
   return {
     tempo,

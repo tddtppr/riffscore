@@ -126,6 +126,7 @@ test('guitar shapes contain exactly the chord tones, root in the bass', async ()
       for (const pc of pcs) assert.ok(want.has(pc), `${root}${q.id}: stray note in ${sh.frets}`);
       for (const iv of q.intervals) {
         if (iv === 7 && q.intervals.length >= 4) continue;
+        if (iv === 14 && q.intervals.includes(21)) continue; // 13th chords on guitar usually leave out the 9th
         assert.ok(pcs.has((root + iv) % 12), `${root}${q.id}: missing ${iv} in ${sh.frets}`);
       }
       assert.equal(Math.min(...pitches) % 12, root, `root in bass for ${root}${q.id}: ${sh.frets}`);

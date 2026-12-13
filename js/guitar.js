@@ -27,9 +27,35 @@ const A_SHAPE = {
 
 const NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 
+// Extended chords: frets relative to the root's fret on the low E (root 6) or A (root 5)
+// string; null = muted. Offsets may be negative (a finger below the root).
+const EXTENDED = {
+  '9': [{ string: 5, rel: [null, 0, -1, 0, 0, 0] }, { string: 6, rel: [0, -1, 0, -1, 0, 0] }], // x32333, 323233
+  maj9: [{ string: 5, rel: [null, 0, -1, 1, 0, 0] }, { string: 6, rel: [0, -1, 1, -1, 0, null] }], // x32433
+  m9: [{ string: 5, rel: [null, 0, -2, 0, 0, 0] }, { string: 6, rel: [0, null, 0, 0, 0, 2] }], // x31333
+  '13': [{ string: 5, rel: [null, 0, -1, 0, 0, 2] }, { string: 6, rel: [0, null, 0, 1, 2, null] }], // x32335, 3x345x
+  maj13: [{ string: 5, rel: [null, 0, -1, 1, 0, 2] }, { string: 6, rel: [0, null, 1, 1, 2, null] }], // x32435
+  m13: [{ string: 5, rel: [null, 0, -2, 0, 0, 2] }, { string: 6, rel: [0, null, 0, 0, 2, null] }], // x31335
+};
+
+function extendedShape(root, quality) {
+  const cands = [];
+  for (const { string, rel } of EXTENDED[quality]) {
+    const open = string === 6 ? 40 : 45;
+    for (const f of [mod12(root - open), mod12(root - open) + 12]) {
+      if (rel.some((v) => v != null && v + f < 0)) continue; // a finger below the nut: try an octave up
+      const frets = rel.map((v) => (v == null ? -1 : v + f));
+      if (Math.max(...frets) <= 15) { cands.push({ frets, barre: 0, at: f }); break; }
+    }
+  }
+  cands.sort((a, b) => a.at - b.at);
+  return cands.length ? { frets: cands[0].frets, barre: 0 } : null;
+}
+
 /** A playable shape for a chord: {frets, barre} where barre is a fret number or 0. */
 export function guitarShape(root, quality) {
   if (root < 0) return null;
+  if (EXTENDED[quality]) return extendedShape(root, quality);
   const open = OPEN[`${NAMES[mod12(root)]}:${quality}`];
   if (open) return { frets: open, barre: 0 };
   const cands = [];

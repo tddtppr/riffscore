@@ -76,6 +76,23 @@ export class ScoreFollower {
     }
   }
 
+  /** Outline bars [a, z] as the bar selection (Bars mode); null clears it. */
+  setSelection(range) {
+    if (!this.svg) return;
+    this.svg.querySelectorAll('.bar-sel').forEach((el) => el.remove());
+    if (!range) return;
+    const ns = 'http://www.w3.org/2000/svg';
+    for (const b of this.boxes) {
+      if (b.m < range[0] || b.m > range[1]) continue;
+      const r = document.createElementNS(ns, 'rect');
+      r.setAttribute('class', 'bar-sel');
+      r.setAttribute('x', b.x - 12); r.setAttribute('width', b.w + 20);
+      r.setAttribute('y', b.top - 20); r.setAttribute('height', (b.bottom || b.top + 4 * SP) - b.top + 36);
+      r.setAttribute('rx', 4);
+      this.svg.insertBefore(r, this.svg.firstChild);
+    }
+  }
+
   /** Nearest bar to a screen point: {box, x, y} in SVG units, or null if off the staves. */
   pointAt(clientX, clientY) {
     if (!this.svg) return null;

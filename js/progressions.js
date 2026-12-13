@@ -112,7 +112,7 @@ export const isCompose = (spec) => !spec.progression;
 /** Beats in a bar for a spec (standard progressions are all in 4/4). */
 export const specBeats = (spec) => (isCompose(spec) && Number(spec.beats) === 3 ? 3 : 4);
 
-const sameChord = (a, b) => a.root === b.root && a.quality === b.quality;
+const sameChord = (a, b) => a.root === b.root && a.quality === b.quality && (a.bass ?? -1) === (b.bass ?? -1);
 
 /**
  * Lay a progression out over `bars` bars in a key (cycling the pattern), as a
@@ -143,7 +143,7 @@ export function jamScore(spec) {
     if (!next) { if (last) last.dur += 1; continue; }
     // Repeated chords of the progression run on as one; hand-picked ones stay marked.
     if (last && !picked && !last.edited && sameChord(last, next)) { last.dur += 1; continue; }
-    chords.push({ start: beat, dur: 1, root: next.root, quality: next.quality, ...(picked ? { edited: true } : {}) });
+    chords.push({ start: beat, dur: 1, root: next.root, quality: next.quality, ...(next.bass != null ? { bass: next.bass } : {}), ...(picked ? { edited: true } : {}) });
   }
   const spb = 60 / spec.tempo, lead = spec.countIn ? COUNT_IN_BARS * beats * spb : 0;
   return {

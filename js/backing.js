@@ -5,7 +5,7 @@
 
 import { audioContext, encodeWav } from './audio.js';
 import { loadSamples, playSample } from './sampler.js';
-import { QUALITY_BY_ID, mod12 } from './theory.js';
+import { QUALITY_BY_ID, mod12, bassPc } from './theory.js';
 import { fullVoicing, upperVoicing, pan, sendToReverb } from './sound.js';
 
 const RATE = 32000;
@@ -70,19 +70,19 @@ export function bassLine(score, feel, rand) {
   for (let bar = 0; bar < score.measures; bar++) {
     const b0 = bar * BEATS;
     barStart = b0;
-    const rootAt = (p) => at(b0 + p).root;
+    const rootAt = (p) => bassPc(at(b0 + p)); // the slash note for F/A
     switch (feel.bass) {
       case 'eighths': for (const p of E8) push(b0 + p, 0.45, rootAt(p)); break;
       case 'pop': push(b0, 1.4, rootAt(0)); push(b0 + 1.5, 0.45, rootAt(1.5)); push(b0 + 2, 1.4, rootAt(2)); push(b0 + 3.5, 0.45, rootAt(3.5)); break;
       case 'half': push(b0, 1.9, rootAt(0)); push(b0 + 2, 1.9, rootAt(2)); break;
-      case 'rootfifth': for (const p of [0, 2]) { const c = at(b0 + p); const fifth = p === 2 && c.start < b0 + 2; push(b0 + p, 0.9, c.root + (fifth ? 7 : 0)); } break;
-      case 'bossa': for (const p of [0, 2]) { const c = at(b0 + p); push(b0 + p, 1.4, c.root); push(b0 + p + 1.5, 0.45, c.root + 7); } break;
-      case 'tumbao': { const c = at(b0 + 1.5), n = at(b0 + 4 < total ? b0 + 4 : b0 + 3); push(b0 + 1.5, 1.4, c.root + 7); push(b0 + 3, 1, n.root); break; }
+      case 'rootfifth': for (const p of [0, 2]) { const c = at(b0 + p); const fifth = p === 2 && c.start < b0 + 2; push(b0 + p, 0.9, fifth ? c.root + 7 : bassPc(c)); } break;
+      case 'bossa': for (const p of [0, 2]) { const c = at(b0 + p); push(b0 + p, 1.4, bassPc(c)); push(b0 + p + 1.5, 0.45, c.root + 7); } break;
+      case 'tumbao': { const c = at(b0 + 1.5), n = at(b0 + 4 < total ? b0 + 4 : b0 + 3); push(b0 + 1.5, 1.4, c.root + 7); push(b0 + 3, 1, bassPc(n)); break; }
       case 'funk': { // root, syncopated root, octave pop, then root, 7th and 5th
         push(b0, 0.4, rootAt(0)); push(b0 + 0.75, 0.2, rootAt(0.75));
         const low = prev; if (at(b0 + 1.5).root >= 0) out.push({ beat: b0 + 1.5, dur: 0.2, midi: low + 12 });
         const c = at(b0 + 3), seventh = tones(c).includes(10) ? 10 : 7;
-        push(b0 + 2.5, 0.4, rootAt(2.5)); push(b0 + 3.25, 0.2, c.root + seventh); push(b0 + 3.5, 0.3, rootAt(3.5) + 7);
+        push(b0 + 2.5, 0.4, rootAt(2.5)); push(b0 + 3.25, 0.2, c.root + seventh); push(b0 + 3.5, 0.3, at(b0 + 3.5).root + 7);
         break;
       }
       case 'boogie': {
@@ -90,19 +90,19 @@ export function bassLine(score, feel, rand) {
         const c = at(b0), iv = tones(c), third = iv.includes(3) ? 3 : 4;
         const up = (bar - Math.floor(c.start / BEATS)) % 2 === 0;
         const steps = up ? [0, third, 7, 9] : [10, 9, 7, third];
-        steps.forEach((s, i) => push(b0 + i, 0.9, at(b0 + i).root + s));
+        steps.forEach((s, i) => push(b0 + i, 0.9, i === 0 && s === 0 ? bassPc(at(b0)) : at(b0 + i).root + s));
         break;
       }
-      case 'waltz': { const c = at(b0); push(b0, 0.95, c.root + (bar % 2 && c.start < b0 ? 7 : 0)); break; }
+      case 'waltz': { const c = at(b0); push(b0, 0.95, bar % 2 && c.start < b0 ? c.root + 7 : bassPc(c)); break; }
       case 'walk':
       default: {
         for (let i = 0; i < BEATS; i++) {
           const b = b0 + i, c = at(b), next = b + 1 < total ? at(b + 1) : score.chords[0];
           const changeNext = next !== c || b + 1 >= total;
           if (c.root < 0) continue;
-          if (b === c.start) { push(b, 0.95, c.root); continue; }
+          if (b === c.start) { push(b, 0.95, bassPc(c)); continue; }
           if (changeNext && next.root >= 0) { // approach the next root by a half step from above or below
-            const target = bassNote(next.root, prev);
+            const target = bassNote(bassPc(next), prev);
             out.push({ beat: b, dur: 0.95, midi: target + (rand() < 0.5 ? -1 : 1) });
             prev = target;
             continue;

@@ -69,7 +69,6 @@ const transport = new Transport({
   showDiagrams: () => $('diagrams-on').checked,
   toast,
   onMakeRepeat: (a, z) => addRepeat(a, z),
-  onLoopUi: (loop) => updateBarTools(loop),
 });
 
 // Keep the page's bottom padding in step with the playback bar's height.
@@ -492,6 +491,7 @@ async function makeJam(spec, { keep = false } = {}) {
 
 async function openJam(blob, { settings, id = null, created = 0, title = '', save = false, keepLoop = false }) {
   await flushSave();
+  if (!keepLoop) setBarsMode(false); // the same take re-rendered keeps Bars mode on
   transport.halt();
   setEditing(false);
   $('trim-note').hidden = true;
@@ -577,6 +577,7 @@ async function loadBlob(blob, { metronome = null, title = '', settings = null, i
   await flushSave();
   if (settings && settings.jam) { openJam(blob, { title, settings, id, created }); return; }
   if (settings && settings.shared) { openSharedScore({ title, settings, id, created }); return; }
+  setBarsMode(false);
   setJamMode(false);
   setSharedMode(false);
   setChordEditing(false);
@@ -712,6 +713,7 @@ function drawScore() {
     selected: editor.active && !printing ? editor.selected : null, tab: tabTuning(sc),
   });
   follower.refresh(sc.beatsPerBar);
+  renderBarActions();
   if (transport.score === sc) transport.afterRedraw();
 }
 
@@ -867,6 +869,7 @@ $('adjust-btn').addEventListener('click', () => {
 
 // Score taps: chord → picker, anywhere else on a bar → play / set loop.
 $('score').addEventListener('click', async (e) => {
+  if (barsMode) { const bar = follower.barAt(e); if (bar != null) tapBar(bar); return; }
   const el = e.target.closest('.chord');
   if (!el && editor.active) return; // the editor handles taps on the staff
   if (!el && chordEditing && (state.settings.jam || state.settings.shared)) {
@@ -982,6 +985,7 @@ function renderPending() {
 }
 
 function setChordEditing(on) {
+  if (on && barsMode) setBarsMode(false);
   chordEditing = on;
   $('chord-edit-btn').setAttribute('aria-pressed', on);
   $('chord-edit-btn').classList.toggle('primary', on);
@@ -1023,6 +1027,7 @@ function setSharedMode(on) {
 
 async function openSharedScore({ title = '', settings, id = null, created = 0, save = false }) {
   await flushSave();
+  setBarsMode(false);
   transport.halt();
   setEditing(false);
   setChordEditing(false);
@@ -1040,8 +1045,8 @@ async function openSharedScore({ title = '', settings, id = null, created = 0, s
   $('title').value = title || 'Shared score';
   $('tabs-on-s').checked = $('tabs-on').checked;
   $('shared-note').textContent = settings.origin === 'recording'
-    ? 'Composition: an editable copy of your recording (the recording itself stays in your Library). Edit notes and chords, change the tempo, and use ⟲ Loop to pick bars to delete, keep or add after. It plays with built-in sounds.'
-    : "Shared with you. The original recording isn't included, so this plays with built-in sounds. Edit notes and chords, or pick bars with ⟲ Loop to change them.";
+    ? 'Composition: an editable copy of your recording (the recording itself stays in your Library). Edit notes and chords, change the tempo, and press ▦ Bars to delete, keep or add bars. It plays with built-in sounds.'
+    : "Shared with you. The original recording isn't included, so this plays with built-in sounds. Edit notes and chords, or press ▦ Bars to delete, keep or add bars.";
   $('tempo').value = state.score.tempo;
   setSharedMode(true);
   showView('score');
@@ -1083,21 +1088,53 @@ async function makeComposition() {
 }
 $('make-comp').addEventListener('click', makeComposition);
 
-// ---------- Bar tools (on the ⟲ Loop selection) ----------
+// ---------- Bars mode: select bars, then delete, keep or insert ----------
 
-function updateBarTools(loop) {
-  const sc = state.score;
-  if (!sc) return;
-  const spec = state.settings.jam;
-  const editable = state.settings.shared || (spec && isCompose(spec));
-  const recording = !spec && !state.settings.shared;
-  $('bar-tools').hidden = !(editable || recording);
-  const whole = loop.start === 0 && loop.end === sc.measures - 1;
-  $('bars-delete').disabled = whole;
-  $('bars-keep').disabled = whole;
-  $('bars-insert').hidden = !editable;
-  $('bars-delete').title = recording && loop.start > 0 && loop.end < sc.measures - 1
-    ? 'Bars in the middle of a recording can only be deleted from an editable copy' : 'Remove these bars from the score';
+let barsMode = false;
+let barSel = null; // {a, z, anchor, ranged}: selected bars (0-based, inclusive)
+
+/** What bar editing a take allows: 'recording' (trim only), 'edit' (anything), or null. */
+function barsKind() {
+  if (!state.score) return null;
+  if (state.settings.shared || (state.settings.jam && isCompose(state.settings.jam))) return 'edit';
+  if (state.settings.jam) return null; // standard progressions: bars are set with Change…
+  return 'recording';
+}
+
+function setBarsMode(on) {
+  on = on && !!barsKind();
+  if (on) { setEditing(false); setChordEditing(false); if (transport.loop.on) transport.toggleLoop(); }
+  barsMode = on;
+  barSel = null;
+  $('bars-btn').setAttribute('aria-pressed', on);
+  $('bars-btn').classList.toggle('primary', on);
+  document.body.classList.toggle('bars-mode', on);
+  renderBarActions();
+}
+
+function renderBarActions() {
+  $('bars-btn').hidden = !barsKind();
+  $('bar-actions').hidden = !barsMode;
+  follower.setSelection(barsMode && barSel ? [barSel.a, barSel.z] : null);
+  if (!barsMode) return;
+  const sc = state.score, kind = barsKind(), last = sc.measures - 1;
+  const sel = barSel, whole = sel && sel.a === 0 && sel.z === last;
+  $('bar-sel-text').textContent = !sel ? 'Tap a bar to select it, then another to select a range.'
+    : sel.a === sel.z ? `Bar ${sel.a + 1} selected` : `Bars ${sel.a + 1}–${sel.z + 1} selected`;
+  for (const id of ['bars-delete', 'bars-keep', 'bars-before', 'bars-after']) $(id).disabled = !sel;
+  $('bars-delete').disabled = !sel || whole;
+  $('bars-keep').disabled = !sel || whole;
+  $('bars-before').hidden = $('bars-after').hidden = kind !== 'edit';
+  $('bars-delete').title = kind === 'recording' && sel && sel.a > 0 && sel.z < last
+    ? 'Bars in the middle of a recording are deleted from an editable copy' : 'Remove the selected bars';
+}
+
+/** A tap on the score in Bars mode: first tap selects a bar, the next one extends to a range. */
+function tapBar(bar) {
+  if (!barSel || barSel.ranged) barSel = { a: bar, z: bar, anchor: bar, ranged: false };
+  else if (bar === barSel.anchor) barSel = null;
+  else barSel = { a: Math.min(barSel.anchor, bar), z: Math.max(barSel.anchor, bar), anchor: barSel.anchor, ranged: true };
+  renderBarActions();
 }
 
 /** Trim a recording's score to bars a..z (bars counted in the current score). */
@@ -1109,24 +1146,31 @@ function trimRecording(a, z) {
 }
 
 function barsChanged(msg) {
-  if (transport.loop.on) transport.toggleLoop();
+  barSel = null;
+  renderBarActions();
   toast(msg, 3000);
 }
 
+$('bars-btn').addEventListener('click', () => setBarsMode(!barsMode));
+$('bars-done').addEventListener('click', () => setBarsMode(false));
+
 $('bars-delete').addEventListener('click', async () => {
-  const { start: a, end: z } = transport.loop, sc = state.score, last = sc.measures - 1;
+  if (!barSel) return;
+  const { a, z } = barSel, sc = state.score, last = sc.measures - 1;
   const what = a === z ? `Bar ${a + 1}` : `Bars ${a + 1}–${z + 1}`;
   if (state.settings.shared) { updateComposition(deleteBars(sc, a, z)); barsChanged(`${what} deleted.`); return; }
   if (state.settings.jam) { barsChanged(`${what} deleted.`); makeJam(deleteSpecBars(jamSpec(), sc.beatsPerBar, a, z), { keep: true }); return; }
   if (a === 0) { trimRecording(z + 1, last); barsChanged(`${what} trimmed from the start.`); return; }
   if (z === last) { trimRecording(0, a - 1); barsChanged(`${what} trimmed from the end.`); return; }
-  if (!confirm(`${what} are in the middle of the recording, so they can't be cut from it. Make an editable copy (a composition) and delete them there? Your recording stays as it is.`)) return;
+  if (!confirm(`${what} ${a === z ? 'is' : 'are'} in the middle of the recording, so ${a === z ? 'it' : 'they'} can't be cut from it. Make an editable copy (a composition) and delete ${a === z ? 'it' : 'them'} there? Your recording stays as it is.`)) return;
   await makeComposition();
   updateComposition(deleteBars(state.score, a, z));
+  setBarsMode(true);
   barsChanged(`${what} deleted from the composition.`);
 });
 $('bars-keep').addEventListener('click', () => {
-  const { start: a, end: z } = transport.loop, sc = state.score;
+  if (!barSel) return;
+  const { a, z } = barSel, sc = state.score;
   const msg = `Kept bars ${a + 1}–${z + 1}.`;
   if (state.settings.shared) { updateComposition(keepBars(sc, a, z)); barsChanged(msg); return; }
   if (state.settings.jam) {
@@ -1138,11 +1182,13 @@ $('bars-keep').addEventListener('click', () => {
   trimRecording(a, z);
   barsChanged(msg);
 });
-$('bars-insert').addEventListener('click', () => {
-  const { end: z } = transport.loop, sc = state.score;
-  if (state.settings.shared) { updateComposition(insertBars(sc, z + 1)); barsChanged(`Empty bar added after bar ${z + 1}.`); return; }
-  if (state.settings.jam) { barsChanged(`Empty bar added after bar ${z + 1}.`); makeJam(insertSpecBars(jamSpec(), sc.beatsPerBar, z + 1), { keep: true }); }
-});
+function insertBar(at, msg) {
+  const sc = state.score;
+  if (state.settings.shared) { updateComposition(insertBars(sc, at)); barsChanged(msg); return; }
+  if (state.settings.jam) { barsChanged(msg); makeJam(insertSpecBars(jamSpec(), sc.beatsPerBar, at), { keep: true }); }
+}
+$('bars-before').addEventListener('click', () => barSel && insertBar(barSel.a, `Empty bar added before bar ${barSel.a + 1}.`));
+$('bars-after').addEventListener('click', () => barSel && insertBar(barSel.z + 1, `Empty bar added after bar ${barSel.z + 1}.`));
 
 $('tabs-on-s').addEventListener('change', () => { $('tabs-on').checked = $('tabs-on-s').checked; $('tabs-on').dispatchEvent(new Event('change')); });
 
@@ -1233,6 +1279,7 @@ openShareLink();
 // ---------- Note editor ----------
 
 function setEditing(on) {
+  if (on && barsMode) setBarsMode(false);
   if (on === editor.active) return;
   if (on) {
     transport.pause();

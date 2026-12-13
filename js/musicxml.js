@@ -1,7 +1,7 @@
 // MusicXML 4.0 (partwise) export. Opens in MuseScore, Finale, Sibelius, Dorico, etc.
 
 import { DIV, layoutMeasures } from './score.js';
-import { QUALITY_BY_ID, spell, pcName, INSTRUMENTS } from './theory.js';
+import { QUALITY_BY_ID, spell, pcName, INSTRUMENTS, hasBass } from './theory.js';
 import { scoreTab } from './tab.js';
 
 const esc = (s) => String(s).replace(/[<>&"']/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', "'": '&apos;' })[c]);
@@ -12,6 +12,10 @@ function harmonyXml(chord, fifths, offset) {
   let x = '<harmony><root><root-step>' + name[0] + '</root-step>';
   if (name.length > 1) x += `<root-alter>${name[1] === '#' ? 1 : -1}</root-alter>`;
   x += `</root><kind text="${esc(chord.quality)}">${q.xml}</kind>`;
+  if (hasBass(chord)) {
+    const b = pcName(chord.bass, fifths);
+    x += `<bass><bass-step>${b[0]}</bass-step>` + (b.length > 1 ? `<bass-alter>${b[1] === '#' ? 1 : -1}</bass-alter>` : '') + '</bass>';
+  }
   if (offset) x += `<offset>${offset}</offset>`;
   return x + '</harmony>';
 }

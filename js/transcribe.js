@@ -510,7 +510,7 @@ export function transcribe(F, options = {}) {
     const edit = opts.chordEdits && opts.chordEdits[c.start];
     if (edit) {
       const p = parseChord(edit);
-      if (p) { c.root = p.root; c.quality = p.quality; c.edited = true; }
+      if (p) { c.root = p.root; c.quality = p.quality; if (p.bass != null) c.bass = p.bass; c.edited = true; }
     }
   }
 

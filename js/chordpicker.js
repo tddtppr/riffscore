@@ -4,7 +4,10 @@ import { CHORD_QUALITIES, chordName, pcName } from './theory.js';
 import { guitarShape, diagramSvg } from './guitar.js';
 
 const $ = (id) => document.getElementById(id);
-const QUALITY_LABEL = { '': 'maj', m: 'm', '7': '7', maj7: 'maj7', m7: 'm7', dim: 'dim', sus4: 'sus4', '5': '5', m7b5: 'm7♭5' };
+const QUALITY_LABEL = {
+  '': 'maj', m: 'm', '7': '7', maj7: 'maj7', m7: 'm7', dim: 'dim', sus4: 'sus4', '5': '5', m7b5: 'm7♭5',
+  '9': '9', maj9: 'maj9', m9: 'm9', '13': '13', maj13: 'maj13', m13: 'm13',
+};
 
 /**
  * Open the picker. Resolves to {root, quality} to apply, 'reset' to restore the
@@ -17,6 +20,7 @@ export function pickChord({ chord, fifths, edited, bar, where = '', keyChords = 
   let root = chord.root >= 0 ? chord.root : 0;
   let quality = chord.root >= 0 ? chord.quality : '';
   let noChord = chord.root < 0;
+  let bass = chord.root >= 0 && chord.bass != null && chord.bass !== chord.root ? chord.bass : null; // null = the root
 
   const roots = $('cp-roots'), quals = $('cp-quals');
   roots.innerHTML = '';
@@ -33,6 +37,14 @@ export function pickChord({ chord, fifths, edited, bar, where = '', keyChords = 
     b.dataset.q = q.id;
     quals.append(b);
   }
+  const bassRow = $('cp-bass');
+  bassRow.innerHTML = '';
+  for (const pc of [null, ...Array.from({ length: 12 }, (_, i) => i)]) {
+    const b = Object.assign(document.createElement('button'), { type: 'button', className: 'chip', textContent: pc == null ? 'Root' : pcName(pc, fifths) });
+    b.dataset.pc = pc == null ? '' : pc;
+    b.onclick = () => { bass = pc; noChord = false; update(); };
+    bassRow.append(b);
+  }
   const nc = $('cp-nc');
   nc.onclick = () => { noChord = true; update(); };
   $('cp-reset').hidden = !edited;
@@ -45,29 +57,34 @@ export function pickChord({ chord, fifths, edited, bar, where = '', keyChords = 
     const b = Object.assign(document.createElement('button'), { type: 'button', className: 'chip kc' });
     b.innerHTML = `${chordName(kc, fifths)}<small>${kc.numeral}</small>`;
     b.dataset.pc = kc.root; b.dataset.q = kc.quality;
-    b.onclick = () => { root = kc.root; quality = kc.quality; noChord = false; update(); };
+    b.onclick = () => { root = kc.root; quality = kc.quality; bass = null; noChord = false; update(); };
     // Double-tap a key chord to apply it straight away.
-    b.ondblclick = () => { root = kc.root; quality = kc.quality; noChord = false; dlg.close('ok'); };
+    b.ondblclick = () => { root = kc.root; quality = kc.quality; bass = null; noChord = false; dlg.close('ok'); };
     keyRow.append(b);
   }
 
   function update() {
-    const c = noChord ? { root: -1, quality: '' } : { root, quality };
+    const c = noChord ? { root: -1, quality: '' } : current();
     $('cp-name').textContent = chordName(c, fifths);
     roots.querySelectorAll('button').forEach((b) => b.classList.toggle('active', !noChord && Number(b.dataset.pc) === root));
     quals.querySelectorAll('button').forEach((b) => b.classList.toggle('active', !noChord && b.dataset.q === quality));
     nc.classList.toggle('active', noChord);
-    keyRow.querySelectorAll('button').forEach((b) => b.classList.toggle('active', !noChord && Number(b.dataset.pc) === root && b.dataset.q === quality));
+    keyRow.querySelectorAll('button').forEach((b) => b.classList.toggle('active', !noChord && bass == null && Number(b.dataset.pc) === root && b.dataset.q === quality));
+    const effBass = bass == null || bass === root ? '' : String(bass);
+    bassRow.querySelectorAll('button').forEach((b) => b.classList.toggle('active', !noChord && b.dataset.pc === effBass));
     const shape = noChord ? null : guitarShape(root, quality);
     $('cp-preview').innerHTML = shape
       ? `<svg viewBox="-1 -1 36 48" width="54" height="72" class="score-svg">${diagramSvg(shape, 0, 0)}</svg>` : '';
+  }
+  function current() {
+    return bass == null || bass === root ? { root, quality } : { root, quality, bass };
   }
   update();
 
   return new Promise((resolve) => {
     dlg.onclose = () => {
       const v = dlg.returnValue;
-      if (v === 'ok') resolve(noChord ? { root: -1, quality: '' } : { root, quality });
+      if (v === 'ok') resolve(noChord ? { root: -1, quality: '' } : current());
       else if (v === 'reset') resolve('reset');
       else resolve(null);
     };

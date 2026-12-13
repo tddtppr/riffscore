@@ -1,6 +1,6 @@
 // Standard MIDI File (type 1) export: tempo map, melody track, chord track.
 
-import { QUALITY_BY_ID, INSTRUMENTS, mod12 } from './theory.js';
+import { QUALITY_BY_ID, INSTRUMENTS, mod12, hasBass } from './theory.js';
 import { playSegments } from './score.js';
 
 const PPQ = 480;
@@ -34,7 +34,8 @@ const text = (type, s) => {
 export function chordVoicing(chord) {
   const q = QUALITY_BY_ID[chord.quality] || QUALITY_BY_ID[''];
   const root = 48 + mod12(chord.root);
-  return q.intervals.map((iv) => root + iv);
+  const notes = q.intervals.map((iv) => root + iv);
+  return hasBass(chord) ? [36 + mod12(chord.bass), ...notes] : notes; // slash chord: its bass note below
 }
 
 export function toMidi(score, title = 'Untitled riff') {

@@ -360,7 +360,6 @@ export class Transport {
     }
     $('tp-loopctl').hidden = !looping;
     $('tp-loopinfo').textContent = info;
-    if (this.onLoopUi && looping) this.onLoopUi(this.loop);
     this.showTime(this.currentBeat());
   }
 }

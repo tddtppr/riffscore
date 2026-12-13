@@ -1,7 +1,7 @@
 // Shared sound helpers for playback and backing tracks: fuller chord voicings,
 // a small room reverb and stereo placement.
 
-import { QUALITY_BY_ID, mod12 } from './theory.js';
+import { QUALITY_BY_ID, mod12, hasBass } from './theory.js';
 import { guitarShape, TUNING } from './guitar.js';
 
 /**
@@ -14,12 +14,21 @@ export function fullVoicing(chord, voice = 'piano') {
   const iv = (QUALITY_BY_ID[chord.quality] || QUALITY_BY_ID['']).intervals;
   if (voice === 'guitar') {
     const shape = guitarShape(chord.root, chord.quality);
-    if (shape) return shape.frets.map((f, i) => (f < 0 ? -1 : TUNING[i] + f)).filter((m) => m >= 0);
+    if (shape) {
+      const notes = shape.frets.map((f, i) => (f < 0 ? -1 : TUNING[i] + f)).filter((m) => m >= 0);
+      if (!hasBass(chord)) return notes;
+      // Slash chord on guitar: the given bass note under the shape's upper strings.
+      let b = 40 + mod12(chord.bass - 40);
+      return [b, ...notes.filter((m) => m > b + 4)];
+    }
   }
   const r = 43 + mod12(chord.root - 7); // G2..F#3
-  const lh = [r, r + (iv.length > 3 ? iv[3] : iv.includes(7) ? 7 : iv[iv.length - 1])];
+  // Slash chord: the left hand plays the given bass note (F/A: A), the right hand the chord.
+  const lh = hasBass(chord) ? [43 + mod12(chord.bass - 7)] : [r, r + (iv.length > 3 ? iv[3] : iv.includes(7) ? 7 : iv[iv.length - 1])];
   // Right hand: 3rd, 5th, 7th (or root for triads) from F#3 up, closest to middle C.
-  const upper = (iv.length > 3 ? iv.slice(1) : iv).map((x) => 54 + mod12(chord.root + x - 54));
+  // Ninth and 13th chords leave out the 5th, as players do, so the hand isn't crowded.
+  const hand = iv.length > 4 ? iv.filter((x) => x !== 0 && x !== 7) : iv.length > 3 ? iv.slice(1) : iv;
+  const upper = hand.map((x) => 54 + mod12(chord.root + x - 54));
   upper.sort((a, b) => a - b);
   const rh = upper.map((m) => (m < 57 ? m + 12 : m)).sort((a, b) => a - b);
   if (rh.length < 4) rh.push(rh[0] + 12); // double the lowest note an octave up

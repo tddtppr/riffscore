@@ -4,7 +4,7 @@
 import { fullVoicing, sendToReverb } from './sound.js';
 import { CHORD_VOICE, MELODY_VOICE, loadSamples, playSample } from './sampler.js';
 import { resample } from './dsp.js';
-import { mod12 } from './theory.js';
+import { mod12, bassPc } from './theory.js';
 
 let ctx = null;
 export function audioContext() {
@@ -253,7 +253,7 @@ export async function playScore(score, { melody = true, chords = true, bass = tr
   const withBass = bass && chords && score.instrument !== 'bass';
   let prevBass = 40;
   const bassNotes = withBass ? strikes.map((s) => {
-    let m = 31 + mod12(s.chord.root - 31); // G1..F#2
+    let m = 31 + mod12(bassPc(s.chord) - 31); // G1..F#2 (the slash note for F/A)
     if (Math.abs(m + 12 - prevBass) < Math.abs(m - prevBass) && m + 12 <= 50) m += 12;
     prevBass = m;
     return m;

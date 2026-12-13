@@ -20,7 +20,8 @@ Riff Score listens to something you play on piano, guitar, bass or anything else
 - **Built-in tuner** (chromatic, with guitar and bass strings), tucked away until you open it.
 - **Jam along:** backing tracks with standard progressions to solo over (pop, rock, blues, jazz, funk, latin, country) in any key, tempo and length, with drums, bass and chords, plus the scales to solo with. Rendered in your browser and saved like a recording. Tap any beat in the chord chart to change or add a chord.
 - **Blank page:** write your own changes from empty bars: choose the key, 4/4 or 3/4, groove and tempo, then tap beats to place chords; the backing track follows.
-- **Trim and compose:** select bars to delete or keep; turn a recording into an editable composition (insert/delete bars anywhere, edit notes and chords on any beat, change the tempo).
+- **Trim and compose:** press **▦ Bars**, tap bars, then delete, keep or insert; turn a recording into an editable composition (insert/delete bars anywhere, edit notes and chords on any beat, change the tempo).
+- **Richer chords by hand:** 9ths and 13ths (9, maj9, m9, 13, maj13, m13) and slash chords such as F/A, followed by the bass line, MIDI and MusicXML.
 - **Share by link:** the score (or a backing track's recipe) is compressed into the link after `#`, so nothing is uploaded and no account is needed; opening the link saves a copy in the recipient's Library.
 - **Tabs:** guitar or bass tablature under the melody, with frets chosen to keep the hand in one position, on screen, in print and in MusicXML.
 - **Follow along:** play your recording or the transcription, and the current notes and chord light up.

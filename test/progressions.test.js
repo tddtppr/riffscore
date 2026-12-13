@@ -150,3 +150,25 @@ test('key chords for quick picking', async () => {
   const { makeKey } = await import('../js/theory.js');
   assert.deepEqual(keyChords(makeKey(7, 'major')).slice(0, 4).map((c) => [c.root, c.quality]), [[7, ''], [9, 'm'], [11, 'm'], [0, '']]);
 });
+
+test('slash chords and extended chords: names, parsing, bass line, exports', async () => {
+  const { parseChord, chordName, makeKey } = await import('../js/theory.js');
+  const { toMusicXML } = await import('../js/musicxml.js');
+  const { chordVoicing } = await import('../js/midi.js');
+  const { fullVoicing } = await import('../js/sound.js');
+  assert.deepEqual(parseChord('F/A'), { root: 5, quality: '', bass: 9 });
+  assert.deepEqual(parseChord('Bbmaj9'), { root: 10, quality: 'maj9' });
+  assert.deepEqual(parseChord('C/C'), { root: 0, quality: '' }, 'a bass equal to the root is no slash chord');
+  assert.equal(chordName({ root: 5, quality: '', bass: 9 }), 'F/A');
+  assert.equal(chordName({ root: 2, quality: 'm13', bass: 0 }), 'Dm13/C');
+  // The backing track's bass plays A under F/A.
+  const sc = jamScore({ progression: null, mode: 'major', tonic: 0, tempo: 100, bars: 2, feel: 'pop', edits: { 0: 'C', 4: 'F/A' } });
+  assert.deepEqual(sc.chords.map((c) => chordName(c)), ['C', 'F/A']);
+  const bass = bassLine(sc, FEELS.pop, () => 0.5);
+  assert.equal(mod12(bass.find((n) => n.beat === 4).midi), 9);
+  assert.equal(mod12(fullVoicing(sc.chords[1], 'piano')[0]), 9, 'piano left hand on A');
+  assert.equal(mod12(chordVoicing(sc.chords[1])[0]), 9, 'MIDI bass note A');
+  const xml = toMusicXML({ ...sc, notes: [], key: makeKey(0, 'major') }, 'Slash');
+  assert.match(xml, /<bass><bass-step>A<\/bass-step><\/bass>/);
+  assert.match(toMusicXML({ ...sc, chords: [{ start: 0, dur: 8, root: 0, quality: '13' }] }, 'x'), /dominant-13th/);
+});

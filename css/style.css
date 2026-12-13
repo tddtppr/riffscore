@@ -375,6 +375,7 @@ body.editing.has-transport .toast { bottom: 300px; }
 .cp-head { display: flex; align-items: center; gap: 14px; margin-bottom: 8px; min-height: 72px; }
 .cp-name { font: 700 2rem/1 Georgia, "Times New Roman", serif; color: var(--accent); }
 .cp-bar { color: var(--muted); font-size: 0.85rem; margin-top: 4px; }
+.cp-sub { text-transform: none; letter-spacing: 0; }
 .cp-label { font-size: 0.72rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; margin: 12px 0 6px; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .chips + .chips { margin-top: 10px; }
@@ -458,8 +459,11 @@ footer.about a { color: inherit; }
 #view-score.shared #edit-btn, #view-score.shared #tempo-field { display: revert !important; }
 #view-score.shared .jam-tools { display: flex !important; }
 #view-score.shared #jam-change, #view-score.shared #jam-another, #view-score.shared #tempo-auto { display: none !important; }
-.bar-tools { display: inline-flex; flex-wrap: wrap; gap: 6px; }
-.bar-tools[hidden] { display: none; }
+.score-svg .bar-sel { fill: rgb(36 87 179 / 0.1); stroke: #2457b3; stroke-width: 1.5; }
+.bars-mode .score-svg .mbox { cursor: pointer; }
+.bar-actions { position: sticky; top: 62px; z-index: 4; display: flex; align-items: center; flex-wrap: wrap; gap: 6px; background: #f2f6fd; border: 1px solid #c4d3ef; border-radius: var(--radius); padding: 8px 12px; margin-bottom: 14px; box-shadow: 0 4px 14px rgb(0 0 0 / 0.06); font-size: 0.9rem; }
+.bar-actions[hidden], .bar-actions [hidden] { display: none; }
+#bars-btn[hidden] { display: none !important; }
 .shared-note { font-size: 0.85rem; color: var(--muted); background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 8px 14px; margin: 0 0 14px; }
 .share-url { width: 100%; box-sizing: border-box; font: 0.85rem ui-monospace, Menlo, monospace; padding: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); }
 .jam-tools { gap: 8px; }
