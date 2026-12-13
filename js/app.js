@@ -16,6 +16,7 @@ import { Transport } from './transport.js';
 import { pickChord } from './chordpicker.js';
 import { NoteEditor, LENGTHS, noteIcon } from './editor.js';
 import { Tuner } from './tuner.js';
+import { ping, fetchStats, weekLine } from './stats.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -122,6 +123,16 @@ function busy(on, text = 'Analyzing…') {
 }
 
 $('help-btn').addEventListener('click', () => $('help-dlg').showModal());
+
+// ---------- Usage statistics (anonymous, public) ----------
+
+ping('open');
+fetchStats().then((s) => {
+  if (!s) return;
+  const a = $('stats-line');
+  a.textContent = weekLine(s);
+  a.hidden = false;
+});
 
 // ---------- Feedback ----------
 
@@ -353,7 +364,7 @@ async function analyze({ save = true } = {}) {
   syncControls();
   transport.setScore(state.score);
   showTrimNote(save);
-  if (save) scheduleSave();
+  if (save) { scheduleSave(); ping('transcribe'); }
   else $('save-status').textContent = 'Saved in Library';
 }
 
@@ -724,6 +735,7 @@ async function deliver(name, data, type) {
 
 function exportAs(fmt) {
   const sc = state.score, name = slug(title());
+  ping('export');
   if (fmt === 'pdf') {
     const prev = document.title;
     document.title = title();

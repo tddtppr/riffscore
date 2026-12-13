@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Usage statistics · Riff Score</title>
+  <meta name="description" content="Public, anonymous usage statistics for Riff Score.">
+  <meta name="theme-color" content="#ffffff">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header class="top">
+    <a href="./" aria-label="Riff Score home"><img class="logo" src="icons/logo.svg" alt="Riff Score" width="118" height="33"></a>
+    <a class="btn small" href="./">Open the app</a>
+  </header>
+
+  <main class="legal">
+    <h1>Usage statistics</h1>
+    <p class="updated" id="updated">Anonymous daily totals, public for anyone to see.</p>
+
+    <p id="off" class="card" hidden>Statistics aren't switched on yet. Check back soon.</p>
+    <p id="err" class="card" hidden>The statistics couldn't be loaded right now. Please try again later.</p>
+
+    <section id="data" hidden>
+      <h2>Last 7 days</h2>
+      <div class="stats-tiles">
+        <div class="card"><div class="n" id="w-visitors">–</div><div class="l">visits</div></div>
+        <div class="card"><div class="n" id="w-transcribe">–</div><div class="l">riffs transcribed</div></div>
+        <div class="card"><div class="n" id="w-export">–</div><div class="l">exports</div></div>
+      </div>
+
+      <h2>Last 30 days</h2>
+      <div class="stats-sel" role="group" aria-label="Show">
+        <button type="button" class="btn small" data-k="visitors" aria-pressed="true">Visits</button>
+        <button type="button" class="btn small" data-k="transcribe" aria-pressed="false">Riffs transcribed</button>
+        <button type="button" class="btn small" data-k="export" aria-pressed="false">Exports</button>
+      </div>
+      <div class="card stats-chart" id="chart"></div>
+      <p class="hint">A visit is one person (one browser) on one day: someone who uses the app on three days counts three times. Days are in UTC. Numbers refresh every few minutes.</p>
+    </section>
+
+    <h2>How it's counted</h2>
+    <p>When you open the app, transcribe a new recording or export a score, the app sends just that word (<i>open</i>, <i>transcribe</i> or <i>export</i>). There's no ID, no cookie and nothing about your music. To count each visitor once per day, our server combines your IP address and browser name with a random value that changes every day and keeps only a scrambled (hashed) result, which is deleted the next day. Details are in the <a href="privacy.html#stats">privacy notice</a>.</p>
+
+    <div class="card stats-opt">
+      <input type="checkbox" id="opt" checked>
+      <div>
+        <label for="opt"><b>Count my visits on this device</b></label>
+        <p class="hint" id="opt-note">Untick to stop this browser from being counted. Your choice is saved on this device.</p>
+      </div>
+    </div>
+  </main>
+
+  <footer class="about"><a href="./">Back to Riff Score</a> · <a href="privacy.html">Privacy</a> · <a href="https://github.com/tddtppr/riffscore">Source on GitHub</a></footer>
+
+  <script type="module">
+    import { statsEnabled, fetchStats, optedOut, setOptOut, browserOptOut } from './js/stats.js';
+    const $ = (id) => document.getElementById(id);
+
+    const opt = $('opt');
+    if (browserOptOut()) {
+      opt.checked = false; opt.disabled = true;
+      $('opt-note').textContent = "Your browser asks sites not to track you (Global Privacy Control or Do Not Track), so this browser is never counted.";
+    } else {
+      opt.checked = !optedOut();
+      opt.addEventListener('change', () => setOptOut(!opt.checked));
+    }
+
+    const LABELS = { visitors: 'visits', transcribe: 'riffs transcribed', export: 'exports' };
+    let stats = null;
+
+    function chart(k) {
+      const days = stats.days, W = 640, H = 220, L = 34, B = 24, T = 10;
+      const max = Math.max(1, ...days.map((d) => d[k]));
+      const step = 10 ** Math.floor(Math.log10(max)), top = Math.ceil(max / step) * step;
+      const bw = (W - L) / days.length, y = (v) => T + (H - T - B) * (1 - v / top);
+      const esc = (s) => String(s).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]);
+      let svg = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${LABELS[k]} per day, last 30 days">`;
+      for (const v of [0, top / 2, top]) {
+        svg += `<line class="grid" x1="${L}" x2="${W}" y1="${y(v)}" y2="${y(v)}"/><text class="axis" x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${v.toLocaleString()}</text>`;
+      }
+      days.forEach((d, i) => {
+        const h = y(0) - y(d[k]), x = L + i * bw + 1;
+        svg += `<rect class="bar" x="${x}" y="${y(d[k])}" width="${Math.max(1, bw - 2)}" height="${Math.max(0, h)}"><title>${esc(d.day)}: ${d[k].toLocaleString()} ${LABELS[k]}</title></rect>`;
+        if ((days.length - 1 - i) % 7 === 0) {
+          const label = new Date(`${d.day}T00:00:00Z`).toLocaleDateString(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' });
+          const last = i === days.length - 1;
+          svg += `<text class="axis" x="${last ? W : x + bw / 2}" y="${H - 6}" text-anchor="${last ? 'end' : 'middle'}">${esc(label)}</text>`;
+        }
+      });
+      $('chart').innerHTML = `${svg}</svg>`;
+      document.querySelectorAll('.stats-sel button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.k === k));
+    }
+
+    if (!statsEnabled()) $('off').hidden = false;
+    else {
+      stats = await fetchStats();
+      if (!stats) $('err').hidden = false;
+      else {
+        for (const k of Object.keys(LABELS)) $(`w-${k}`).textContent = stats.week[k].toLocaleString();
+        $('updated').textContent = `Anonymous daily totals, public for anyone to see. Updated ${new Date(stats.updated).toLocaleString()}.`;
+        $('data').hidden = false;
+        chart('visitors');
+        document.querySelectorAll('.stats-sel button').forEach((b) => b.addEventListener('click', () => chart(b.dataset.k)));
+      }
+    }
+  </script>
+</body>
+</html>

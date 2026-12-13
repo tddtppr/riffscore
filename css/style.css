@@ -411,3 +411,19 @@ footer.about a { color: inherit; }
   .score-svg .sel .head, .score-svg .sel .stem, .score-svg .sel .flag { fill: #111 !important; stroke: #111 !important; }
   .score-svg .on .head, .score-svg .on .stem, .score-svg .on .chord { fill: #111 !important; stroke: #111 !important; }
 }
+
+/* Public statistics */
+#stats-line:not([hidden]) { display: block; margin-top: 6px; }
+.stats-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; margin: 12px 0; }
+.stats-tiles .card { margin: 0; }
+.stats-tiles .n { font-size: 1.7rem; font-weight: 650; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.stats-tiles .l { color: var(--muted); font-size: 0.85rem; }
+.stats-chart svg { width: 100%; height: auto; display: block; }
+.stats-chart .bar { fill: var(--accent); }
+.stats-chart .bar:hover { opacity: 0.75; }
+.stats-chart .axis { fill: var(--muted); font: 11px system-ui, sans-serif; }
+.stats-chart .grid { stroke: var(--line); }
+.stats-sel { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
+.stats-sel button[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); }
+.stats-opt { display: flex; gap: 10px; align-items: flex-start; }
+.stats-opt input { margin-top: 4px; }

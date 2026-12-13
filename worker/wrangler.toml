@@ -19,6 +19,17 @@ id = "REPLACE_WITH_KV_NAMESPACE_ID" # from: npx wrangler kv namespace create FEE
 binding = "FEEDBACK_FILES"
 bucket_name = "riffscore-feedback"
 
+# Anonymous usage statistics (daily totals only). Create with:
+#   npx wrangler d1 create riffscore-stats
+[[d1_databases]]
+binding = "STATS_DB"
+database_name = "riffscore-stats"
+database_id = "REPLACE_WITH_D1_DATABASE_ID"
+
+# Shortly after midnight UTC, delete the previous day's statistics salt and hashes.
+[triggers]
+crons = ["5 0 * * *"]
+
 # No request logs: feedback content shouldn't end up in log storage.
 [observability]
 enabled = false

@@ -8,6 +8,12 @@ Receives the app's feedback form and files it as a GitHub issue on
 - **Not stored:** IP addresses. A salted hash is used for a one-hour rate limit (5 messages per hour) and then expires. There's also a daily cap (`DAILY_LIMIT`).
 - **Spam protection:** [Cloudflare Turnstile](https://developers.cloudflare.com/turnstile/).
 
+It also serves **anonymous usage statistics** (`POST /ping`, public `GET /stats`), stored in D1:
+
+- The app sends only an event name: `open`, `transcribe` or `export`.
+- Each visitor is counted once per day using `hash(today's random salt + IP + User-Agent)`. The salt and hashes are deleted on the first ping of the next day and by a daily cron (00:05 UTC). Only daily totals are kept, and they're public.
+- One visitor adds at most 20 opens and 50 transcriptions/exports per day.
+
 This matches what the [privacy notice](../privacy.html) says. If you change what's collected or how long it's kept, update the notice too.
 
 ## Setup (once)
@@ -20,6 +26,8 @@ You need Node.js and a Cloudflare account with `riffscore.app` on it.
    npx wrangler kv namespace create FEEDBACK_KV      # put the printed id in wrangler.toml
    npx wrangler r2 bucket create riffscore-feedback
    npx wrangler r2 bucket lifecycle add riffscore-feedback delete-after-90-days --expire-days 90
+   npx wrangler d1 create riffscore-stats            # put the printed database_id in wrangler.toml
+   npx wrangler d1 execute riffscore-stats --remote --file=schema.sql
    ```
 3. **Turnstile:** Cloudflare dashboard → Turnstile → Add widget. Domains: `riffscore.app`, `riffscore.pasky.dev` (and `localhost` for testing). Mode: *Managed*. Note the site key and the secret key.
 4. **GitHub token:** GitHub → Settings → Developer settings → Fine-grained tokens → Generate. Repository access: only `tddtppr/riffscore`. Permissions: **Issues: Read and write** (nothing else). Pick an expiry and set a reminder to renew it.
@@ -34,6 +42,7 @@ You need Node.js and a Cloudflare account with `riffscore.app` on it.
    ```js
    export const FEEDBACK_URL = 'https://feedback.riffscore.app/feedback';
    export const TURNSTILE_SITEKEY = '<the Turnstile site key>';
+   export const STATS_URL = 'https://feedback.riffscore.app';
    ```
    then commit and push.
 
@@ -50,3 +59,9 @@ If someone asks for their data to be deleted, do all three:
 1. Delete the issue: on GitHub, open the issue → *Delete issue*.
 2. Delete the email: `npx wrangler kv key delete --binding FEEDBACK_KV "contact:<id>"`.
 3. Delete the recording: in R2, delete the `<id>/` folder.
+
+## Statistics
+
+- Public numbers: <https://feedback.riffscore.app/stats> (shown in the app's footer and on `stats.html`).
+- Raw totals: `npx wrangler d1 execute riffscore-stats --remote --command "SELECT * FROM counts ORDER BY day DESC LIMIT 40"`
+- To turn statistics off, set `STATS_URL = ''` in `js/config.js`; the app then sends nothing.

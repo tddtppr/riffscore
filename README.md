@@ -26,6 +26,7 @@ Riff Score listens to something you play on piano, guitar, bass or anything else
 - **Export** to MuseScore, Sibelius, Finale, Dorico or Guitar Pro (MusicXML), to MIDI, or print to PDF.
 - **Private and offline:** everything runs in your browser, recordings stay on your device, and your takes are saved automatically in an on-device library you can **back up and restore** as one file. See the [privacy notice](https://riffscore.app/privacy.html).
 - **Feedback built in:** report a bug, a bad transcription (optionally with the take attached) or an idea from inside the app.
+- **Public, anonymous usage numbers:** see how many people use Riff Score on the [statistics page](https://riffscore.app/stats.html). Only event counts (opened, transcribed, exported) are collected, with no IDs or cookies, and you can switch it off.
 - **Lightweight:** no dependencies and no build step, about 100 KB of plain JavaScript. Installable on your phone as an app (PWA).
 
 <p align="center">
@@ -88,7 +89,7 @@ All the analysis is plain DSP in [`js/`](js). There's no machine learning and no
 
 ## Contributing
 
-Contributions are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for how to run it locally and how the code is organized. The in-app feedback form is relayed to GitHub issues by a small Cloudflare Worker in [`worker/`](worker) (setup in its README). In short:
+Contributions are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for how to run it locally and how the code is organized. The in-app feedback form is relayed to GitHub issues by a small Cloudflare Worker in [`worker/`](worker) (setup in its README), which also keeps the anonymous usage totals. In short:
 
 ```sh
 npm start      # dev server at http://localhost:8000 (no install needed)

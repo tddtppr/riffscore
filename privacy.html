@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Privacy notice · Riff Score</title>
-  <meta name="description" content="How Riff Score handles your data: recordings stay on your device; feedback is optional.">
+  <meta name="description" content="How Riff Score handles your data: recordings stay on your device; feedback is optional; usage is counted anonymously.">
   <meta name="theme-color" content="#ffffff">
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="css/style.css">
@@ -23,7 +23,8 @@
       <h2>In short</h2>
       <ul>
         <li><b>Your music stays on your device.</b> Recording, transcription and your library all happen in your browser. We don't receive your recordings or scores.</li>
-        <li><b>No accounts, no ads, no tracking, no analytics, no cookies of our own.</b></li>
+        <li><b>No accounts, no ads, no tracking, no cookies of our own.</b></li>
+        <li><b>Anonymous usage counts.</b> The app reports only <i>that</i> it was opened, a riff was transcribed or a score exported, so we can publish <a href="stats.html">public daily totals</a>. No ID, nothing about you or your music, and you can switch it off.</li>
         <li><b>Feedback is optional.</b> If you send some, your message becomes a public GitHub issue. An email address or recording, if you choose to add one, is kept private and deleted automatically.</li>
         <li>You can ask to see, correct or delete your data at any time: <a class="contact-email" href="mailto:privacy@riffscore.app">privacy@riffscore.app</a>.</li>
       </ul>
@@ -37,7 +38,7 @@
     <p><b>What's stored on your device.</b> To work, the app stores the following in your browser:</p>
     <ul>
       <li>your riffs (recordings, titles, edits) in the browser's database (IndexedDB);</li>
-      <li>preferences such as instrument, countdown and playback options (localStorage);</li>
+      <li>preferences such as instrument, countdown and playback options, and your choice about usage statistics (localStorage);</li>
       <li>a copy of the app's files, so it also works offline (service worker cache).</li>
     </ul>
     <p>This is strictly necessary to provide the service you ask for, so no consent banner is needed under the ePrivacy rules (Art. 5(3) of Directive 2002/58/EC). It never leaves your device, and we can't access it. The app sets no cookies of its own.</p>
@@ -64,10 +65,20 @@
     <p><b>Before the feedback service is switched on</b>, or if you prefer, the form opens a pre-filled issue on GitHub instead. You then post it yourself under your GitHub account, and the <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">GitHub privacy statement</a> applies.</p>
     <p>Sending feedback is entirely voluntary. Please don't put personal details in your message, since it's published.</p>
 
-    <h2 id="recipients">5. Who receives data, and transfers outside the EU</h2>
+    <h2 id="stats">5. Anonymous usage statistics</h2>
+    <p>To know whether people use Riff Score, the app tells our statistics service (the same Cloudflare service as the feedback form) when one of three things happens: the app is opened, a new recording is transcribed, or a score is exported. Only that word (<i>open</i>, <i>transcribe</i> or <i>export</i>) is sent. Nothing about your music, your device or you is included, and nothing is stored on your device for this (unless you switch it off, see below).</p>
+    <ul>
+      <li><b>Counting visitors without tracking them.</b> To count each visitor once per day (and to stop one visitor from inflating the numbers), the service combines your IP address and browser name with a random value that is replaced every day, and keeps only a scrambled (hashed) result. The daily value and the hashes are deleted the next day, at the latest after 48 hours, so you can't be recognised from one day to the next. Your IP address itself is never stored.</li>
+      <li><b>What's kept and published.</b> Only daily totals (for example "120 visits, 300 riffs transcribed"), which anyone can see on the <a href="stats.html">statistics page</a>. They can't be linked to any person.</li>
+      <li><b>No cookies, no device identifiers, no third-party analytics.</b></li>
+      <li><b>Switching it off.</b> If your browser sends a <i>Global Privacy Control</i> or <i>Do Not Track</i> signal, nothing is sent. You can also untick <i>Count my visits on this device</i> on the <a href="stats.html">statistics page</a>; the app then remembers that choice in your browser (this is the only thing it stores for statistics).</li>
+    </ul>
+    <p>Legal basis: our legitimate interest in knowing, in aggregate, whether and how the app is used, so we can decide what to improve (Art. 6(1)(f) GDPR). You can object at any time by switching it off as described above.</p>
+
+    <h2 id="recipients">6. Who receives data, and transfers outside the EU</h2>
     <p>We don't sell or share personal data. The service providers named above (GitHub, Cloudflare and Anthropic) process data on our behalf or to host the public issues. They're based in the United States. Transfers rely on the EU–US Data Privacy Framework (Art. 45 GDPR) where the provider is certified, and otherwise on the European Commission's Standard Contractual Clauses (Art. 46 GDPR). Public GitHub issues can be read by anyone.</p>
 
-    <h2 id="rights">6. Your rights</h2>
+    <h2 id="rights">7. Your rights</h2>
     <p>Under the GDPR you have the right to:</p>
     <ul>
       <li>access your data (Art. 15) and get a copy in a portable format (Art. 20);</li>
@@ -78,7 +89,7 @@
     </ul>
     <p>Write to <a class="contact-email" href="mailto:privacy@riffscore.app">privacy@riffscore.app</a>. If it's about feedback, mention the issue number or the date you sent it. We'll answer within one month. Data on your device is under your control: see <a href="#app">section 2</a>.</p>
 
-    <h2 id="other">7. Other information</h2>
+    <h2 id="other">8. Other information</h2>
     <ul>
       <li>We don't make automated decisions about you that have legal or similarly significant effects (Art. 22).</li>
       <li>Riff Score isn't aimed at children. If you're under 16, please don't send an email address or a recording with feedback without a parent's or guardian's permission.</li>

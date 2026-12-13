@@ -6,9 +6,14 @@
 // their own: emails after 12 months, recordings after 90 days (R2 lifecycle rule).
 // IP addresses are only used, hashed, for a one-hour rate limit and never stored.
 //
-// Bindings (wrangler.toml): FEEDBACK_KV (KV), FEEDBACK_FILES (R2),
+// It also counts anonymous usage (POST /ping) and publishes the totals
+// (GET /stats); see stats.js.
+//
+// Bindings (wrangler.toml): FEEDBACK_KV (KV), FEEDBACK_FILES (R2), STATS_DB (D1),
 // vars GITHUB_REPO, ALLOWED_ORIGINS, DAILY_LIMIT;
 // secrets GITHUB_TOKEN, TURNSTILE_SECRET, IP_SALT.
+
+import { handlePing, handleStats, forgetOld } from './stats.js';
 
 const TYPES = { bug: 'Bug', transcription: 'Transcription', idea: 'Idea' };
 const MAX_AUDIO = 15 * 1024 * 1024;
@@ -56,8 +61,21 @@ export function issueFor({ id, type, message, diagnostics, hasEmail, hasAudio })
 }
 
 export default {
-  async fetch(request, env) {
+  // Daily cron (wrangler.toml): drop yesterday's statistics salt and hashes.
+  async scheduled(event, env) {
+    if (env.STATS_DB) await forgetOld(env.STATS_DB);
+  },
+
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
+
+    // Public statistics: readable by anyone.
+    if (url.pathname === '/stats') {
+      if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET', 'Access-Control-Max-Age': '86400' } });
+      if (request.method !== 'GET' || !env.STATS_DB) return json({ ok: false, error: 'not found' }, 404, { 'Access-Control-Allow-Origin': '*' });
+      return handleStats(request, env, ctx);
+    }
+
     const origin = request.headers.get('Origin') || '';
     const allowed = (env.ALLOWED_ORIGINS || '').split(',').map((s) => s.trim()).filter(Boolean);
     const okOrigin = allowed.includes(origin);
@@ -66,6 +84,10 @@ export default {
       : {};
 
     if (request.method === 'OPTIONS') return new Response(null, { status: okOrigin ? 204 : 403, headers: cors });
+    if (url.pathname === '/ping' && request.method === 'POST' && env.STATS_DB) {
+      if (!okOrigin) return json({ ok: false, error: 'origin not allowed' }, 403, cors);
+      return handlePing(request, env, cors);
+    }
     if (url.pathname !== '/feedback' || request.method !== 'POST') return json({ ok: false, error: 'not found' }, 404, cors);
     if (!okOrigin) return json({ ok: false, error: 'origin not allowed' }, 403, cors);
 

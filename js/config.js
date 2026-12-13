@@ -8,4 +8,8 @@ export const REPO_URL = 'https://github.com/tddtppr/riffscore';
 export const FEEDBACK_URL = ''; // e.g. 'https://feedback.riffscore.app/feedback'
 export const TURNSTILE_SITEKEY = ''; // public Cloudflare Turnstile site key
 
+// Anonymous usage statistics: the same Worker's base URL (it serves /ping and
+// /stats). Empty = no pings are sent and no numbers are shown.
+export const STATS_URL = ''; // e.g. 'https://feedback.riffscore.app'
+
 export const CONTACT_EMAIL = 'privacy@riffscore.app';
