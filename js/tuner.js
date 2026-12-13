@@ -2,7 +2,7 @@
 // needle in cents. Guitar and bass also get their open strings to aim for.
 // The microphone is only on while the tuner panel is open.
 
-import { audioContext } from './audio.js';
+import { audioContext, openMic, closeMic } from './audio.js';
 
 const NAMES = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'];
 
@@ -64,18 +64,19 @@ export class Tuner {
   get running() { return !!this.stream; }
 
   async start() {
-    if (this.stream) return;
+    if (this.stream || this.opening) return; // already on, or asking for the microphone
     this.renderStrings();
     this.show(null);
     try {
-      this.stream = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
-      });
+      this.opening = true;
+      this.stream = await openMic();
     } catch (err) {
       this.q('.tu-note').textContent = '–';
       this.q('.tu-hint').textContent = err && err.name === 'NotAllowedError'
         ? 'Microphone permission was denied.' : 'Could not use the microphone.';
       return;
+    } finally {
+      this.opening = false;
     }
     if (!this.el.open) { this.stop(); return; } // closed while waiting for permission
     const ac = audioContext();
@@ -95,7 +96,7 @@ export class Tuner {
     cancelAnimationFrame(this.raf);
     clearTimeout(this.timer);
     if (this.src) this.src.disconnect();
-    if (this.stream) this.stream.getTracks().forEach((t) => t.stop());
+    if (this.stream) closeMic(this.stream);
     this.stream = this.src = this.an = null;
     this.history = [];
   }

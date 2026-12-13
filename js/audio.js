@@ -9,12 +9,47 @@ import { mod12, bassPc } from './theory.js';
 let ctx = null;
 export function audioContext() {
   if (!ctx) {
-    // iOS: play like a music app, even with the ringer switch on silent.
-    try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch { /* older Safari */ }
+    setSession(micOpen ? 'auto' : 'playback');
     ctx = new (window.AudioContext || window.webkitAudioContext)();
   }
   if (ctx.state === 'suspended') ctx.resume();
   return ctx;
+}
+
+// iOS audio session. 'playback' plays like a music app, even with the ringer
+// switch on silent, but iOS then refuses the microphone ("audio session category
+// is not compatible with audio capture"). So it is 'auto' (iOS's own choice,
+// which allows recording) while the microphone is open, and 'playback' otherwise.
+let micOpen = 0;
+function setSession(type) {
+  try { if (navigator.audioSession && navigator.audioSession.type !== type) navigator.audioSession.type = type; } catch { /* older Safari */ }
+}
+
+/** Open the microphone, untouched by voice processing. Pair every call with closeMic(). */
+export async function openMic() {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    throw new Error(window.isSecureContext ? "this browser doesn't offer microphone access" : 'the microphone needs a secure (https) connection');
+  }
+  micOpen++;
+  setSession('auto');
+  try {
+    return await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+    });
+  } catch (err) {
+    micOpen = Math.max(0, micOpen - 1);
+    if (!micOpen) setSession('playback');
+    throw err;
+  }
+}
+
+/** Close a microphone stream from openMic(). */
+export function closeMic(stream) {
+  if (!stream || stream.closedByUs) return;
+  stream.closedByUs = true;
+  stream.getTracks().forEach((t) => t.stop());
+  micOpen = Math.max(0, micOpen - 1);
+  if (!micOpen) setSession('playback');
 }
 
 function pickMime() {
@@ -51,16 +86,11 @@ export function cue(high = false) {
 export async function startRecording({ metronome, onLevel, onStart, onCount } = {}) {
   // Create/resume audio during the tap: browsers (iOS especially) only allow it then.
   const ac = audioContext();
-  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-    throw new Error(window.isSecureContext ? "this browser doesn't offer microphone access" : 'the microphone needs a secure (https) connection');
-  }
-  const stream = await navigator.mediaDevices.getUserMedia({
-    audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
-  });
+  const stream = await openMic();
   try {
     return await recordFrom(ac, stream, { metronome, onLevel, onStart, onCount });
   } catch (err) {
-    stream.getTracks().forEach((t) => t.stop()); // don't leave the mic on after a failure
+    closeMic(stream); // don't leave the mic on after a failure
     throw err;
   }
 }
@@ -116,7 +146,7 @@ async function recordFrom(ac, stream, { metronome, onLevel, onStart, onCount }) 
       const blob = await rec.stop();
       clearInterval(metroTimer);
       cancelAnimationFrame(raf);
-      stream.getTracks().forEach((t) => t.stop());
+      closeMic(stream);
       src.disconnect();
       return blob;
     },
@@ -207,13 +237,8 @@ async function pcmRecorder(ac, src) {
  */
 export async function recordOver(track, { clickBeats = 0, spb = 0.5, beatsPerBar = 4, loop = null, onLevel, onCount, onTick } = {}) {
   const ac = audioContext();
-  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-    throw new Error(window.isSecureContext ? "this browser doesn't offer microphone access" : 'the microphone needs a secure (https) connection');
-  }
   const buf = await ac.decodeAudioData(await track.arrayBuffer());
-  const stream = await navigator.mediaDevices.getUserMedia({
-    audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
-  });
+  const stream = await openMic();
   const mic = ac.createMediaStreamSource(stream);
   const out = ac.createGain(); // the track and the clicks: cut at once on cancel
   out.connect(ac.destination);
@@ -286,7 +311,7 @@ export async function recordOver(track, { clickBeats = 0, spb = 0.5, beatsPerBar
     try { player.stop(); } catch { /* not started yet */ }
     out.disconnect(); mic.disconnect(); node.disconnect(); sink.disconnect();
     if (node.port) node.port.onmessage = null;
-    stream.getTracks().forEach((t) => t.stop());
+    closeMic(stream);
     return true;
   };
   return {

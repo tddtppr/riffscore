@@ -446,7 +446,9 @@ There is one bar for everything: play/pause, seek (in beats), a loop of bars (in
   - Seeking, or changing the loop while playing, reschedules from the current beat (`restartAt`). That re-start is not gapless, unlike loops and repeats.
   - **Companion:** `setCompanion(blob, start)` decodes a melody recorded over the track and starts it inside every segment at `offset = from − start`, so the two are sample-locked.
   - `setLevels({main, companion})` sets their gains; this is how Hear mutes one of them, and unlike media elements it also works on iOS.
-  - `audioContext()` sets `navigator.audioSession.type = 'playback'` where supported, so iOS plays even with the ringer switch on silent.
+  - **iOS audio session:** where supported, `navigator.audioSession.type` is `'playback'`, so iOS plays even with the ringer switch on silent.
+    - iOS **refuses the microphone** in that mode ("audio session category is not compatible with audio capture"). So every microphone use goes through `openMic()` / `closeMic(stream)` in `audio.js`, which switch to `'auto'` while any microphone is open and back to `'playback'` after.
+    - Never call `getUserMedia` directly.
 - **Source `synth`** plays the score through `playScore` (built-in sounds). Shared scores and compositions always use this.
 - **Repeats:** `nextStop` and `passes` handle jumping back at a repeat's end.
 - `setScore(score)` halts playback and keeps the loop inside the new length. `swapScore(score)` replaces the score **without stopping**; it is used when chord drafts update the display.
