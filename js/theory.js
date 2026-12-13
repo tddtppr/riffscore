@@ -37,6 +37,8 @@ export const CHORD_QUALITIES = [
   { id: 'dim', intervals: [0, 3, 6], xml: 'diminished', bias: -0.05 },
   { id: 'sus4', intervals: [0, 5, 7], xml: 'suspended-fourth', bias: -0.05 },
   { id: '5', intervals: [0, 7], xml: 'power', bias: -0.07 },
+  // Not guessed from recordings (too easily confused with m and dim); for picking by hand and backing tracks.
+  { id: 'm7b5', intervals: [0, 3, 6, 10], xml: 'half-diminished', bias: -0.06, detect: false },
 ];
 export const QUALITY_BY_ID = Object.fromEntries(CHORD_QUALITIES.map((q) => [q.id, q]));
 
@@ -54,6 +56,7 @@ const QUALITY_ALIASES = {
   dim: 'dim', '°': 'dim', o: 'dim',
   sus4: 'sus4', sus: 'sus4',
   '5': '5',
+  m7b5: 'm7b5', 'm7♭5': 'm7b5', ø: 'm7b5', ø7: 'm7b5', '-7b5': 'm7b5',
 };
 
 /** Parse "F#m7", "Bb", "N.C." → {root, quality} or null if unrecognised. */

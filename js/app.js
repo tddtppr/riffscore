@@ -18,6 +18,8 @@ import { NoteEditor, LENGTHS, noteIcon } from './editor.js';
 import { Tuner } from './tuner.js';
 import { ping, fetchStats, weekLine } from './stats.js';
 import { noteError } from './diagnostics.js';
+import { STYLES, PROGRESSIONS, PROGRESSION_BY_ID, jamScore, soloScales, progressionInKey, defaultBars } from './progressions.js';
+import { renderBacking } from './backing.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -297,7 +299,175 @@ $('file-in').addEventListener('change', (e) => {
   e.target.value = '';
 });
 
+// ---------- Jam along: backing tracks ----------
+
+const JAM_KEY = 'riffscore.jam'; // last choices, so the dialog opens where you left it
+const jamLast = () => { try { return JSON.parse(localStorage.getItem(JAM_KEY)) || {}; } catch { return {}; } };
+
+function setJamMode(on) {
+  $('view-score').classList.toggle('jam', on);
+  const [rec, syn] = document.querySelectorAll('#tp-source button');
+  rec.textContent = on ? 'Backing track' : 'Recording';
+  syn.textContent = on ? 'Chords only' : 'Transcription';
+}
+
+function jamTitle(spec) {
+  const p = PROGRESSION_BY_ID[spec.progression];
+  return `${p.name} in ${jamScore(spec).key.name}`;
+}
+
+/** The dialog. Resolves to a backing-track spec, or null if cancelled. */
+function askJam(start = {}) {
+  const dlg = $('jam-dlg');
+  const last = { ...jamLast(), ...start };
+  const styleSel = $('jam-style'), progSel = $('jam-prog'), keySel = $('jam-key');
+  styleSel.innerHTML = Object.entries(STYLES).map(([id, st]) => `<option value="${id}">${st.label}</option>`).join('');
+  keySel.innerHTML = Array.from({ length: 12 }, (_, pc) => `<option value="${pc}"></option>`).join('');
+  const fill = (style, progId) => {
+    progSel.innerHTML = PROGRESSIONS.filter((p) => p.style === style).map((p) => `<option value="${p.id}">${p.name}</option>`).join('');
+    if (progId && PROGRESSION_BY_ID[progId]?.style === style) progSel.value = progId;
+  };
+  const describe = () => {
+    const p = PROGRESSION_BY_ID[progSel.value], tonic = Number(keySel.value);
+    // Key names follow the progression's mode (A major / A minor), spelled the usual way.
+    [...keySel.options].forEach((o) => { o.textContent = jamScore({ progression: p.id, tonic: Number(o.value), tempo: 100, bars: 1 }).key.name; });
+    const n = progSel.value ? progressionInKey(p, tonic).split('|').length : 0;
+    $('jam-pattern').textContent = `${progressionInKey(p, tonic)}  ·  ${n} bar${n === 1 ? '' : 's'} per pass`;
+  };
+  const progChanged = () => {
+    const p = PROGRESSION_BY_ID[progSel.value];
+    $('jam-tempo').value = p.tempo;
+    $('jam-bars').value = defaultBars(p);
+    describe();
+  };
+  styleSel.onchange = () => { fill(styleSel.value); progChanged(); };
+  progSel.onchange = progChanged;
+  keySel.onchange = describe;
+
+  const prog = PROGRESSION_BY_ID[last.progression] || PROGRESSIONS[0];
+  styleSel.value = prog.style;
+  fill(prog.style, prog.id);
+  keySel.value = String(last.tonic ?? 9);
+  $('jam-tempo').value = last.tempo || prog.tempo;
+  $('jam-bars').value = last.bars || defaultBars(prog);
+  for (const k of ['drums', 'bass', 'chords']) $(`jam-${k}`).checked = last[k] !== false;
+  $('jam-countin').checked = last.countIn !== false;
+  describe();
+
+  return new Promise((resolve) => {
+    const done = (spec) => { dlg.close(); $('jam-form').onsubmit = null; $('jam-cancel').onclick = null; resolve(spec); };
+    $('jam-cancel').onclick = () => done(null);
+    dlg.oncancel = () => resolve(null);
+    $('jam-form').onsubmit = (e) => {
+      e.preventDefault();
+      const p = PROGRESSION_BY_ID[progSel.value];
+      const spec = {
+        progression: p.id,
+        tonic: Number(keySel.value),
+        tempo: Math.max(40, Math.min(240, Math.round(Number($('jam-tempo').value)) || p.tempo)),
+        bars: Math.max(1, Math.min(128, Math.round(Number($('jam-bars').value)) || defaultBars(p))),
+        drums: $('jam-drums').checked,
+        bass: $('jam-bass').checked,
+        chords: $('jam-chords').checked,
+        countIn: $('jam-countin').checked,
+        seed: Math.floor(Math.random() * 1e9),
+        edits: {},
+      };
+      if (!spec.drums && !spec.bass && !spec.chords) { toast('Pick at least one of drums, bass or chords.'); return; }
+      localStorage.setItem(JAM_KEY, JSON.stringify({ ...spec, edits: undefined, seed: undefined }));
+      done(spec);
+    };
+    dlg.showModal();
+  });
+}
+
+/** Render a backing track and open it. keep: same take (chord edit), else a new one. */
+async function makeJam(spec, { keep = false } = {}) {
+  transport.halt();
+  busy(true, 'Making the backing track…');
+  let blob;
+  try {
+    blob = await renderBacking(jamScore(spec), spec);
+  } catch (err) {
+    busy(false);
+    noteError('jam', err);
+    toast(`Could not make the backing track: ${err.message || err}`, 4000);
+    return;
+  }
+  busy(false);
+  const settings = { ...DEFAULT_OPTIONS, melody: false, chordEdits: {}, jam: spec };
+  // Keep a title the user typed; otherwise name it after the new progression.
+  const old = keep && state.settings.jam ? jamTitle(state.settings.jam) : null;
+  const titleNow = $('title').value.trim();
+  const name = keep && titleNow && titleNow !== old ? titleNow : jamTitle(spec);
+  await openJam(blob, keep
+    ? { settings, id: state.id, created: state.created, title: name, save: true, keepLoop: true }
+    : { settings, title: name, save: true });
+}
+
+async function openJam(blob, { settings, id = null, created = 0, title = '', save = false, keepLoop = false }) {
+  transport.halt();
+  setEditing(false);
+  $('trim-note').hidden = true;
+  state.id = id;
+  state.created = created || Date.now();
+  state.blob = blob;
+  state.features = null;
+  state.audio = null;
+  state.settings = settings;
+  state.score = jamScore(settings.jam);
+  $('title').value = title || jamTitle(settings.jam);
+  const player = $('player');
+  if (player.src) URL.revokeObjectURL(player.src);
+  player.src = URL.createObjectURL(blob);
+  setJamMode(true);
+  if (transport.source !== 'audio') transport.setSource('audio');
+  renderJamInfo();
+  showView('score');
+  syncControls();
+  const prev = transport.score;
+  const loop = keepLoop && transport.loop.on && prev && prev.measures === state.score.measures
+    && !(transport.loop.start === 0 && transport.loop.end === prev.measures - 1) ? [transport.loop.start, transport.loop.end] : null;
+  transport.setScore(state.score);
+  // A backing track goes round and round until you stop it.
+  if (loop) transport.setLoop(Math.min(loop[0], state.score.measures - 1), Math.min(loop[1], state.score.measures - 1));
+  else transport.setLoop(0, state.score.measures - 1);
+  if (save) scheduleSave();
+  else $('save-status').textContent = 'Saved in Library';
+}
+
+function renderJamInfo() {
+  const spec = state.settings.jam, p = PROGRESSION_BY_ID[spec.progression];
+  const esc = (t) => String(t).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+  const scales = soloScales(p, spec.tonic).map((x) => `<li><b>${esc(x.name)}</b> <span class="notes">${esc(x.notes)}</span></li>`).join('');
+  $('jam-info').innerHTML = `<div><b>Solo with</b></div><ul>${scales}</ul>`;
+}
+
+$('jam-btn').addEventListener('click', async () => {
+  audioContext(); // start audio during the tap (iOS)
+  const spec = await askJam();
+  if (spec) makeJam(spec);
+});
+$('jam-change').addEventListener('click', async () => {
+  const cur = state.settings.jam;
+  const spec = await askJam(cur);
+  if (!spec) return;
+  // Same progression and key: keep hand-picked chords.
+  if (spec.progression === cur.progression && spec.tonic === cur.tonic) spec.edits = cur.edits || {};
+  makeJam(spec, { keep: true });
+});
+$('jam-another').addEventListener('click', () => {
+  const cur = state.settings.jam, p = PROGRESSION_BY_ID[cur.progression];
+  const others = PROGRESSIONS.filter((x) => x.style === p.style && x.id !== p.id);
+  const next = others[Math.floor(Math.random() * others.length)] || p;
+  const bars = cur.bars === defaultBars(p) ? defaultBars(next) : cur.bars;
+  const spec = { ...cur, progression: next.id, tempo: cur.tempo === p.tempo ? next.tempo : cur.tempo, bars, edits: {}, seed: Math.floor(Math.random() * 1e9) };
+  makeJam(spec, { keep: true });
+});
+
 async function loadBlob(blob, { metronome = null, title = '', settings = null, id = null, created = 0, skip = 0 } = {}) {
+  if (settings && settings.jam) { openJam(blob, { title, settings, id, created }); return; }
+  setJamMode(false);
   transport.halt();
   setEditing(false);
   $('trim-note').hidden = true;
@@ -413,8 +583,9 @@ let printing = false;
 function drawScore() {
   const sc = state.score;
   if (!sc || state.view !== 'score') return;
-  $('sheet-meta').textContent =
-    `♩ = ${sc.tempo} · ${sc.beatsPerBar}/4 · ${sc.key.name} · ${INSTRUMENTS[sc.instrument].label} · ${sc.measures} bars`;
+  $('sheet-meta').textContent = sc.jam
+    ? `♩ = ${sc.tempo} · ${sc.beatsPerBar}/4 · ${sc.key.name} · backing track · ${sc.measures} bars`
+    : `♩ = ${sc.tempo} · ${sc.beatsPerBar}/4 · ${sc.key.name} · ${INSTRUMENTS[sc.instrument].label} · ${sc.measures} bars`;
   const width = printing ? 760 : Math.max(320, Math.min(940, $('sheet').clientWidth - 16));
   $('score').innerHTML = renderScore(sc, {
     width, measuresPerLine: printing ? 4 : undefined, diagrams: $('diagrams-on').checked, diagramScale: printing ? 1.2 : undefined,
@@ -584,6 +755,13 @@ $('score').addEventListener('click', async (e) => {
   const fifths = state.score.key.fifths;
   const res = await pickChord({ chord, fifths, edited: !!chord.edited, bar: Math.floor(start / state.score.beatsPerBar) + 1 });
   if (res === null) return;
+  if (state.settings.jam) {
+    const edits = { ...(state.settings.jam.edits || {}) };
+    if (res === 'reset') delete edits[start];
+    else edits[start] = chordName(res, fifths);
+    makeJam({ ...state.settings.jam, edits }, { keep: true });
+    return;
+  }
   const edits = { ...state.settings.chordEdits };
   if (res === 'reset') delete edits[start];
   else edits[start] = chordName(res, fifths);

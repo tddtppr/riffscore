@@ -221,6 +221,7 @@ export function detectMeter(accent, active, forced) {
 const TEMPLATES = [];
 for (let root = 0; root < 12; root++) {
   for (const q of CHORD_QUALITIES) {
+    if (q.detect === false) continue;
     const v = new Float32Array(12);
     for (const iv of q.intervals) v[mod12(root + iv)] = 1;
     TEMPLATES.push({ root, quality: q.id, bias: q.bias, v });

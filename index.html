@@ -54,6 +54,11 @@
         <p class="hint">Single-note lines give the best melody. For strummed parts, the chord chart is the useful part.</p>
       </div>
 
+      <div class="card jam-card no-print">
+        <div class="jam-card-text"><b>Jam along</b><span>Backing tracks with standard progressions to solo over: pop, rock, blues, jazz, funk, latin, country.</span></div>
+        <button class="btn primary" id="jam-btn">Make a backing track</button>
+      </div>
+
       <details class="card tuner no-print" id="tuner">
         <summary><span class="tu-title">Tuner</span><span class="tu-sum">Tune up before you record</span></summary>
         <div class="tu-body">
@@ -68,18 +73,19 @@
     <!-- Score -->
     <section id="view-score" hidden>
       <div class="toolbar no-print">
-        <label class="field">Tempo
+        <label class="field" data-jam-hide>Tempo
           <span class="inline"><input type="number" id="tempo" min="30" max="260"><button class="btn small" id="tempo-auto" title="Detect automatically">Auto</button></span>
         </label>
-        <label class="field">Time
+        <label class="field" data-jam-hide>Time
           <select id="meter-sel">
             <option value="0">Auto</option><option value="4">4/4</option><option value="3">3/4</option><option value="2">2/4</option>
           </select>
         </label>
-        <label class="check"><input type="checkbox" id="melody-on" checked> Melody</label>
+        <label class="check" data-jam-hide><input type="checkbox" id="melody-on" checked> Melody</label>
+        <div class="jam-tools" data-jam-show><button class="btn" id="jam-change">Change…</button><button class="btn" id="jam-another" title="Another progression in the same style">🎲 Another</button></div>
         <span class="spacer"></span>
-        <button class="btn" id="edit-btn" aria-pressed="false" title="Drag, add and change melody notes">✎ Edit notes</button>
-        <button class="btn" id="adjust-btn" aria-expanded="false" aria-controls="adjust">Adjust ▾</button>
+        <button class="btn" data-jam-hide id="edit-btn" aria-pressed="false" title="Drag, add and change melody notes">✎ Edit notes</button>
+        <button class="btn" data-jam-hide id="adjust-btn" aria-expanded="false" aria-controls="adjust">Adjust ▾</button>
         <div class="menu">
           <button class="btn primary" id="export-btn" aria-haspopup="true" aria-expanded="false">Export ▾</button>
           <div class="menu-list" id="export-menu" role="menu" hidden>
@@ -122,6 +128,8 @@
         </div>
         <p class="detected" id="detected"></p>
       </div>
+
+      <div class="jam-info no-print" id="jam-info" data-jam-show></div>
 
       <div class="trim-note no-print" id="trim-note" role="status" hidden>
         <span id="trim-text"></span>
@@ -241,6 +249,7 @@
         <li>After you tap <b>Record</b>, a short <b>countdown</b> (3, 2, 1) gives you time to get ready; start playing when it says <b>Play!</b> Bar 1 starts on your first note. Set the countdown under the Record button, or use the metronome's count-in.</li>
         <li>The score starts at the bar of your first note or chord and ends at the bar of your last, so the pauses around them are left out. Change it with <b>Adjust → Start</b> and <b>Last bar</b>.</li>
         <li><b>⟲ Loop</b> repeats a bar while you practise: tap bars or type them, or loop the <b>Whole piece</b>. <b>Add repeat</b> puts repeat signs around the looped bars in the score; set how many times in <b>Adjust → Repeats</b>.</li>
+        <li><b>Jam along:</b> <b>Make a backing track</b> picks a standard progression (pop, rock, blues, jazz, funk, latin, country) in any key, tempo and length, with drums, bass and chords, and suggests scales to solo with. It loops until you stop it. Tap a chord to change it; it's saved in your Library like a recording.</li>
         <li>Open the <b>Tuner</b> under the Record button to tune up first. It only listens while it's open.</li>
         <li>Press <b>✎ Edit notes</b> to fix the melody: drag a note up/down or sideways, drag a note length from the palette onto the staff (or tap the staff) to add one, and use ♯ ♭, dot, delete and undo.</li>
         <li>Found a bug, or have an idea? Use <b>Send feedback</b> (below, or at the bottom of the page). For a bad transcription, attach the take so it can be checked.</li>
@@ -290,6 +299,32 @@
         <button type="button" class="btn" id="fb-cancel">Cancel</button>
         <span class="spacer"></span>
         <button type="submit" class="btn primary" id="fb-send">Send</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Backing track -->
+  <dialog id="jam-dlg" class="dlg jam-dlg" aria-labelledby="jam-title">
+    <form id="jam-form" method="dialog">
+      <h2 id="jam-title">Make a backing track</h2>
+      <div class="jam-grid">
+        <label class="field">Style <select id="jam-style"></select></label>
+        <label class="field jam-wide">Progression <select id="jam-prog"></select></label>
+        <label class="field">Key <select id="jam-key"></select></label>
+        <label class="field">Tempo <span class="inline"><input type="number" id="jam-tempo" min="40" max="240" step="1"> BPM</span></label>
+        <label class="field">Bars <input type="number" id="jam-bars" min="1" max="128" step="1"></label>
+      </div>
+      <p class="hint" id="jam-pattern"></p>
+      <div class="jam-parts">
+        <label class="check"><input type="checkbox" id="jam-drums" checked> Drums</label>
+        <label class="check"><input type="checkbox" id="jam-bass" checked> Bass</label>
+        <label class="check"><input type="checkbox" id="jam-chords" checked> Chords</label>
+        <label class="check"><input type="checkbox" id="jam-countin" checked> Count-in</label>
+      </div>
+      <div class="dlg-actions">
+        <button type="button" class="btn" id="jam-cancel">Cancel</button>
+        <span class="spacer"></span>
+        <button type="submit" class="btn primary" id="jam-make">Make it</button>
       </div>
     </form>
   </dialog>

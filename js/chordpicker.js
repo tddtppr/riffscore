@@ -4,7 +4,7 @@ import { CHORD_QUALITIES, chordName, pcName } from './theory.js';
 import { guitarShape, diagramSvg } from './guitar.js';
 
 const $ = (id) => document.getElementById(id);
-const QUALITY_LABEL = { '': 'maj', m: 'm', '7': '7', maj7: 'maj7', m7: 'm7', dim: 'dim', sus4: 'sus4', '5': '5' };
+const QUALITY_LABEL = { '': 'maj', m: 'm', '7': '7', maj7: 'maj7', m7: 'm7', dim: 'dim', sus4: 'sus4', '5': '5', m7b5: 'm7♭5' };
 
 /**
  * Open the picker. Resolves to {root, quality} to apply, 'reset' to restore the

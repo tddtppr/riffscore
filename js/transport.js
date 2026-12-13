@@ -150,7 +150,9 @@ export class Transport {
       const p = this.player;
       if (p.readyState < 1) await new Promise((r) => p.addEventListener('loadedmetadata', r, { once: true }));
       if (token !== this.token) return;
-      p.currentTime = Math.max(0, this.beatToTime(from));
+      // A backing track's count-in plays when you start from the top.
+      const countIn = from === 0 && this.score.jam && this.score.jam.lead;
+      p.currentTime = countIn ? 0 : Math.max(0, this.beatToTime(from));
       try { await p.play(); } catch { this.halt(); return; }
       if (token !== this.token) return;
     } else {
@@ -313,7 +315,7 @@ export class Transport {
     $('tp-total').textContent = fmt(total);
     if (!this.dragging) $('tp-seek').value = b;
     const M = this.M, inScore = b >= 0 && b < this.total;
-    let pos = inScore ? `Bar ${Math.floor(b / M) + 1} · beat ${Math.floor(b % M) + 1}` : '';
+    let pos = inScore ? `Bar ${Math.floor(b / M) + 1} · beat ${Math.floor(b % M) + 1}` : b < 0 && this.playing && this.score.jam ? 'Count-in…' : '';
     const bar = Math.floor(b / M);
     const rep = inScore && !this.loop.on && (this.score.repeats || []).find((r) => bar >= r.start && bar <= r.end);
     if (rep) pos += ` · time ${Math.min(rep.times, (this.passes.get(rep.end) || 0) + 1)} of ${rep.times}`;
