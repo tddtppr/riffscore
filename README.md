@@ -95,7 +95,7 @@ All the analysis is plain DSP in [`js/`](js). There's no machine learning and no
 
 ## Contributing
 
-Contributions are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for how to run it locally and how the code is organized. The in-app feedback form is relayed to GitHub issues by a small Cloudflare Worker in [`worker/`](worker) (setup in its README), which also keeps the anonymous usage totals. In short:
+Contributions are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for how to run it locally and how the code is organized, and the [technical manual](docs/TECHNICAL.md) for the architecture, data formats and algorithms. The in-app feedback form is relayed to GitHub issues by a small Cloudflare Worker in [`worker/`](worker) (setup in its README), which also keeps the anonymous usage totals. In short:
 
 ```sh
 npm start      # dev server at http://localhost:8000 (no install needed)

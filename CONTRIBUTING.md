@@ -17,20 +17,25 @@ The microphone only works on `localhost` or over `https://`. To try it on your p
 
 | File | What it does |
 |---|---|
-| `index.html`, `css/style.css` | The page and its styles |
-| `js/app.js` | UI controller: views, recording, controls, export, library |
-| `js/transport.js` | Playback bar: recording/transcription, seek, loop, following the score |
-| `js/chordpicker.js` | Chord edit dialog |
-| `js/analysis.js` | Audio → features (onsets, chroma, pitch) |
-| `js/transcribe.js` | Features → score (beats, meter, chords, melody, key) |
-| `js/score.js` | Score → notated measures (durations, ties, rests) |
-| `js/render.js`, `js/follow.js` | SVG notation; highlighting, playhead and loop overlay |
+| `index.html`, `css/style.css` | The page (views, dialogs, help text) and its styles |
+| `js/app.js` | UI controller: views, recording, modes, editing, saving, library, export, share |
+| `js/transport.js`, `js/follow.js` | Playback bar (seek, loop, source); highlighting, playhead and selection |
+| `js/analysis.js`, `js/worker.js`, `js/dsp.js` | Audio → features (onsets, chroma, pitch), off the main thread |
+| `js/transcribe.js` | Features → score (tempo, beats, meter, chords, melody, key) |
+| `js/score.js`, `js/render.js` | Score → notated measures; SVG lead sheet |
+| `js/editor.js`, `js/chordpicker.js`, `js/bars.js` | Note editor; chord dialog; delete/insert/keep bars |
+| `js/progressions.js`, `js/backing.js` | Chord progressions and blank pages; backing-track renderer |
+| `js/theory.js`, `js/guitar.js`, `js/tab.js` | Spelling, chords, keys; chord diagrams; melody → tablature |
+| `js/audio.js`, `js/sampler.js`, `js/sound.js` | Microphone, decoding, playback, samples, voicings |
 | `js/musicxml.js`, `js/midi.js` | Exporters |
-| `js/theory.js`, `js/guitar.js` | Note spelling, chords, keys; guitar chord shapes and diagrams |
-| `js/audio.js`, `js/sampler.js` | Microphone, decoding, sampled and synth playback |
-| `js/storage.js`, `js/worker.js` | IndexedDB library; background analysis |
+| `js/share.js` | Share links (score/recipe compressed into the URL fragment) |
+| `js/storage.js`, `js/backup.js` | IndexedDB library; zip backup |
+| `js/tuner.js`, `js/feedback.js`, `js/diagnostics.js`, `js/stats.js`, `js/config.js` | Tuner; feedback form; error capture; anonymous counters; settings |
+| `worker/` | Cloudflare Worker: feedback relay and public stats |
 | `sw.js`, `manifest.webmanifest` | Offline support and install metadata |
-| `test/` | Tests that synthesize audio and check the results |
+| `test/` | `node --test` suites (several synthesize audio and check the results) |
+
+The [technical manual](docs/TECHNICAL.md) explains the architecture, data formats and algorithms in detail. Please keep it up to date when you change behaviour.
 
 ## Guidelines
 

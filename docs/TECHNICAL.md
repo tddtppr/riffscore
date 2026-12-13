@@ -1,0 +1,734 @@
+# Riff Score technical manual
+
+This manual is for developers and AI agents who maintain Riff Score. It explains how the app is built, the data formats, the algorithms with their constants, and the project rules. For what the app does from a user's point of view, see the in-app Help (the `?` button) and [README.md](../README.md). For how to contribute, see [CONTRIBUTING.md](../CONTRIBUTING.md).
+
+The source is the final word. If this document and the code disagree, trust the code and fix the document in the same commit.
+
+---
+
+## 1. Overview
+
+Riff Score is a browser app with four main flows:
+
+1. **Record or open audio.** The app transcribes it into a lead sheet: a melody on one staff, chord symbols above it, and optional guitar or bass tab. You can play it back alongside the original audio, edit notes and chords, trim or insert bars, and export it.
+2. **Jam along.** Pick a standard chord progression in a key. The app renders a backing track (drums, bass, chords) to WAV and shows the chords as a score.
+3. **Blank page.** The same as Jam along, but with no progression: you set key, meter, tempo and groove, then pick chords bar by bar.
+4. **Share by link.** A score or backing-track recipe is compressed into the URL fragment (`#share=…`). Nothing is uploaded.
+
+### Design rules (do not break these)
+
+- **No dependencies and no build step.** Plain HTML, CSS and native ES modules. `node` is only for the dev server and tests. Don't add npm packages, bundlers or frameworks.
+- **Everything stays on the device.** Audio analysis runs in the browser. Takes live in IndexedDB. The only network calls are:
+  - optional feedback;
+  - anonymous counters (`/ping`);
+  - lazy instrument-sample fetches from the app's own origin;
+  - Cloudflare Turnstile, when the feedback form is open.
+- **Mobile first.** Every feature must work on a phone at about 375 px wide, by touch.
+- **Privacy promises are public** (`privacy.html`). Any change that sends, stores or logs new data must update that page first, or not be made.
+
+### Hosting
+
+| Piece | Where |
+|---|---|
+| App (static files) | GitHub Pages, from `main` of `tddtppr/riffscore`, custom domain `riffscore.app` (`CNAME` file) |
+| Feedback and stats relay | Cloudflare Worker `riffscore-feedback` at `feedback.riffscore.app` (`worker/`) |
+| DNS | Cloudflare. The apex must be **DNS-only** (grey cloud), pointing at GitHub Pages; proxying breaks GitHub's certificate. `www` should be a DNS-only CNAME to `tddtppr.github.io`. |
+
+A push to `main` deploys the app within a minute or two. The Worker is deployed separately with `npx wrangler deploy` from `worker/`.
+
+---
+
+## 2. Repository map
+
+```
+index.html            The whole UI: views, panels, dialogs, help text, SEO meta, JSON-LD
+privacy.html          Privacy policy (public promises; keep in sync with the code)
+stats.html            Public usage numbers (reads the Worker's /stats)
+manifest.webmanifest  PWA install metadata
+sw.js                 Service worker (offline cache)
+robots.txt, sitemap.xml, CNAME
+css/style.css         All styles (light/dark via prefers-color-scheme)
+icons/                logo.svg (adaptive), logo-ink.svg (fixed), icon.svg, PNG icons, og.png
+sounds/               Sparse FluidR3 GM samples: piano/ guitar/ bass/ voice/ (<midi>.mp3)
+js/                   App modules (below)
+worker/               Cloudflare Worker: src/index.js (feedback), src/stats.js, schema.sql, wrangler.toml
+test/                 node --test suites
+tools/serve.js        Zero-dependency static dev server (PORT env, default 8000)
+docs/                 This manual and README screenshots
+LICENSE (AGPL-3.0-only), CLA.md, CONTRIBUTING.md, README.md
+```
+
+### Module map (`js/`)
+
+| Module | Role | Main exports |
+|---|---|---|
+| `app.js` | UI controller (~1600 lines). Holds `state`, wires every control, and owns the modes, save logic, library, export and share. | none (entry point) |
+| `config.js` | Public deployment settings | `APP_VERSION`, `REPO_URL`, `FEEDBACK_URL`, `TURNSTILE_SITEKEY`, `STATS_URL`, `CONTACT_EMAIL` |
+| `audio.js` | Microphone recording, metronome and count-in, decoding, WAV encoding, score playback | `audioContext`, `startRecording`, `decodeToMono`, `encodeWav`, `playScore`, `playNote`, `cue` |
+| `analysis.js` | Audio to per-frame features | `extractFeatures` |
+| `worker.js` | Runs `extractFeatures` in a Web Worker | none |
+| `dsp.js` | Signal helpers | `fft`, `hann`, `resample`, `median`, `percentile`, `movingAverage`, `cosine` |
+| `transcribe.js` | Features to score: tempo, beats, meter, bars, melody, chords, key | `transcribe`, `DEFAULT_OPTIONS`, `trackBeats`, `decodeChords`, … |
+| `theory.js` | Pitch spelling, chord qualities, names and parsing, keys, instruments | `CHORD_QUALITIES`, `QUALITY_BY_ID`, `chordName`, `parseChord`, `hasBass`, `bassPc`, `makeKey`, `detectKey`, `ALL_KEYS`, `INSTRUMENTS`, `spell`, `pcName`, `mod12` |
+| `score.js` | Score to notated measures, and the playing order | `DIV`, `splitDuration`, `layoutMeasures`, `playSegments` |
+| `render.js` | SVG lead sheet | `renderScore` |
+| `follow.js` | Playback highlighting, playhead, auto-scroll, bar selection overlay | `ScoreFollower` |
+| `transport.js` | Play/pause, seek, loop, source switch (recording or built-in sounds) | `Transport` |
+| `editor.js` | Melody note editor | `NoteEditor`, `applyEdit`, `diatonicOf`, `midiAt`, `LENGTHS` |
+| `chordpicker.js` | Chord dialog | `pickChord` |
+| `bars.js` | Bar and chord surgery on scores and jam specs | `deleteBars`, `insertBars`, `keepBars`, `setChordAt`, `withTempo`, `deleteSpecBars`, `insertSpecBars` |
+| `progressions.js` | Progression catalogue, scales, jam spec to score | `PROGRESSIONS`, `jamScore`, `keyChords`, `specProgression`, `isCompose`, `specBeats`, `COMPOSE_FEELS`, `soloScales` |
+| `backing.js` | Backing-track renderer | `FEELS`, `FEEL_LABELS`, `renderBacking`, `bassLine`, `compPart`, `padPart`, `finish` |
+| `sampler.js` | Lazy sample loading and playback | `VOICES`, `MELODY_VOICE`, `CHORD_VOICE`, `loadSamples`, `playSample` |
+| `sound.js` | Chord voicings, reverb, pan | `fullVoicing`, `upperVoicing`, `reverb`, `pan`, `sendToReverb` |
+| `guitar.js` | Guitar chord shapes and diagrams | `guitarShape`, `diagramSvg`, `TUNING` |
+| `tab.js` | Melody to tablature | `TAB_TUNINGS`, `positions`, `tabulate`, `scoreTab` |
+| `musicxml.js`, `midi.js` | Exporters | `toMusicXML`, `toMidi`, `chordVoicing` |
+| `share.js` | Share-link encode and decode | `packScore`, `unpackScore`, `shareUrl`, `readShare`, `shareId` |
+| `storage.js` | IndexedDB library | `saveTake`, `getTake`, `deleteTake`, `listTakes`, `deleteLibrary` |
+| `backup.js` | Library export and import (.zip) | `exportLibrary`, `importLibrary`, `zip`, `unzip` |
+| `tuner.js` | Chromatic tuner | `Tuner`, `detectPitch`, `STRINGS` |
+| `feedback.js`, `diagnostics.js` | Feedback form, error capture | `collectDiagnostics`, `noteError` |
+| `stats.js` | Anonymous counters (client side) | `ping`, `fetchStats`, `optedOut`, `setOptOut` |
+
+Dependencies flow one way. `app.js` imports everything. The pure modules (`theory`, `score`, `transcribe`, `progressions`, `bars`, `share`, `tab`, `dsp`) have no DOM access, which is why they can be tested under Node.
+
+---
+
+## 3. Core data models
+
+### 3.1 Units
+
+- **Beats** are the main time unit in a score. Beat 0 is the downbeat of bar 1. `start` and `dur` values are in beats and may be fractional.
+- **Bars** are 0-based in code (`repeats`, loop ranges, `bars.js`). The UI shows them 1-based.
+- **`DIV = 4`** divisions per beat (16th notes) for notation and MusicXML. A bar is `beatsPerBar × DIV`.
+- **Pitch** is a MIDI note number (60 = middle C). A **pitch class** (pc) is 0–11, with C = 0.
+- **Time signatures** are always `/4`. `beatsPerBar` is 3 or 4 for transcriptions, and can be 2–7 in a shared score.
+
+### 3.2 Score object
+
+`transcribe()`, `jamScore()` and `unpackScore()` all return a score, and everything downstream consumes it: the renderer, player, follower and exporters.
+
+```js
+{
+  tempo,            // BPM (number)
+  beatsPerBar,      // 3 | 4 (2–7 allowed from links)
+  beatTimes,        // seconds in the audio for each beat 0..N (length measures*M + 1); used to follow the recording
+  key,              // makeKey(tonic, mode): {tonic, mode, name, fifths, ...}
+  measures,         // bars shown
+  autoMeasures,     // bars the automatic end would give
+  audioMeasures,    // most bars the audio can hold
+  startOffset, startExtraBars, startTrimmed, // start-trim bookkeeping (see §5.6)
+  repeats,          // [{start, end, times}] bars, 0-based, inclusive
+  trimmed,          // bars cut at the end
+  chords,           // [{start, dur, root (-1 = N.C.), quality, bass?, edited?}] contiguous, covering the score
+  notes,            // [{start, dur, midi}] monophonic melody (sounding pitch)
+  clef,             // 'treble' | 'bass'
+  transpose,        // written = sounding + transpose (guitar/bass +12)
+  instrument,       // key of INSTRUMENTS
+  slashes,          // true: draw rhythm slashes instead of a melody
+  melodyEdited,     // notes came from settings.notes
+  jam?,             // backing tracks only: {progression, feel, lead (s of count-in), patternBars}
+  shared?,          // true for shared scores and compositions
+}
+```
+
+Chord objects:
+
+- `root`: a pc, or −1 for N.C. (no chord).
+- `quality`: an id from `CHORD_QUALITIES` (`''` = major).
+- `bass`: an optional pc for slash chords. It is only meaningful when it differs from the root; use `hasBass(chord)` and `bassPc(chord)`, never `chord.bass` directly.
+- `edited`: marks a hand-picked chord, drawn in a different colour.
+
+### 3.3 Take (IndexedDB record)
+
+Database `riffscore`, version 1, object store `takes`, keyPath `id`.
+
+```js
+{
+  id,        // crypto.randomUUID()
+  title,
+  created, updated,   // ms since epoch
+  audio,     // Blob: the recording, the rendered backing-track WAV, or a 1-sample WAV placeholder for shared scores/compositions
+  settings,  // see 3.4
+  summary,   // {tempo, key, meter: "4/4", bars} for the Library list
+}
+```
+
+Every take has an `audio` blob, because the Library and backup code assume one. Shared scores store a tiny placeholder (`encodeWav(new Float32Array(1), 8000)`).
+
+The kind of a take is decided by its `settings`:
+
+| Settings contain | Kind | Opened by |
+|---|---|---|
+| `jam` | Backing track or blank page | `openJam` |
+| `shared` | Shared score, or a composition (`origin: 'recording'`) | `openSharedScore` |
+| neither | Recording | `loadBlob` → `analyze` |
+
+### 3.4 Take settings (recordings)
+
+`DEFAULT_OPTIONS` in `transcribe.js` defines them. A score is always **re-derived** from the stored audio and these settings; the score itself is never stored for recordings. The analysis is deterministic, so the same audio and settings always give the same score.
+
+| Key | Meaning |
+|---|---|
+| `instrument` | `piano`, `guitar`, `bass`, `voice` or `other`. Sets the pitch range, clef, transposition and voices. |
+| `tempo` | 0 = detect automatically; otherwise BPM. |
+| `rigid` | Recorded against the metronome: use a fixed beat grid. |
+| `beatsPerBar` | 0 = detect (3 or 4). |
+| `barShift` | Manual downbeat shift, in beats. |
+| `grid` | Melody quantisation: 2 = 8ths, 4 = 16ths. |
+| `chordRes` | Chord changes per `beat`, `half` bar or `bar`. |
+| `melody` | false = show slashes only. |
+| `key` | `'auto'`, or a key name from `ALL_KEYS`. |
+| `chordEdits` | `{ [beat]: "Am7" }`. A hand-picked chord starts at that beat and lasts until the next change. |
+| `notes` | A hand-edited melody that replaces the detected one, or null. |
+| `endBar` | 0 = automatic end; otherwise the number of bars to keep. |
+| `startOffset` | Bars added (negative) or skipped (positive) relative to the automatic start. |
+| `repeats` | Repeat signs `[{start, end, times}]`. |
+| `anchor` | true = bar 1 starts on the first note. Takes saved before this existed load with `anchor: false`. |
+| `skip` | Seconds of countdown at the start to ignore. |
+
+### 3.5 Jam spec (`settings.jam`)
+
+```js
+{
+  progression,   // id from PROGRESSIONS, or null for a blank page
+  tonic,         // pc
+  tempo, bars,
+  drums, bass, chords,  // booleans: which parts to render
+  countIn,       // one bar of count-in clicks before bar 1
+  seed,          // RNG seed: the same spec always renders the same audio
+  edits,         // { [beat]: "F/A" } hand-picked chords
+  // blank page only:
+  mode,          // 'major' | 'minor'
+  beats,         // 3 | 4
+  feel,          // groove id from FEELS (COMPOSE_FEELS lists the ones offered for each meter)
+}
+```
+
+Other settings keys a jam take may carry:
+
+- `settings.jamDraft` holds edits picked but not yet rendered into audio (§7.2).
+- A jam take also stores `DEFAULT_OPTIONS` with `melody: false`. Those values are ignored.
+
+### 3.6 Shared score and composition (`settings.shared`)
+
+`settings.shared` is a **packed score** (§10.1). `settings.origin = 'recording'` marks a composition made from one of your recordings ("Make an editable copy"). The original recording take stays as it was.
+
+### 3.7 localStorage keys
+
+These are UI preferences only, never user content:
+
+- `riffscore.instrument`, `.metro`, `.bpm`, `.countdown`, `.diagrams`, `.tabs`, `.sound`, `.source`, `.chordchart`
+- `riffscore.jam` and `riffscore.compose`: the last dialog choices.
+- `riffscore.stats`: `'off'` means opted out of the counters.
+
+---
+
+## 4. Audio capture and feature extraction
+
+### 4.1 Recording (`audio.js`)
+
+- `getUserMedia` runs with echo cancellation, noise suppression and auto gain all **off**, so the music is not processed.
+- The recording is encoded by `MediaRecorder`, and an analyser drives the level meter.
+- **Metronome:** clicks are scheduled on the `AudioContext` clock. An optional count-in lasts one bar, and its beats are shown on screen.
+  - The recorded settings get `tempo = bpm`, `rigid = true` and `beatsPerBar`.
+- **Countdown:** without the metronome, a 0–5 s countdown (`riffscore.countdown`) beeps first. Its length is saved as `settings.skip`, so analysis ignores it.
+- **iOS rule:** `audioContext()` must be created or resumed **inside a user tap**. Every entry point that will play sound calls `audioContext()` synchronously in its click handler.
+
+### 4.2 Decoding
+
+`decodeToMono(blob)` decodes with `AudioContext.decodeAudioData` and mixes down to mono. Any format the browser can decode works.
+
+### 4.3 Features (`analysis.js`, run in `worker.js`)
+
+The input is resampled to **SR = 22 050 Hz** and peak-normalised. Analysis uses frames every **HOP = 512** samples (about 23.2 ms), centred on the frame time.
+
+For each frame:
+
+| Feature | How it is computed |
+|---|---|
+| `rms` | RMS over `N_PITCH = 2048` samples |
+| `onset` | Log-magnitude spectral flux: `N_ONSET = 1024`, Hann window, sum of positive differences of `log1p(100·|X|)` |
+| `chroma[f*12+pc]` | `N_CHROMA = 4096` FFT, Hann window. Takes spectral peaks above 1% of the frame maximum, with parabolic interpolation, between 50 and 2000 Hz. Each peak adds `sqrt(mag)` to the nearest pitch class. Silent frames (rms < 1e-4) are skipped. |
+| `bass[f*12+pc]` | The same, for peaks below 260 Hz |
+| `pitch`, `clarity` | McLeod Pitch Method (NSDF via FFT) over a lag range set by the instrument's `minF`/`maxF` |
+
+`extractFeatures` returns `{hop, nFrames, duration, rms, onset, pitch, clarity, chroma, bass}` as typed arrays, which are transferred back from the worker. If the worker can't start, extraction runs on the main thread.
+
+---
+
+## 5. Transcription (`transcribe.js`)
+
+`transcribe(F, settings)` is pure. It runs these steps in order.
+
+### 5.1 Tempo
+
+1. `onsetEnvelope`: a high-passed onset flux, scaled to unit standard deviation.
+2. `estimateTempo`: autocorrelation of the envelope over **45–220 BPM**.
+   - Each lag is weighted by a **log-normal prior centred on 120 BPM**.
+   - Parabolic interpolation refines the peak.
+3. `settings.tempo`, when set, overrides the estimate.
+
+### 5.2 Beats (`trackBeats`)
+
+- **Rigid** (metronome): the period is fixed. The best phase is searched in 0.25-frame steps to maximise onset strength on the grid.
+- **Free:** dynamic programming after Ellis (2007).
+  - `score[t] = onset[t] + max over d in [P/2, 2P] of (score[t−d] − 100·log(d/P)²)`.
+  - Backtrack from the best frame in the last period.
+- In both cases, beats are extended before 0 and past the end of the audio with the median period.
+  - This lets bars start before the first detected beat, and lets trimming extend past it.
+
+### 5.3 Per-beat features and meter
+
+- For each beat the code computes: summed chroma, bass chroma, onset strength, energy, and rise in loudness and bass.
+- Accent: `accent = 0.5·z(onset) + z(chroma novelty) + z(bass rise) + z(loudness rise)`, where `z` is a z-score.
+- **`detectMeter`** compares how well 3- and 4-beat bars line up with the accents.
+  - 3/4 must win by a **margin of 0.25** and needs **at least 9 active beats**.
+  - The first active beat gets a **+0.3 prior** as a downbeat.
+  - `settings.beatsPerBar` overrides the result.
+
+### 5.4 Anchor (where bar 1 starts)
+
+- With `anchor: true` (the default), bar 1 starts on the beat nearest the **first musical onset or sustained sound** after `skip` seconds.
+- With `anchor: false`, the downbeat phase is guessed from the accents.
+- `barShift` moves the downbeat by whole beats either way.
+
+### 5.5 Bars, end and trimming
+
+- **Automatic end:** the last musical onset, rounded up to a full bar. A sustain safety net keeps a held final chord.
+  - This gives `autoMeasures`.
+  - `audioMeasures` is the most bars the audio can hold.
+- `endBar` > 0 replaces the automatic end; it is clamped to `[1, audioMeasures]`.
+
+### 5.6 Start offset
+
+- `startOffset` is clamped to `[minOrigin, maxOrigin]`. Negative values add bars before the first note; positive values skip bars.
+- The score reports:
+  - `startExtraBars`: how many bars could be added;
+  - `startTrimmed`: how many bars are skipped.
+- The Start ◀ ▶ buttons in the Adjust panel use these values.
+- Trimming in Bars mode on a recording works by changing `startOffset` and `endBar` (§8.3).
+
+### 5.7 Melody
+
+1. **`extractNotes`**:
+   - keeps frames with `clarity ≥ 0.8`;
+   - smooths pitch with a 5-frame median;
+   - starts a new note when the pitch moves by more than 0.75 semitone or at an onset peak;
+   - drops notes shorter than 70 ms.
+2. **`quantizeNotes`**: maps note times to beat positions through the beat times, snaps them to the grid `g` (2 or 4 per beat), and makes the line monophonic. When notes overlap, the later one wins and the earlier one is shortened.
+3. If `settings.notes` is an array, it **replaces** the detected melody (`melodyEdited: true`).
+4. With `melody: false`, the score shows slashes (`slashes: true`).
+
+### 5.8 Chords
+
+1. **Segment length** `L`:
+   - `beat` gives 1;
+   - `bar` gives M;
+   - `half` gives M/2, or M when M is odd.
+   - Each segment sums the chroma and bass of its beats. A silent segment is marked.
+2. **Templates:**
+   - one per root (12) × each quality in `CHORD_QUALITIES` with `detect !== false`;
+   - each template is a binary 12-vector of the chord tones;
+   - plus an N.C. state.
+3. **Emission:**
+   - `cosine(chroma − min, template) + quality.bias + 0.15·(bass[root] / max bass)`;
+   - N.C. scores a constant **0.35**;
+   - a silent segment can only be N.C.
+4. **`decodeChords`:** Viterbi decoding with a **change penalty of 0.08**.
+5. Equal neighbours are merged, and leading and trailing N.C. are stripped (the first chord extends back to beat 0).
+6. **`chordEdits`** are applied last. An edit at beat *b* **splits** whatever chord covers *b*, and the new chord runs until the next chord start. A slash chord's `bass` is kept.
+
+Extended and slash chords (9ths, 13ths, m7♭5, `/bass`) are never detected; they come only from edits (`detect: false`).
+
+### 5.9 Key and clef
+
+- **Key:** Krumhansl–Kessler profiles (`detectKey`). It takes the Pearson correlation between all 24 rotated profiles and a pitch-class histogram built from the chroma, plus weights from the melody notes and chord roots and tones.
+  - `settings.key` overrides it.
+  - The key sets `fifths`, which decides sharp or flat spelling everywhere.
+- **Clef:** the instrument's clef. For `auto`, the median melody pitch decides: bass clef below MIDI 55.
+
+### 5.10 Instruments (`theory.js` `INSTRUMENTS`)
+
+| id | Pitch range (Hz) | Clef | Transpose | GM program |
+|---|---|---|---|---|
+| piano | 50–2000 | auto | 0 | 0 |
+| guitar | 75–1400 | treble | +12 | 25 |
+| bass | 38–450 | bass | +12 | 33 |
+| voice | 70–1500 | auto | 0 | 52 |
+| other | 50–2000 | auto | 0 | 0 |
+
+Guitar and bass are written an octave above where they sound, as is standard. Notes are stored at **sounding** pitch; the transposition is applied only when drawing and exporting.
+
+---
+
+## 6. Notation and display
+
+### 6.1 Layout (`score.js`)
+
+`layoutMeasures(score)` turns notes into notated events for each bar:
+
+- Notes are split at bar lines, with ties.
+- Gaps become rests.
+- An empty bar gets a whole-bar rest (`measureRest`).
+- `splitDuration` breaks a duration into notatable pieces:
+  - a piece never hides the beat;
+  - no half note starts on a weak beat;
+  - durations are taken from `DUR_TYPES`, including dotted values.
+- Each note event keeps `i`, its index into `score.notes`, so the editor can map clicks back.
+
+`playSegments(score)` unrolls repeats into `[{from, to, at}]` (beats). Each pass of a repeat is its own segment.
+
+### 6.2 SVG rendering (`render.js`)
+
+`renderScore(score, {width, measuresPerLine, diagrams, diagramScale, selected, tab, ringing})` returns an SVG string.
+
+**Layout constants**
+- Staff space `SP = 8` px; tab line spacing `TS = 9` px.
+- Bars per line: `measuresPerLine`, or `clamp(floor(width/160), 1, 6)`.
+
+**What it draws**
+- Clef, key signature (`SHARP_POS`/`FLAT_POS`) and time signature on the first line.
+- Chord symbols, and optional guitar diagrams (`guitar.js`) above the staff.
+- Notes, with stems, flags (no beams), accidentals and ties, or rhythm slashes.
+- Repeat signs.
+- An optional **tab staff** (6 or 4 lines) labelled "TAB", with fret numbers from `scoreTab`.
+
+**DOM hooks other modules rely on** (keep these if you change the renderer)
+- `.n` (notes) and `.ch` (chords) carry `data-s` and `data-e`, their beat range, for highlighting.
+- Tab fret numbers carry `.n.tab-n` and `data-i`.
+- `.mbox` rects, one per bar, carry `data-m`, `-x`, `-w`, `-top`, `-bottom` and `-line`, for the playhead, bar taps and selection.
+- In slash bars, `rect.beat-hit` (one per beat) gives a tap target for editing chords on that beat.
+- Chords get the classes `edited` (hand-picked) and `pending` (in an unapplied draft).
+- With `ringing: true`, a bar whose first chord carries over from an earlier bar gets a grey `text.chord.ringing`, with `data-start` set to that bar's first beat. This lets a user tap a bar that looks empty and give it its own chord.
+
+### 6.3 Following (`follow.js`)
+
+`ScoreFollower.refresh(M)` reads the hooks above after each render. During playback, `update(beat)`:
+- toggles highlighting;
+- moves `.playhead` within the bar's box;
+- scrolls the current line into view, using `box.bottom` so that the tab staff is included.
+
+`setSelection(range)` draws the `.bar-sel` overlay used by loops and Bars mode.
+
+### 6.4 Tab (`tab.js`)
+
+- **Tunings:** guitar `[40,45,50,55,59,64]`, bass `[28,33,38,43]`.
+- `positions(midi)` lists the playable (string, fret) pairs up to `MAX_FRET = 19`. A note out of range is folded by octaves until it fits.
+- `tabulate` runs Viterbi over the positions:
+  - a place cost prefers low frets;
+  - a move cost penalises fret jumps and string changes.
+- Tab is drawn on recordings and shared scores when "Tabs" is on and there is a melody. It is never drawn for jams. The bass tuning is used when `instrument === 'bass'`.
+
+### 6.5 Guitar chord diagrams (`guitar.js`)
+
+- Open shapes are used where they exist.
+- Otherwise, movable barre shapes (E and A forms) are used.
+- For extended chords, `EXTENDED` movable shapes use relative offsets, which may be negative. A candidate is skipped if any computed fret would be below 0, because −1 already means a muted string.
+
+---
+
+## 7. Playback
+
+### 7.1 Transport (`transport.js`)
+
+There is one bar for everything: play/pause, seek (in beats), a loop of bars (inclusive), the source and Space to play.
+
+- **Source `audio`** plays the `<audio id="player">` element. The time ↔ beat mapping uses `score.beatTimes`.
+- **Source `synth`** plays the score through `playScore` (built-in sounds). Shared scores and compositions always use this.
+- **Repeats:** `nextStop` and `passes` handle jumping back at a repeat's end.
+- `setScore(score)` halts playback and keeps the loop inside the new length. `swapScore(score)` replaces the score **without stopping**; it is used when chord drafts update the display.
+- `riffscore.source` remembers the user's choice.
+
+### 7.2 Score playback (`audio.js` `playScore`)
+
+- The `sound` option is `'samples'` (sampler) or `'synth'` (oscillators, a fallback when samples fail to load). Parts: melody, chords, bass.
+- **Voices:** `MELODY_VOICE` and `CHORD_VOICE` map the instrument to a sampled voice (piano, guitar, bass, choir).
+- **Samples:** one every 3 semitones; the code pitch-shifts by at most one semitone. Samples are fetched lazily from `sounds/<voice>/<midi>.mp3` and cached forever by the service worker.
+- **Voicings** (`sound.js`):
+  - `fullVoicing` gives a root-position spread.
+  - With extended chords, the right hand drops the root and 5th.
+  - Slash chords put the bass note `bassPc` in the left hand.
+  - Guitar voice uses the diagram shape, plus the slash bass under it.
+- **N.C.** (root < 0) plays nothing.
+
+---
+
+## 8. Editing
+
+`app.js` has several exclusive modes. Entering one leaves the others: `setEditing` (notes), `setChordEditing`, `setBarsMode`, `setJamMode` and `setSharedMode`.
+
+### 8.1 Melody editor (`editor.js` `NoteEditor`)
+
+- **Interactions:** select, drag (pitch and time), add from the palette (lengths `LENGTHS`), change length or accidental, delete, and undo/redo.
+- Staff position ↔ pitch uses `diatonicOf` and `midiAt`, which respect the key signature and the instrument's transposition.
+- **`applyEdit`** keeps the line monophonic. A note ringing into the edited note is trimmed; notes starting inside it are removed.
+- **Storage:**
+  - for recordings, the edited melody is saved as `settings.notes`, and "Revert" clears it;
+  - for shared scores and compositions, it is written into `settings.shared`.
+
+### 8.2 Chord editing
+
+The chord button (`chord-edit-btn`) works for every take kind. While it is on, chords and empty beats are tap targets, and the score is redrawn with `ringing` names.
+
+`pickChord({chord, fifths, edited, bar, where, keyChords, resetLabel})` opens the dialog. It contains:
+- **key-chord chips**, the diatonic chords of the key; a double tap applies one;
+- root and quality;
+- a **Bass** row: Root, or any of the 12 notes, for a slash chord.
+
+It returns `{root, quality, bass?}`, `'reset'` (back to the detected or progression chord) or `null` (cancel).
+
+What happens next depends on the take kind:
+
+| Kind | Handler | Effect |
+|---|---|---|
+| Recording | `editRecordingChord` | Writes `settings.chordEdits[beat] = name` and re-transcribes. Splits the detected chord at that beat. |
+| Jam or blank page | `editJamChord` | Adds the edit to the **draft** (`settings.jamDraft`), with no audio re-render. |
+| Shared score or composition | `editCompositionChord` | `bars.setChordAt(score, beat, chord)` on the packed score, then saves. |
+
+**Draft system (jams):** rendering a backing track takes a moment, so picks are collected first.
+- `draftScore()` shows the draft chords marked `pending`.
+- A bar (`jam-pending`) offers **Update**, which merges the draft into `spec.edits` and calls `makeJam` to re-render, or **Discard**.
+- The draft is saved with the take, so it survives a reload.
+
+The **chord grid** (`renderChordGrid`) is a collapsible chart of the jam's bars. Each cell opens the picker. Its open/closed state is stored in `riffscore.chordchart`.
+
+### 8.3 Bars mode (`bars-btn`)
+
+Tap a bar, or a range of bars (two taps), then choose an action from the bar-actions strip: **Delete**, **Keep only**, **Insert before** or **Insert after**.
+
+| Take kind | Delete or keep | Insert |
+|---|---|---|
+| Recording | `trimRecording`. A range touching the start or end becomes a trim (`startOffset` and `endBar`), and the audio stays in sync. A cut in the middle can't be done to audio, so the app offers to make a **composition** and applies the cut there. | Makes a composition first |
+| Blank page | `deleteSpecBars`/`insertSpecBars` on the spec (edits are moved by beat; a chord cut at the start of the range carries over), then re-render | Same |
+| Standard progression | No Bars button: the bar count is set in the Jam dialog | |
+| Shared score or composition | `deleteBars`, `keepBars` or `insertBars` on the score (notes, chords and repeats shift; `tidy()` merges equal neighbouring chords) | Same |
+
+### 8.4 Compositions
+
+**Adjust → "Make an editable copy"** (`makeComposition`) packs the current recording's score into `settings.shared` with `origin: 'recording'`, under a new take id.
+
+The result has no audio. You can edit notes and chords, change the tempo (`withTempo`), and use Bars mode freely. It plays with built-in sounds.
+
+---
+
+## 9. Backing tracks
+
+### 9.1 Progressions (`progressions.js`)
+
+- `PROGRESSIONS` entries look like `{id, style, name, mode, feel, tempo, bars: 'I | V | vi | IV', scales}`.
+  - Roman numerals are relative to the tonic (`parseRoman` handles ♭, case for minor, and quality suffixes).
+  - `|` separates bars; several chords in a bar share it equally.
+- `jamScore(spec)` cycles the pattern over `spec.bars` and applies `spec.edits` per beat.
+  - Unedited repeated chords merge.
+  - Hand-picked chords stay separate and are marked `edited`.
+  - A blank page starts as one N.C. chord.
+- `beatTimes` include the count-in lead (`COUNT_IN_BARS = 1`), so the score follows the WAV.
+- `keyChords(key)` gives the diatonic chips for the picker. `soloScales` gives the "Solo with" panel.
+
+### 9.2 Rendering (`backing.js` `renderBacking(score, spec)`)
+
+- **`FEELS`** define each groove:
+  - swing;
+  - the comp voice;
+  - comp hits `[position, length]` or `'arp'`;
+  - drum positions per instrument;
+  - bass style;
+  - pad level and drum fills.
+- 4/4 grooves: pop, rock, ballad, shuffle, slowblues, swing, funk, bossa, son, country. 3/4 grooves: waltz, jazzwaltz.
+- The bar length is `score.beatsPerBar`.
+- Bass (`bassLine`) plays `bassPc(chord)` at chord starts, which handles slash chords.
+- No bass or comp plays over N.C.
+- Drums are synthesised. Bass, chords and pad use the sampler.
+- A **seeded RNG** (`spec.seed`) makes the render repeatable.
+- The track is mixed offline in **stereo at 32 kHz**, with panning and a small room reverb.
+- `finish()` normalises to about −15 dB with a limiter, then the result is encoded to WAV. The WAV becomes the take's `audio`.
+
+---
+
+## 10. Share links (`share.js`)
+
+### 10.1 Format
+
+```
+https://riffscore.app/#share=<c><payload>
+  c = 'z' : payload = base64url(deflate-raw(JSON))   (CompressionStream, when available)
+  c = 'j' : payload = base64url(JSON)
+JSON = {v: 1, k: 'jam',   t: title, spec: <jam spec>}
+     | {v: 1, k: 'score', t: title, s: <packed score>}
+```
+
+A packed score is `{tp, b, kt, km, m, n: [[midi,start,dur]], ch: [[start,dur,root,quality,bass?]], r: [[start,end,times]], c, x, i}`. Numbers are rounded to 3 decimal places.
+
+### 10.2 Security
+
+- The fragment after `#` is **never sent to any server**: not GitHub, and not the Worker.
+- Links can come from anyone, so `unpackScore` and `cleanSpec` (in `app.js`) **validate every field**:
+  - numeric ranges;
+  - list length caps (20 000 items);
+  - meters limited to 2–7, tempos to 20–400, and 1–512 bars;
+  - quality ids looked up with `Object.hasOwn`.
+- **Never** look up user input with `obj[key]` alone. Names like `constructor` or `toString` would match prototype properties. `parseChord` uses `Object.hasOwn` on `QUALITY_ALIASES` for the same reason.
+- Titles are only ever inserted as text, never as HTML.
+- A damaged link shows a friendly message.
+
+### 10.3 Opening
+
+1. `openShareLink` reads the hash.
+2. `shareId(hash)` makes an id from SHA-256: `shared-xxxx`. Opening the same link twice reuses the saved take, keeping any edits made since.
+3. A jam re-renders its backing track from the spec. A score opens as a shared score.
+4. `flushSave()` runs, so the take appears in the Library at once.
+5. The hash is removed from the address bar.
+
+---
+
+## 11. Saving, Library and backup
+
+- **Autosave:** `scheduleSave()` debounces for about 700 ms and calls `saveNow()`.
+  - `flushSave()` saves any pending change **immediately**.
+  - It must be called before switching takes (`loadBlob`, `openJam`, `openSharedScore`). Without it, quick switching lost recordings (a bug that has already happened once).
+- A fresh recording is saved after its first analysis and pings `transcribe`. Re-opening an existing take does not save.
+- **Library** lists `listTakes()`, newest `updated` first.
+- **Backup** (`backup.js`) is a plain "stored" (uncompressed) zip, written and read by the module's own code:
+  - `library.json` = `{format: 'riffscore-library', version: 1, exported, takes: [{...meta, audioFile, audioType}]}`;
+  - `audio/<id>.<ext>`, one file per take.
+- **Import** adds a take that's missing and replaces one only when the imported copy has a newer `updated`.
+- **Delete all** (`deleteLibrary`) deletes the whole database.
+
+---
+
+## 12. Export
+
+All exports go through one handler in `app.js`, which pings `export`:
+
+| Format | How |
+|---|---|
+| PDF | `window.print()`. Print CSS hides the UI and leaves the score. |
+| MusicXML | `toMusicXML(score, title, {tab})`. `divisions = DIV`, harmony elements (with `<bass>` for slash chords), ties and repeats. With tab it adds a second TAB staff (`staff-tuning`, `<technical><string><fret>`, `<backup>`). |
+| MIDI | `toMidi(score, title)`: format 1, PPQ 480, tempo/meta track, melody track (instrument GM program), chord track (`chordVoicing`; slash bass added at `36 + bass`). |
+| Audio | The take's own audio blob |
+
+---
+
+## 13. Feedback, stats and the Worker
+
+### 13.1 Client
+
+- **Feedback form** (`feedback.js`): the types are bug, transcription or idea.
+  - Optional email, optional attached take, and `collectDiagnostics()`: version, user agent, screen size, feature support, the last 10 errors (with the origin removed) and app context.
+  - The user sees everything before sending.
+  - Requests are protected by Turnstile.
+  - If `FEEDBACK_URL` is empty, the form falls back to a pre-filled GitHub issue.
+- **Stats** (`stats.js`): `ping(event)` POSTs `{e}` as `text/plain`, so no CORS preflight is needed.
+  - Events: `open`, `transcribe`, `export`.
+  - It is skipped if the user opted out, or if Global Privacy Control or Do Not Track is set.
+
+### 13.2 Worker (`worker/src/index.js`, `stats.js`)
+
+**Routes**
+- `POST /feedback`:
+  - checks the Turnstile token and the origin (`ALLOWED_ORIGINS`);
+  - rate-limits to 5 per hour per salted IP hash (not stored);
+  - enforces `DAILY_LIMIT`;
+  - creates a **public GitHub issue** from the sanitised message and diagnostics;
+  - stores the email in KV (1-year TTL) and audio in R2 (up to 15 MB; a 90-day lifecycle rule).
+- `POST /ping`: `recordEvent`.
+- `GET /stats`: 30-day public totals, cached for 300 s.
+- Daily cron (`5 0 * * *`): `forgetOld`.
+
+**Stats privacy design** (D1 schema in `worker/schema.sql`)
+- `counts(day, event, n)` keeps the public daily totals.
+- `salt(day, salt)` holds a random salt for each day. Older salts and `seen` rows are deleted on the first ping of a new day, and by the cron.
+- `seen(day, hash, …)`: `hash = SHA-256(salt + IP + UA)`. It counts a visitor once per day and caps each event per visitor (`CAPS`: open 20, transcribe 50, export 50).
+- A **visitor** is counted on their first `transcribe` of the day.
+- `countries(day, country, n)` comes from Cloudflare's country code (`XX` if unknown or Tor). Countries with fewer than `MIN_COUNTRY = 3` visitors over 30 days are shown as "other".
+- Raw IPs are never stored. Worker logs are off (`observability.enabled = false`).
+
+**Secrets:** `GITHUB_TOKEN`, `TURNSTILE_SECRET` and `IP_SALT` are set only with `npx wrangler secret put` and **never** committed or pasted into chat. The bindings are in `wrangler.toml`. See `worker/README.md` for setup.
+
+---
+
+## 14. PWA and service worker (`sw.js`)
+
+- **Network first** for app files (`cache: 'no-cache'` revalidation). The cached copy is used when offline, or after a 4-second timeout when a cached copy exists. A server error never replaces a working cached copy.
+- **Cache first** for `/sounds/`, which never change.
+- `install` pre-caches `SHELL`; `activate` deletes every other cache version.
+
+**On every change to an app file**
+1. Bump `CACHE` (`riffscore-vNN`).
+2. Add any new file to `SHELL`.
+3. For user-visible releases, also bump `APP_VERSION` in `js/config.js` and `version` in `package.json` (keep them equal).
+
+---
+
+## 15. SEO
+
+- `index.html` has a canonical link, Open Graph and Twitter tags (`icons/og.png`, 1200×630) and JSON-LD `WebApplication`, plus a crawlable intro section (h1/h2).
+- `robots.txt` and `sitemap.xml` list the public pages. `privacy.html` and `stats.html` have canonical tags.
+- Search Console and Bing Webmaster verification are done by the maintainer outside the repo.
+
+---
+
+## 16. Testing
+
+```sh
+npm test            # node --test, no dependencies
+PORT=8771 npm start # dev server for manual/browser checks
+```
+
+| Suite | Covers |
+|---|---|
+| `transcribe.test.js` | Synthesised audio through features to score: tempo, meter, beats, chords (including split edits), melody, key, guitar shapes |
+| `progressions.test.js` | `jamScore` (edits per beat, blank pages, 3/4), key chords, slash and extended chords |
+| `bars.test.js` | Delete, insert and keep bars; `setChordAt`; spec bar edits |
+| `share.test.js` | Round trips, validation, hostile input (prototype keys, out-of-range values) |
+| `tab.test.js` | Positions, range folding, Viterbi choices |
+| `stats.test.js`, `worker.test.js` | Worker logic with fake D1, KV and R2 |
+| `syntax.test.js` | `node --check` on every `js/*.js` and `worker/src/*.js`. This catches broken edits in browser-only modules that no other test imports. |
+
+**Browser end-to-end checks** are not in the repo. They have been done with `puppeteer-core` driving a locally installed Chromium browser against the dev server, using fake media and the test WAVs.
+
+Before a change is considered done:
+- the page loads with **no page errors**;
+- the affected flow works at desktop and phone width.
+
+Add a unit test for any pure logic you change.
+
+---
+
+## 17. Conventions and checklist
+
+- **Style:** ES modules, 2-space indentation, single quotes, semicolons. Small pure functions where possible.
+- **Comments** explain *why*, not *what*.
+- **Explain UI in help text.** Every user-facing feature has an item in the Help dialog in `index.html`. Update it with the feature.
+- **Escaping:** use `textContent` for anything from a user or a link. If `innerHTML` is needed, escape with the local `esc` helpers.
+- **iOS audio:** call `audioContext()` synchronously in the tap handler before any `await`.
+- **Licence:** AGPL-3.0-only. New contributors accept `CLA.md`.
+  - The copyright line is "Riff Score contributors".
+  - Don't put personal names or emails in public files.
+- **Commits:** clear messages. Run `npm test` before pushing to `main`, which deploys at once.
+
+**Change checklist**
+1. Code and tests (`npm test` is green).
+2. Help text in `index.html` (and the README feature list if the feature is major).
+3. `sw.js`: bump `CACHE`, add new files to `SHELL`.
+4. `APP_VERSION` and `package.json` version, for releases.
+5. `privacy.html`, if anything about data changes.
+6. This manual, if behaviour, formats or constants change.
+
+---
+
+## 18. Known limitations and ideas
+
+**Limitations**
+- **Monophonic melody only:** chords played on the same instrument as the melody can confuse pitch tracking.
+- Chord detection covers triads and the common 7ths. 9ths, 13ths, m7♭5 and slash chords must be picked by hand.
+- **Meter:** only 3/4 and 4/4 are detected, and there is no mid-song meter or tempo change. Rubato playing without a metronome can drift.
+- **Recordings can't be cut in the middle.** A cut in the middle needs a composition, which loses the original audio.
+- **Share links grow with the score.** Very long melodies give long URLs; some chat apps truncate URLs of more than a few thousand characters.
+
+**Ideas** (deferred, not started)
+- A public shared library without accounts (keys stored on the device, with stars and tags).
+- A band backing track for compositions.
+- A GitHub Action to triage feedback issues.
