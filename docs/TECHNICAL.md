@@ -54,6 +54,7 @@ js/                   App modules (below)
 worker/               Cloudflare Worker: src/index.js (feedback), src/stats.js, schema.sql, wrangler.toml
 test/                 node --test suites
 tools/serve.js        Zero-dependency static dev server (PORT env, default 8000)
+bench/                Transcription benchmark page (§16.1); not part of the app
 docs/                 This manual and README screenshots
 LICENSE (AGPL-3.0-only), CLA.md, CONTRIBUTING.md, README.md
 ```
@@ -685,7 +686,51 @@ PORT=8771 npm start # dev server for manual/browser checks
 | `share.test.js` | Round trips, validation, hostile input (prototype keys, out-of-range values) |
 | `tab.test.js` | Positions, range folding, Viterbi choices |
 | `stats.test.js`, `worker.test.js` | Worker logic with fake D1, KV and R2 |
-| `syntax.test.js` | `node --check` on every `js/*.js` and `worker/src/*.js`. This catches broken edits in browser-only modules that no other test imports. |
+| `bench.test.js` | Benchmark measures (chord/note/key scoring) and test-song generation |
+| `syntax.test.js` | `node --check` on every `js/*.js`, `worker/src/*.js` and `bench/*.js`. This catches broken edits in browser-only modules that no other test imports. |
+
+### 16.1 Transcription benchmark (`bench/`)
+
+Open `/bench/` (locally: `http://localhost:8771/bench/`; it is also deployed, but kept out of search with `robots.txt` and a `noindex` tag). Change detection code only with numbers from this page, before and after.
+
+**Test songs** (`bench/cases.js`) are generated from a seed: `count` songs of each kind, always the same for the same seed.
+
+| Kind | What it is | Scored on |
+|---|---|---|
+| `band` | A backing track with drums and bass. 80 % standard progressions, sometimes with two hand-picked chords; 20 % blank pages (often 3/4) with a chord on every bar. | Chords, tempo, meter, key |
+| `chords` | The chord part alone, sometimes with bass: like strumming or comping. | Chords, tempo, meter, key |
+| `melody` | A single line (piano, guitar or choir sample), mostly steps with some leaps and rests. | Notes, tempo, meter, key |
+| `lead` | A melody with soft chords mixed 6 dB lower (RMS). | Chords and notes |
+
+Songs are rendered with the app's own `renderBacking` and samples, so they sound like Jam along. Transcription runs with `DEFAULT_OPTIONS`: everything automatic, as for a fresh recording.
+
+**Measures** (`bench/metrics.js`, pure and unit-tested). Everything is compared **in seconds**, through each score's `beatTimes`, so a wrong tempo or downbeat doesn't stop the rest from being scored.
+
+- **Chord root, Maj/min, Exact.** The share of time the detected chord is right (sampled every 10 ms over the reference's span).
+  - Root: the same root, or no chord in both.
+  - Maj/min (MIREX `majmin`): the same root and the same major/minor/no-chord class. Time under sus, dim, power or m7♭5 reference chords is left out.
+  - Exact: the same root, quality and bass note.
+- **Chord changes found ÷ real.** Above 1 means too many changes (choppy chords); below 1 means changes are missed.
+- **Note F** (mir_eval style, onsets only). A detected note matches when its onset is within **0.1 s** and the pitch is the same. **Any octave** also accepts the right note name in the wrong octave, which shows how many misses are octave errors.
+- **Tempo:** right within 4 %. Double and half tempo are reported per song but count as wrong.
+- **Meter, Key:** exact. **Key score** gives MIREX part marks: a fifth away 0.5, relative 0.3, parallel 0.2.
+
+**Baseline.** `bench/baseline.json` is the committed result for seed 1, 10 songs of each kind. The page shows the change from it in percentage points.
+- Runs repeat to within about 0.1 point. The browser's reverb processing is not bit-exact, so treat changes under 1 point as noise.
+- Results can differ slightly between browsers (MP3 sample decoding). Compare runs from the same browser.
+- After an intended improvement, run seed 1 × 10 again, download the JSON and replace `baseline.json` in the same commit. Also spot-check another seed, so the change isn't tuned to one set of songs.
+
+**Your own recordings.** Correct a recording in the app (every chord, and the melody if it should be scored), then press **Freeze as reference** on the bench page.
+- What freezing stores: `settings.truth = {v, frozen, app, chords: [[t0, t1, root, quality, bass]], notes: [[t0, t1, midi]] | null, tempo | null, beats | null, key | null}`, in seconds.
+  - Notes are stored only if the melody was edited by hand.
+  - Tempo, meter and key are stored only if they were set by hand.
+- Why freeze at all: the reference must not change when the detection changes.
+- The page then scores each frozen take two ways:
+  - **yours:** your structural settings (tempo, meter, start/end), but no chord or note edits;
+  - **auto:** a fresh automatic transcription.
+- A Library backup zip with frozen takes can be scored too. This lets the maintainer test real recordings locally that a user chose to send.
+
+**Automation.** `?seed=1&count=10&kinds=band,lead&auto=1` runs on load. The result is then on `window.benchResult`, which a headless browser script can read.
 
 **Browser end-to-end checks** are not in the repo. They have been done with `puppeteer-core` driving a locally installed Chromium browser against the dev server, using fake media and the test WAVs.
 

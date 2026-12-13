@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Riff Score – transcription benchmark</title>
+<style>
+  :root { color-scheme: light dark; --ok: #1a7f37; --bad: #c62828; --mute: #888; }
+  body { font: 15px/1.45 system-ui, sans-serif; max-width: 1100px; margin: 0 auto; padding: 1rem; }
+  h1 { font-size: 1.4rem; } h2 { font-size: 1.1rem; margin-top: 2rem; }
+  table { border-collapse: collapse; font-size: 0.85rem; width: 100%; margin: 0.5rem 0; }
+  th, td { padding: 0.25rem 0.45rem; border-bottom: 1px solid #8884; text-align: left; white-space: nowrap; }
+  tr.all { font-weight: 600; }
+  .wrap { overflow-x: auto; }
+  .ok { color: var(--ok); } .bad { color: var(--bad); }
+  .up { color: var(--ok); font-size: 0.8em; } .down { color: var(--bad); font-size: 0.8em; } .same { color: var(--mute); font-size: 0.8em; }
+  .hint { color: var(--mute); font-size: 0.85rem; }
+  fieldset { border: 1px solid #8886; border-radius: 6px; margin: 0.5rem 0; }
+  label { margin-right: 0.8rem; white-space: nowrap; }
+  input[type=number] { width: 5em; }
+  button { font: inherit; padding: 0.25rem 0.7rem; }
+  #status { min-height: 1.4em; font-weight: 500; }
+</style>
+</head>
+<body>
+<h1>Transcription benchmark</h1>
+<p>This page measures how well Riff Score's chord, melody, tempo, meter and key detection works. It makes test songs with known answers, using the app's own backing-track sounds, then runs the real analysis on them and scores the result. Everything happens in this browser.</p>
+<p class="hint">It is a tool for developing Riff Score. See <code>docs/TECHNICAL.md</code> (“Benchmark”) for what the numbers mean.</p>
+
+<h2>Test songs</h2>
+<fieldset>
+  <label>Seed <input id="seed" type="number" value="1"></label>
+  <label>Songs of each kind <input id="count" type="number" value="10" min="1" max="50"></label>
+  <label><input type="checkbox" id="k-band"> band</label>
+  <label><input type="checkbox" id="k-chords"> chords</label>
+  <label><input type="checkbox" id="k-melody"> melody</label>
+  <label><input type="checkbox" id="k-lead"> melody over chords</label>
+  <button id="run" class="run">Run</button>
+</fieldset>
+
+<h2>Your recordings</h2>
+<p class="hint">To use a recording as a test, first correct it in Riff Score: every chord (and the melody, if you want that scored). Then freeze it here. Freezing saves the corrected chords and notes, in seconds, inside that take. They then stay as the reference even when the detection changes, and they go along in Library backups. The benchmark then checks what the detection finds on its own against them.</p>
+<div class="wrap" id="library"></div>
+<p><button id="run-takes" class="run" disabled>Score recordings with a reference</button>
+  <label>or a Library backup (.zip) <input type="file" id="zip" accept=".zip"></label></p>
+
+<h2>Results</h2>
+<p id="status"></p>
+<div class="wrap" id="summary"></div>
+<p><button id="download" disabled>Download results (JSON)</button></p>
+<div class="wrap" id="rows"></div>
+
+<script type="module" src="bench.js"></script>
+</body>
+</html>
