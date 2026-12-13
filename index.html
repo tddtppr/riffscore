@@ -88,7 +88,7 @@
           </select>
         </label>
         <label class="check" data-jam-hide><input type="checkbox" id="melody-on" checked> Melody</label>
-        <div class="jam-tools" data-jam-show><button class="btn" id="jam-change">Change…</button><button class="btn" id="jam-another" title="Another progression in the same style">🎲 Another</button></div>
+        <div class="jam-tools" data-jam-show><button class="btn" id="jam-change">Change…</button><button class="btn" id="jam-another" title="Another progression in the same style">🎲 Another</button><button class="btn" id="chord-edit-btn" aria-pressed="false" title="Tap beats on the score to change chords">✎ Edit chords</button></div>
         <span class="spacer"></span>
         <button class="btn" data-jam-hide id="edit-btn" aria-pressed="false" title="Drag, add and change melody notes">✎ Edit notes</button>
         <button class="btn" data-jam-hide id="adjust-btn" aria-expanded="false" aria-controls="adjust">Adjust ▾</button>
@@ -136,7 +136,14 @@
         <p class="detected" id="detected"></p>
       </div>
 
-      <details class="card chord-grid no-print" id="chord-grid" data-jam-show open>
+      <div class="jam-pending no-print" id="jam-pending" role="status" hidden>
+        <span id="jam-pending-text"></span>
+        <span class="spacer"></span>
+        <button class="btn" id="jam-discard">Discard</button>
+        <button class="btn primary" id="jam-update">Update backing track</button>
+      </div>
+
+      <details class="card chord-grid no-print" id="chord-grid" data-jam-show>
         <summary><b>Chords</b> <span class="hint">tap a beat to put a chord there</span></summary>
         <div class="cg-bars" id="cg-bars"></div>
       </details>
@@ -263,8 +270,8 @@
         <li>After you tap <b>Record</b>, a short <b>countdown</b> (3, 2, 1) gives you time to get ready; start playing when it says <b>Play!</b> Bar 1 starts on your first note. Set the countdown under the Record button, or use the metronome's count-in.</li>
         <li>The score starts at the bar of your first note or chord and ends at the bar of your last, so the pauses around them are left out. Change it with <b>Adjust → Start</b> and <b>Last bar</b>.</li>
         <li><b>⟲ Loop</b> repeats a bar while you practise: tap bars or type them, or loop the <b>Whole piece</b>. <b>Add repeat</b> puts repeat signs around the looped bars in the score; set how many times in <b>Adjust → Repeats</b>.</li>
-        <li><b>Jam along:</b> <b>Make a backing track</b> picks a standard progression (pop, rock, blues, jazz, funk, latin, country) in any key, tempo and length, with drums, bass and chords, and suggests scales to solo with. It loops until you stop it. In the <b>Chords</b> chart, tap any beat to put a different chord there (a bar can hold several); it's saved in your Library like a recording.</li>
-        <li><b>Blank page:</b> <b>Start from scratch</b> gives you empty bars in the key, time (4/4 or 3/4), groove and tempo you choose. Tap a beat in the <b>Chords</b> chart and pick a chord: the ones that belong to the key come first. Each chord lasts until the next one, and the backing track follows.</li>
+        <li><b>Jam along:</b> <b>Make a backing track</b> picks a standard progression (pop, rock, blues, jazz, funk, latin, country) in any key, tempo and length, with drums, bass and chords, and suggests scales to solo with. It loops until you stop it. Press <b>✎ Edit chords</b> and tap any beat on the score to put a different chord there (a bar can hold several), then <b>Update backing track</b> once you're done; <b>Chords only</b> lets you hear your changes before that. It's saved in your Library like a recording.</li>
+        <li><b>Blank page:</b> <b>Start from scratch</b> gives you empty bars in the key, time (4/4 or 3/4), groove and tempo you choose. Tap a beat on the score (or in the <b>Chords</b> chart) and pick a chord: the ones that belong to the key come first. Press <b>Update backing track</b> to hear them with the band. Each chord lasts until the next one, and the backing track follows.</li>
         <li><b>Tabs:</b> under <b>Adjust</b>, tick <b>Tabs under the melody</b> to add guitar tablature (bass tab for bass takes). Frets are chosen to keep your hand in one place; tabs print and go into the MusicXML export.</li>
         <li>Open the <b>Tuner</b> under the Record button to tune up first. It only listens while it's open.</li>
         <li>Press <b>✎ Edit notes</b> to fix the melody: drag a note up/down or sideways, drag a note length from the palette onto the staff (or tap the staff) to add one, and use ♯ ♭, dot, delete and undo.</li>

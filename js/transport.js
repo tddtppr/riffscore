@@ -82,6 +82,13 @@ export class Transport {
     this.afterRedraw();
   }
 
+  /** Swap in a score with the same timing (chord edits) without stopping playback. */
+  swapScore(score) {
+    this.score = score;
+    this.chordKey = null;
+    this.afterRedraw();
+  }
+
   /** Re-apply overlays after the score SVG was redrawn (resize, diagram toggle…). */
   afterRedraw() {
     if (!this.score) return;

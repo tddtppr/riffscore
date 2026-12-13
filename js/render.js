@@ -140,14 +140,15 @@ export function renderScore(score, { width = 800, measuresPerLine, diagrams = fa
             diagramRight = cx - 6 + DW;
           }
         }
-        g += `<text class="chord${c.edited ? ' edited' : ''}" data-start="${c.start}" x="${cx}" y="${cy}">${esc(name)}</text></g>`;
+        g += `<text class="chord${c.edited ? ' edited' : ''}${c.pending ? ' pending' : ''}" data-start="${c.start}" x="${cx}" y="${cy}">${esc(name)}</text></g>`;
         svg.push(g);
       }
 
       if (m.empty && score.slashes) {
         for (let b = 0; b < M; b++) {
           const x = xAt(b * DIV) + 2, y = st + 2 * SP;
-          svg.push(`<g class="n" data-s="${beat0 + b}" data-e="${beat0 + b + 1}"><line class="slash" x1="${x - 4}" y1="${y + 6}" x2="${x + 4}" y2="${y - 6}"/></g>`);
+          const hx = xAt(b * DIV) - 6, hw = xAt((b + 1) * DIV) - xAt(b * DIV);
+          svg.push(`<g class="n" data-s="${beat0 + b}" data-e="${beat0 + b + 1}"><rect class="beat-hit" x="${hx}" y="${st - 4}" width="${hw}" height="${4 * SP + 8}" rx="4"/><line class="slash" x1="${x - 4}" y1="${y + 6}" x2="${x + 4}" y2="${y - 6}"/></g>`);
         }
       } else {
         for (const ev of m.events) {

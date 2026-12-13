@@ -494,7 +494,8 @@ async function openJam(blob, { settings, id = null, created = 0, title = '', sav
   state.features = null;
   state.audio = null;
   state.settings = settings;
-  state.score = jamScore(settings.jam);
+  state.jamDraft = settings.jamDraft || null; // chord picks not yet in the audio
+  state.score = draftScore();
   $('title').value = title || jamTitle(settings.jam);
   const player = $('player');
   if (player.src) URL.revokeObjectURL(player.src);
@@ -504,6 +505,9 @@ async function openJam(blob, { settings, id = null, created = 0, title = '', sav
   $('jam-another').style.display = isCompose(settings.jam) ? 'none' : '';
   renderJamInfo();
   renderChordGrid();
+  renderPending();
+  // A fresh blank page opens ready for chords.
+  setChordEditing(isCompose(settings.jam) && !Object.keys(jamSpec().edits || {}).length);
   showView('score');
   syncControls();
   const prev = transport.score;
@@ -535,7 +539,7 @@ $('compose-btn').addEventListener('click', async () => {
   if (spec) makeJam(spec);
 });
 $('jam-change').addEventListener('click', async () => {
-  const cur = state.settings.jam;
+  const cur = jamSpec();
   if (isCompose(cur)) {
     const spec = await askCompose(cur);
     if (!spec) return;
@@ -564,6 +568,9 @@ $('jam-another').addEventListener('click', () => {
 async function loadBlob(blob, { metronome = null, title = '', settings = null, id = null, created = 0, skip = 0 } = {}) {
   if (settings && settings.jam) { openJam(blob, { title, settings, id, created }); return; }
   setJamMode(false);
+  setChordEditing(false);
+  state.jamDraft = null;
+  renderPending();
   transport.halt();
   setEditing(false);
   $('trim-note').hidden = true;
@@ -850,6 +857,11 @@ $('adjust-btn').addEventListener('click', () => {
 $('score').addEventListener('click', async (e) => {
   const el = e.target.closest('.chord');
   if (!el && editor.active) return; // the editor handles taps on the staff
+  if (!el && chordEditing && state.settings.jam) {
+    const beat = follower.beatAt(e);
+    if (beat != null) editJamChord(beat);
+    return;
+  }
   if (!el) {
     const beat = follower.beatAt(e);
     if (beat != null) transport.tap(beat);
@@ -879,7 +891,7 @@ function transposeName(name, shift, fifths) {
 /** One cell per beat: the chord that starts there, or a dot while the last one rings on. */
 function renderChordGrid() {
   const sc = state.score, M = sc.beatsPerBar, fifths = sc.key.fifths;
-  const edits = state.settings.jam.edits || {};
+  const edits = jamSpec().edits || {};
   const at = new Map(sc.chords.map((c) => [c.start, c]));
   let html = '';
   for (let bar = 0; bar < sc.measures; bar++) {
@@ -889,7 +901,7 @@ function renderChordGrid() {
       // A chord ringing over the bar line is named again at the start of the bar, greyed.
       const ringing = !c && i === 0 ? sc.chords.find((x) => b > x.start && b < x.start + x.dur) : null;
       const label = c ? chordName(c, fifths) : ringing ? chordName(ringing, fifths) : '·';
-      const cls = c ? (b in edits ? ' edited' : '') : ringing ? ' cont ring' : ' cont';
+      const cls = c ? (c.pending ? ' pending' : b in edits ? ' edited' : '') : ringing ? ' cont ring' : ' cont';
       const tip = `Bar ${bar + 1}, beat ${i + 1}: ${c ? label : 'tap to put a chord here'}`;
       html += `<button type="button" class="cg-beat${cls}" data-beat="${b}" title="${tip}" aria-label="${tip}">${label.replace('N.C.', '–')}</button>`;
     }
@@ -900,7 +912,7 @@ function renderChordGrid() {
 
 /** Pick the chord that starts on `beat` of a backing track, then re-render it. */
 async function editJamChord(beat) {
-  const spec = state.settings.jam, sc = state.score, M = sc.beatsPerBar, fifths = sc.key.fifths;
+  const spec = jamSpec(), sc = state.score, M = sc.beatsPerBar, fifths = sc.key.fifths;
   const sounding = sc.chords.find((c) => beat >= c.start && beat < c.start + c.dur) || { root: -1, quality: '' };
   const edited = spec.edits && beat in spec.edits;
   const res = await pickChord({
@@ -913,8 +925,71 @@ async function editJamChord(beat) {
   const edits = { ...(spec.edits || {}) };
   if (res === 'reset') delete edits[beat];
   else edits[beat] = chordName(res, fifths);
-  makeJam({ ...spec, edits }, { keep: true });
+  setJamDraft({ ...spec, edits });
 }
+
+// Chord picks collect in a draft; the backing track is rendered once, on Update.
+let chordEditing = false;
+const jamSpec = () => state.jamDraft || state.settings.jam;
+const sameEdits = (a = {}, b = {}) => {
+  const ka = Object.keys(a), kb = Object.keys(b);
+  return ka.length === kb.length && ka.every((k) => a[k] === b[k]);
+};
+const pendingCount = () => {
+  if (!state.jamDraft) return 0;
+  const a = state.settings.jam.edits || {}, d = state.jamDraft.edits || {};
+  return new Set([...Object.keys(a), ...Object.keys(d)].filter((k) => a[k] !== d[k])).size;
+};
+
+/** The score for the draft, with chords that differ from the audio marked. */
+function draftScore() {
+  const sc = jamScore(jamSpec());
+  if (state.jamDraft) {
+    const a = state.settings.jam.edits || {}, d = state.jamDraft.edits || {};
+    for (const c of sc.chords) if (a[c.start] !== d[c.start]) c.pending = true;
+  }
+  return sc;
+}
+
+function setJamDraft(spec) {
+  state.jamDraft = sameEdits(spec.edits, state.settings.jam.edits) ? null : spec;
+  if (state.jamDraft) state.settings.jamDraft = state.jamDraft; else delete state.settings.jamDraft;
+  state.score = draftScore();
+  transport.swapScore(state.score);
+  drawScore();
+  renderChordGrid();
+  renderPending();
+  scheduleSave();
+}
+
+function renderPending() {
+  const n = pendingCount();
+  $('jam-pending').hidden = !n;
+  if (n) $('jam-pending-text').textContent = `${n} chord change${n === 1 ? '' : 's'} not in the backing track yet`;
+}
+
+function setChordEditing(on) {
+  chordEditing = on;
+  $('chord-edit-btn').setAttribute('aria-pressed', on);
+  $('chord-edit-btn').classList.toggle('primary', on);
+  document.body.classList.toggle('chord-editing', on);
+  $('score-tip').textContent = on
+    ? 'Tap a beat on the score to put a chord there · press Update backing track when you are done'
+    : 'Tap a bar to play from there · tap a chord to change it';
+}
+
+$('chord-edit-btn').addEventListener('click', () => setChordEditing(!chordEditing));
+$('jam-update').addEventListener('click', () => {
+  const spec = state.jamDraft;
+  if (!spec) return;
+  setChordEditing(false);
+  makeJam(spec, { keep: true });
+});
+$('jam-discard').addEventListener('click', () => setJamDraft({ ...state.settings.jam }));
+
+const gridOpen = localStorage.getItem('riffscore.chordchart') === '1';
+$('chord-grid').open = gridOpen;
+$('chord-grid').addEventListener('toggle', () => localStorage.setItem('riffscore.chordchart', $('chord-grid').open ? '1' : '0'));
 
 $('cg-bars').addEventListener('click', (e) => {
   const b = e.target.closest('.cg-beat');

@@ -145,6 +145,14 @@ button.btn.small, a.btn.small { padding: 5px 9px; font-size: 0.85rem; }
 .score-svg .chord { font: 700 14px Georgia, "Times New Roman", serif; cursor: pointer; }
 .score-svg .chord:hover { fill: var(--accent); }
 .score-svg .chord.edited { fill: #2457b3; }
+.score-svg .chord.pending { fill: var(--accent); font-style: italic; }
+.score-svg .beat-hit { fill: transparent; pointer-events: none; }
+.chord-editing .score-svg .beat-hit { pointer-events: all; cursor: pointer; }
+.chord-editing .score-svg .beat-hit:hover { fill: var(--accent-soft); }
+.chord-editing .score-svg .chord { cursor: pointer; }
+.jam-pending { position: sticky; top: 62px; z-index: 4; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; background: #fff7f5; border: 1px solid #f1c5bb; border-radius: var(--radius); padding: 8px 12px; margin-bottom: 14px; box-shadow: 0 4px 14px rgb(0 0 0 / 0.06); font-size: 0.9rem; }
+.jam-pending[hidden] { display: none; }
+.cg-beat.pending { color: var(--accent); font-style: italic; }
 .score-svg .mbox { fill: transparent; pointer-events: none; }
 .score-svg .playhead { stroke: var(--accent); stroke-width: 2; opacity: 0.55; stroke-linecap: round; }
 .score-svg .n.on .head, .score-svg .n.on .stem, .score-svg .n.on .flag { fill: var(--accent); stroke: var(--accent); }
