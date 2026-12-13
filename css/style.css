@@ -149,7 +149,8 @@ button.btn.small, a.btn.small { padding: 5px 9px; font-size: 0.85rem; }
 .score-svg .beat-hit { fill: transparent; pointer-events: none; }
 .chord-editing .score-svg .beat-hit { pointer-events: all; cursor: pointer; }
 .chord-editing .score-svg .beat-hit:hover { fill: var(--accent-soft); }
-.chord-editing .score-svg .chord { cursor: pointer; }
+.chord-editing .score-svg .chord, .chord-editing .score-svg .mbox { cursor: pointer; }
+.score-svg .chord.ringing { fill: #a9a39a; font-style: italic; font-weight: 400; }
 .jam-pending { position: sticky; top: 62px; z-index: 4; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; background: #fff7f5; border: 1px solid #f1c5bb; border-radius: var(--radius); padding: 8px 12px; margin-bottom: 14px; box-shadow: 0 4px 14px rgb(0 0 0 / 0.06); font-size: 0.9rem; }
 .jam-pending[hidden] { display: none; }
 .cg-beat.pending { color: var(--accent); font-style: italic; }

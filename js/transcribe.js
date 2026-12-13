@@ -506,11 +506,19 @@ export function transcribe(F, options = {}) {
   });
   while (chords.length > 1 && chords[chords.length - 1].root < 0) chords.pop();
   while (chords.length > 1 && chords[0].root < 0) chords.shift();
-  for (const c of chords) {
-    const edit = opts.chordEdits && opts.chordEdits[c.start];
-    if (edit) {
-      const p = parseChord(edit);
-      if (p) { c.root = p.root; c.quality = p.quality; if (p.bass != null) c.bass = p.bass; c.edited = true; }
+  // Hand-picked chords, by beat. One that falls inside a detected chord splits it:
+  // the detected chord stops there and the picked one lasts until the next change.
+  for (const [k, edit] of Object.entries(opts.chordEdits || {}).sort((a, b) => a[0] - b[0])) {
+    const beat = Number(k), p = parseChord(edit);
+    if (!p || !Number.isFinite(beat)) continue;
+    const i = chords.findIndex((c) => beat >= c.start - 1e-6 && beat < c.start + c.dur - 1e-6);
+    if (i < 0) continue;
+    const c = chords[i];
+    const picked = { root: p.root, quality: p.quality, ...(p.bass != null ? { bass: p.bass } : {}), edited: true };
+    if (Math.abs(c.start - beat) < 1e-6) { delete c.bass; Object.assign(c, picked); }
+    else {
+      chords.splice(i + 1, 0, { start: beat, dur: c.start + c.dur - beat, ...picked });
+      c.dur = beat - c.start;
     }
   }
 

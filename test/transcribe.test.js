@@ -68,6 +68,19 @@ test('chord progression C - Am - F - G strummed in 4/4', () => {
   assert.deepEqual(names, ['C', 'Am', 'F', 'G', 'C', 'Am', 'F', 'G'], `got ${names}`);
 });
 
+test('a chord picked on any beat splits the detected chord there', () => {
+  // Two bars of C: detected as one chord spanning both bars.
+  const buf = render(4.5, (b) => { for (let k = 0; k < 8; k++) for (const m of [48, 60, 64, 67]) pluck(b, 0.25 + k * 0.5, 0.5, m, 0.15); });
+  const F = extractFeatures(buf, SR, { minF: 50, maxF: 2000 });
+  const opts = { instrument: 'piano', melody: false, chordRes: 'bar', tempo: 120, beatsPerBar: 4 };
+  const plain = transcribe(F, opts);
+  const c0 = plain.chords.find((c) => c.root === 0);
+  assert.ok(c0 && c0.dur >= 8, 'C carries over into bar 2');
+  const sc = transcribe(F, { ...opts, chordEdits: { [c0.start + 4]: 'F/A', [c0.start + 6]: 'G7' } });
+  const got = sc.chords.filter((c) => c.root >= 0).map((c) => [c.start - c0.start, c.dur, chordName(c, 0)]);
+  assert.deepEqual(got.slice(0, 3), [[0, 4, 'C'], [4, 2, 'F/A'], [6, 2, 'G7']]);
+});
+
 test('waltz feel is detected as 3/4', () => {
   const beat = 0.5;
   const bars = 8;

@@ -710,7 +710,7 @@ function drawScore() {
   const width = printing ? 760 : Math.max(320, Math.min(940, $('sheet').clientWidth - 16));
   $('score').innerHTML = renderScore(sc, {
     width, measuresPerLine: printing ? 4 : undefined, diagrams: $('diagrams-on').checked, diagramScale: printing ? 1.2 : undefined,
-    selected: editor.active && !printing ? editor.selected : null, tab: tabTuning(sc),
+    selected: editor.active && !printing ? editor.selected : null, tab: tabTuning(sc), ringing: chordEditing && !printing,
   });
   follower.refresh(sc.beatsPerBar);
   renderBarActions();
@@ -872,9 +872,12 @@ $('score').addEventListener('click', async (e) => {
   if (barsMode) { const bar = follower.barAt(e); if (bar != null) tapBar(bar); return; }
   const el = e.target.closest('.chord');
   if (!el && editor.active) return; // the editor handles taps on the staff
-  if (!el && chordEditing && (state.settings.jam || state.settings.shared)) {
-    const beat = follower.beatAt(e);
-    if (beat != null) (state.settings.jam ? editJamChord(beat) : editCompositionChord(beat));
+  if (chordEditing) {
+    const beat = el ? Number(el.dataset.start) : follower.beatAt(e);
+    if (beat == null || !Number.isFinite(beat)) return;
+    if (state.settings.jam) editJamChord(beat);
+    else if (state.settings.shared) editCompositionChord(beat);
+    else editRecordingChord(beat);
     return;
   }
   if (!el) {
@@ -896,6 +899,23 @@ $('score').addEventListener('click', async (e) => {
   state.settings.chordEdits = edits;
   retranscribe();
 });
+
+/** Edit chords on a recording: the picked chord starts on `beat` (splitting the one there). */
+async function editRecordingChord(beat) {
+  const sc = state.score, M = sc.beatsPerBar, fifths = sc.key.fifths;
+  const sounding = sc.chords.find((c) => beat >= c.start && beat < c.start + c.dur) || { root: -1, quality: '' };
+  const edits = { ...state.settings.chordEdits };
+  const res = await pickChord({
+    chord: sounding, fifths, edited: beat in edits,
+    where: `Bar ${Math.floor(beat / M) + 1}, beat ${Math.floor(beat % M) + 1}`, keyChords: keyChords(sc.key),
+    resetLabel: 'Use detected',
+  });
+  if (res === null) return;
+  if (res === 'reset') delete edits[beat];
+  else edits[beat] = chordName(res, fifths);
+  state.settings.chordEdits = edits;
+  retranscribe();
+}
 
 // ---------- Chord chart (backing tracks and blank pages) ----------
 
@@ -989,10 +1009,12 @@ function setChordEditing(on) {
   chordEditing = on;
   $('chord-edit-btn').setAttribute('aria-pressed', on);
   $('chord-edit-btn').classList.toggle('primary', on);
+  if (on) setEditing(false);
   document.body.classList.toggle('chord-editing', on);
-  $('score-tip').textContent = on
-    ? 'Tap a beat on the score to put a chord there · press Update backing track when you are done'
-    : 'Tap a bar to play from there · tap a chord to change it';
+  $('score-tip').textContent = !on ? 'Tap a bar to play from there · tap a chord to change it'
+    : state.settings.jam ? 'Tap a beat on the score to put a chord there · press Update backing track when you are done'
+      : 'Tap any beat on the score to put a chord there; grey names are chords carried over from an earlier bar';
+  if (state.score && state.view === 'score') drawScore();
 }
 
 $('chord-edit-btn').addEventListener('click', () => setChordEditing(!chordEditing));
@@ -1280,6 +1302,7 @@ openShareLink();
 
 function setEditing(on) {
   if (on && barsMode) setBarsMode(false);
+  if (on && chordEditing) setChordEditing(false);
   if (on === editor.active) return;
   if (on) {
     transport.pause();

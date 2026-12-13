@@ -19,7 +19,7 @@ const esc = (s) => String(s).replace(/[<>&"]/g, (c) => ({ '<': '&lt;', '>': '&gt
  * Render a score as SVG. Notes, slashes and chords carry data-s/data-e (beat range)
  * for playback highlighting; .mbox rects carry measure geometry for the playhead.
  */
-export function renderScore(score, { width = 800, measuresPerLine, diagrams = false, diagramScale, selected = null, tab = null } = {}) {
+export function renderScore(score, { width = 800, measuresPerLine, diagrams = false, diagramScale, selected = null, tab = null, ringing = false } = {}) {
   const dk = diagramScale || (width >= 700 ? 1.35 : 1); // chord diagram scale
   const DH = DIAGRAM_H * dk, DW = DIAGRAM_W * dk;
   const M = score.beatsPerBar, mu = M * DIV;
@@ -142,6 +142,12 @@ export function renderScore(score, { width = 800, measuresPerLine, diagrams = fa
         }
         g += `<text class="chord${c.edited ? ' edited' : ''}${c.pending ? ' pending' : ''}" data-start="${c.start}" x="${cx}" y="${cy}">${esc(name)}</text></g>`;
         svg.push(g);
+      }
+
+      // While chords are being edited, name the chord carried over from an earlier bar, in grey.
+      if (ringing && !m.chords.some((c) => c.pos === 0)) {
+        const c = score.chords.find((x) => x.start < beat0 && x.start + x.dur > beat0 && x.root >= 0);
+        if (c) svg.push(`<text class="chord ringing" data-start="${beat0}" x="${xAt(0) - 4}" y="${st + chordRel[j]}">${esc(chordName(c, fifths))}</text>`);
       }
 
       if (m.empty && score.slashes) {
