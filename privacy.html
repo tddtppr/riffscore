@@ -24,7 +24,7 @@
       <ul>
         <li><b>Your music stays on your device.</b> Recording, transcription and your library all happen in your browser. We don't receive your recordings or scores.</li>
         <li><b>No accounts, no ads, no tracking, no cookies of our own.</b></li>
-        <li><b>Anonymous usage counts.</b> The app reports only <i>that</i> it was opened, a riff was transcribed or a score exported, so we can publish <a href="stats.html">public daily totals</a>. No ID, nothing about you or your music, and you can switch it off.</li>
+        <li><b>Anonymous usage counts.</b> The app reports only <i>that</i> it was opened, a riff was transcribed or a score exported, so we can publish <a href="stats.html">public daily totals</a>, including how many people recorded something per country. No ID, nothing about you or your music, and you can switch it off.</li>
         <li><b>Feedback is optional.</b> If you send some, your message becomes a public GitHub issue. An email address or recording, if you choose to add one, is kept private and deleted automatically.</li>
         <li>You can ask to see, correct or delete your data at any time: <a class="contact-email" href="mailto:privacy@riffscore.app">privacy@riffscore.app</a>.</li>
       </ul>
@@ -69,9 +69,10 @@
     <p>To know whether people use Riff Score, the app tells our statistics service (the same Cloudflare service as the feedback form) when one of three things happens: the app is opened, a new recording is transcribed, or a score is exported. Only that word (<i>open</i>, <i>transcribe</i> or <i>export</i>) is sent. Nothing about your music, your device or you is included, and nothing is stored on your device for this (unless you switch it off, see below).</p>
     <ul>
       <li><b>Counting visitors without tracking them.</b> To count each visitor once per day (and to stop one visitor from inflating the numbers), the service combines your IP address and browser name with a random value that is replaced every day, and keeps only a scrambled (hashed) result. The daily value and the hashes are deleted the next day, at the latest after 48 hours, so you can't be recognised from one day to the next. Your IP address itself is never stored.</li>
-      <li><b>What's kept and published.</b> Only daily totals (for example "120 visits, 300 riffs transcribed"), which anyone can see on the <a href="stats.html">statistics page</a>. They can't be linked to any person.</li>
+      <li><b>Country.</b> When you transcribe your first recording of the day, the country your connection comes from (as Cloudflare determines it from your IP address for every request) is added to that day's total for that country. Only the per-country total is kept, never your IP address. On the statistics page, countries with fewer than 3 people in the last 30 days are only included in an "other places" total.</li>
+      <li><b>What's kept and published.</b> Only daily totals (for example "120 musicians recorded 300 riffs", or "12 in Germany"), which anyone can see on the <a href="stats.html">statistics page</a>. They can't be linked to any person.</li>
       <li><b>No cookies, no device identifiers, no third-party analytics.</b></li>
-      <li><b>Switching it off.</b> If your browser sends a <i>Global Privacy Control</i> or <i>Do Not Track</i> signal, nothing is sent. You can also untick <i>Count my visits on this device</i> on the <a href="stats.html">statistics page</a>; the app then remembers that choice in your browser (this is the only thing it stores for statistics).</li>
+      <li><b>Switching it off.</b> If your browser sends a <i>Global Privacy Control</i> or <i>Do Not Track</i> signal, nothing is sent. You can also untick <i>Count me on this device</i> on the <a href="stats.html">statistics page</a>; the app then remembers that choice in your browser (this is the only thing it stores for statistics).</li>
     </ul>
     <p>Legal basis: our legitimate interest in knowing, in aggregate, whether and how the app is used, so we can decide what to improve (Art. 6(1)(f) GDPR). You can object at any time by switching it off as described above.</p>
 

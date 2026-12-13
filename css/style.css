@@ -453,3 +453,12 @@ footer.about a { color: inherit; }
   .jam-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .jam-grid .jam-wide { grid-column: 1 / -1; }
 }
+
+.stats-countries { list-style: none; padding: 8px 14px; margin: 8px 0 0; }
+.stats-countries li { display: grid; grid-template-columns: minmax(120px, 34%) 1fr auto; align-items: center; gap: 10px; padding: 5px 0; }
+.stats-countries li + li { border-top: 1px solid var(--line); }
+.stats-countries .c-bar { height: 8px; background: var(--accent-soft); border-radius: 4px; overflow: hidden; }
+.stats-countries .c-bar span { display: block; height: 100%; background: var(--accent); border-radius: 4px; }
+.stats-countries .c-n { font-variant-numeric: tabular-nums; min-width: 2.5em; text-align: right; }
+.stats-countries .c-empty { display: block; color: var(--muted); }
+.stats-hint { text-align: left; margin: 0; }

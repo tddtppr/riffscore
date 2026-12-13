@@ -36,8 +36,8 @@ export async function fetchStats() {
 
 const fmt = (n) => n.toLocaleString();
 
-/** "This week: 214 visits · 630 riffs transcribed · 95 exports" */
+/** "This week: 214 musicians recorded 630 riffs · 95 exports" */
 export function weekLine(s) {
   const w = s.week;
-  return `This week: ${fmt(w.visitors)} ${w.visitors === 1 ? 'visit' : 'visits'} · ${fmt(w.transcribe)} ${w.transcribe === 1 ? 'riff' : 'riffs'} transcribed · ${fmt(w.export)} ${w.export === 1 ? 'export' : 'exports'}`;
+  return `This week: ${fmt(w.visitors)} ${w.visitors === 1 ? 'musician' : 'musicians'} recorded ${fmt(w.transcribe)} ${w.transcribe === 1 ? 'riff' : 'riffs'} · ${fmt(w.export)} ${w.export === 1 ? 'export' : 'exports'}`;
 }

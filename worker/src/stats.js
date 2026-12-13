@@ -1,7 +1,9 @@
 // Anonymous, public usage statistics (D1 binding STATS_DB).
 //
-// The app sends only an event name: open, transcribe or export. Each visitor is
-// counted once per day using a hash of (today's random salt + IP + browser);
+// The app sends only an event name: open, transcribe or export. A "visitor" is
+// someone who transcribed a recording that day; they're counted once per day,
+// with their country (from Cloudflare, per request), using a hash of (today's
+// random salt + IP + browser);
 // the salt and the hashes are deleted on the first ping of the next day, so
 // nobody can be followed from one day to the next. Raw IPs are never stored.
 // What's kept long-term is only the daily totals, which anyone can read at /stats.
@@ -11,6 +13,12 @@ export const EVENTS = ['open', 'transcribe', 'export'];
 export const CAPS = { open: 20, transcribe: 50, export: 50 };
 const DAYS = 30;
 const CACHE_SECONDS = 300;
+// Countries with fewer visitors than this over the 30 days are shown as "other",
+// so small numbers can't point at anyone.
+export const MIN_COUNTRY = 3;
+
+/** Cloudflare's two-letter country code, or 'XX' when unknown (also Tor: T1). */
+const countryCode = (c) => (/^[A-Z]{2}$/.test(c || '') && c !== 'T1' ? c : 'XX');
 
 const day = (d = new Date()) => d.toISOString().slice(0, 10);
 
@@ -48,7 +56,7 @@ const bump = (db, today, event) =>
   db.prepare('INSERT INTO counts (day, event, n) VALUES (?, ?, 1) ON CONFLICT (day, event) DO UPDATE SET n = n + 1').bind(today, event);
 
 /** Record one event. Returns true if it was counted. */
-export async function recordEvent(db, event, ip, userAgent, now = new Date()) {
+export async function recordEvent(db, event, ip, userAgent, now = new Date(), country = '') {
   if (!EVENTS.includes(event)) return false;
   const today = day(now);
   const salt = await todaysSalt(db, today);
@@ -59,8 +67,17 @@ export async function recordEvent(db, event, ip, userAgent, now = new Date()) {
     .bind(today, hash, CAPS[event]).first();
   if (!row) return false;
   const writes = [bump(db, today, event)];
-  if (event === 'open' && row.n === 1) writes.push(bump(db, today, 'visitors'));
+  // Visitors are people who actually recorded something: count them (and their
+  // country) on their first transcription of the day.
+  const firstRecording = event === 'transcribe' && row.n === 1;
+  if (firstRecording) writes.push(bump(db, today, 'visitors'));
   await db.batch(writes);
+  if (firstRecording) {
+    try {
+      await db.prepare('INSERT INTO countries (day, country, n) VALUES (?, ?, 1) ON CONFLICT (day, country) DO UPDATE SET n = n + 1')
+        .bind(today, countryCode(country)).run();
+    } catch { /* table not created yet: counts still work */ }
+  }
   return true;
 }
 
@@ -74,7 +91,16 @@ export async function readStats(db, now = new Date()) {
   const list = days.map((d) => byDay[d]);
   const week = { visitors: 0, open: 0, transcribe: 0, export: 0 };
   for (const d of list.slice(-7)) for (const k of Object.keys(week)) week[k] += d[k];
-  return { days: list, week, updated: now.toISOString() };
+  // Visitors per country over the 30 days; small groups only as a total.
+  let countries = [], otherCountries = 0;
+  try {
+    const rows = (await db.prepare('SELECT country, SUM(n) AS n FROM countries WHERE day >= ? GROUP BY country ORDER BY n DESC, country').bind(days[0]).all()).results || [];
+    for (const r of rows) {
+      if (r.country !== 'XX' && r.n >= MIN_COUNTRY) countries.push({ country: r.country, visitors: r.n });
+      else otherCountries += r.n;
+    }
+  } catch { countries = []; otherCountries = 0; }
+  return { days: list, week, countries, otherCountries, minCountry: MIN_COUNTRY, updated: now.toISOString() };
 }
 
 const publicJson = (data, status = 200, extra = {}) =>
@@ -113,6 +139,6 @@ export async function handlePing(request, env, cors) {
   if (!EVENTS.includes(event)) return new Response(JSON.stringify({ ok: false, error: 'unknown event' }), { status: 400, headers: { 'Content-Type': 'application/json', ...cors } });
   const ip = request.headers.get('CF-Connecting-IP') || 'unknown';
   const ua = request.headers.get('User-Agent') || '';
-  const counted = await recordEvent(env.STATS_DB, event, ip, ua);
+  const counted = await recordEvent(env.STATS_DB, event, ip, ua, new Date(), request.cf && request.cf.country);
   return new Response(null, { status: 204, headers: { ...cors, 'X-Counted': counted ? '1' : '0' } });
 }

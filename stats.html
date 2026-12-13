@@ -25,28 +25,32 @@
     <section id="data" hidden>
       <h2>Last 7 days</h2>
       <div class="stats-tiles">
-        <div class="card"><div class="n" id="w-visitors">–</div><div class="l">visits</div></div>
+        <div class="card"><div class="n" id="w-visitors">–</div><div class="l">musicians who recorded</div></div>
         <div class="card"><div class="n" id="w-transcribe">–</div><div class="l">riffs transcribed</div></div>
         <div class="card"><div class="n" id="w-export">–</div><div class="l">exports</div></div>
       </div>
 
       <h2>Last 30 days</h2>
       <div class="stats-sel" role="group" aria-label="Show">
-        <button type="button" class="btn small" data-k="visitors" aria-pressed="true">Visits</button>
+        <button type="button" class="btn small" data-k="visitors" aria-pressed="true">Musicians</button>
         <button type="button" class="btn small" data-k="transcribe" aria-pressed="false">Riffs transcribed</button>
         <button type="button" class="btn small" data-k="export" aria-pressed="false">Exports</button>
       </div>
       <div class="card stats-chart" id="chart"></div>
-      <p class="hint">A visit is one person (one browser) on one day: someone who uses the app on three days counts three times. Days are in UTC. Numbers refresh every few minutes.</p>
+      <p class="hint">A musician is one person (one browser) who recorded something on that day: someone who records on three days counts three times, and people who only look around aren't counted. Days are in UTC. Numbers refresh every few minutes.</p>
+
+      <h2>Where they play from</h2>
+      <p class="hint stats-hint" id="countries-hint"></p>
+      <ol class="card stats-countries" id="countries"></ol>
     </section>
 
     <h2>How it's counted</h2>
-    <p>When you open the app, transcribe a new recording or export a score, the app sends just that word (<i>open</i>, <i>transcribe</i> or <i>export</i>). There's no ID, no cookie and nothing about your music. To count each visitor once per day, our server combines your IP address and browser name with a random value that changes every day and keeps only a scrambled (hashed) result, which is deleted the next day. Details are in the <a href="privacy.html#stats">privacy notice</a>.</p>
+    <p>When you open the app, transcribe a new recording or export a score, the app sends just that word (<i>open</i>, <i>transcribe</i> or <i>export</i>). There's no ID, no cookie and nothing about your music. To count each visitor once per day, our server combines your IP address and browser name with a random value that changes every day and keeps only a scrambled (hashed) result, which is deleted the next day. When you transcribe your first recording of the day, the country Cloudflare sees your connection coming from is added to that day's total for the country; your IP address isn't kept. Details are in the <a href="privacy.html#stats">privacy notice</a>.</p>
 
     <div class="card stats-opt">
       <input type="checkbox" id="opt" checked>
       <div>
-        <label for="opt"><b>Count my visits on this device</b></label>
+        <label for="opt"><b>Count me on this device</b></label>
         <p class="hint" id="opt-note">Untick to stop this browser from being counted. Your choice is saved on this device.</p>
       </div>
     </div>
@@ -67,7 +71,7 @@
       opt.addEventListener('change', () => setOptOut(!opt.checked));
     }
 
-    const LABELS = { visitors: 'visits', transcribe: 'riffs transcribed', export: 'exports' };
+    const LABELS = { visitors: 'musicians who recorded', transcribe: 'riffs transcribed', export: 'exports' };
     let stats = null;
 
     function chart(k) {
@@ -93,6 +97,19 @@
       document.querySelectorAll('.stats-sel button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.k === k));
     }
 
+    function countries() {
+      const list = stats.countries || [], other = stats.otherCountries || 0;
+      const total = list.reduce((n, c) => n + c.visitors, 0) + other;
+      const names = typeof Intl.DisplayNames === 'function' ? new Intl.DisplayNames([navigator.language, 'en'], { type: 'region' }) : null;
+      const flag = (cc) => String.fromCodePoint(...[...cc].map((ch) => 0x1f1e6 + ch.charCodeAt(0) - 65));
+      const esc = (t) => String(t).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]);
+      const row = (label, n) => `<li><span class="c-name">${label}</span><span class="c-bar"><span style="width:${Math.max(2, (100 * n) / Math.max(1, list[0]?.visitors || n))}%"></span></span><span class="c-n">${n.toLocaleString()}</span></li>`;
+      $('countries').innerHTML = total
+        ? list.map((c) => row(`${flag(c.country)} ${esc(names ? names.of(c.country) : c.country)}`, c.visitors)).join('') + (other ? row('🌐 Other places', other) : '')
+        : '<li class="c-empty">Nobody has recorded anything in the last 30 days yet.</li>';
+      $('countries-hint').textContent = `Musicians who recorded something in the last 30 days, by country. Countries with fewer than ${stats.minCountry || 3} are grouped under "Other places", so nobody can be singled out.`;
+    }
+
     if (!statsEnabled()) $('off').hidden = false;
     else {
       stats = await fetchStats();
@@ -102,6 +119,7 @@
         $('updated').textContent = `Anonymous daily totals, public for anyone to see. Updated ${new Date(stats.updated).toLocaleString()}.`;
         $('data').hidden = false;
         chart('visitors');
+        countries();
         document.querySelectorAll('.stats-sel button').forEach((b) => b.addEventListener('click', () => chart(b.dataset.k)));
       }
     }

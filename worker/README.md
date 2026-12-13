@@ -11,7 +11,7 @@ Receives the app's feedback form and files it as a GitHub issue on
 It also serves **anonymous usage statistics** (`POST /ping`, public `GET /stats`), stored in D1:
 
 - The app sends only an event name: `open`, `transcribe` or `export`.
-- Each visitor is counted once per day using `hash(today's random salt + IP + User-Agent)`. The salt and hashes are deleted on the first ping of the next day and by a daily cron (00:05 UTC). Only daily totals are kept, and they're public.
+- A visitor is someone who transcribed a recording that day; they're counted once per day, with their country (Cloudflare's `request.cf.country`), using `hash(today's random salt + IP + User-Agent)`. The salt and hashes are deleted on the first ping of the next day and by a daily cron (00:05 UTC). Only daily totals are kept, and they're public.
 - One visitor adds at most 20 opens and 50 transcriptions/exports per day.
 
 This matches what the [privacy notice](../privacy.html) says. If you change what's collected or how long it's kept, update the notice too.
@@ -31,6 +31,7 @@ You need Node.js and a Cloudflare account with `riffscore.app` on it.
    npx wrangler d1 create riffscore-stats            # put the printed database_id in wrangler.toml
    npx wrangler d1 execute riffscore-stats --remote --file=schema.sql
    ```
+   Upgrading an existing database (added countries, December 2026): `npx wrangler d1 execute riffscore-stats --remote --file=migrations-0002-countries.sql`
 3. **Turnstile:** Cloudflare dashboard → Turnstile → Add widget. Domains: `riffscore.app`, `www.riffscore.app` (and `localhost` for testing). Mode: *Managed*. Note the site key and the secret key.
 4. **GitHub token:** GitHub → Settings → Developer settings → Fine-grained tokens → Generate. Repository access: only `tddtppr/riffscore`. Permissions: **Issues: Read and write** (nothing else). Pick an expiry and set a reminder to renew it.
 5. **Secrets:**

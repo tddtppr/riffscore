@@ -34,7 +34,23 @@ test('stats: counts events and visitors once per day', async () => {
   assert.equal(res.headers.get('Cache-Control'), 'no-cache'); // browsers revalidate; only the edge caches
   const s = await res.json();
   assert.equal(s.days.length, 30);
-  assert.deepEqual(s.week, { visitors: 2, open: 4, transcribe: 1, export: 1 });
+  // Only the person who transcribed something is a visitor.
+  assert.deepEqual(s.week, { visitors: 1, open: 4, transcribe: 1, export: 1 });
+});
+
+test('stats: visitors per country, counted once per day, small groups hidden', async () => {
+  const db = makeD1();
+  for (let i = 0; i < 4; i++) await recordEvent(db, 'transcribe', `10.0.0.${i}`, 'x', new Date(), 'DE');
+  await recordEvent(db, 'transcribe', '10.0.0.0', 'x', new Date(), 'DE'); // same person again: not a new visitor
+  await recordEvent(db, 'open', '10.0.0.9', 'x', new Date(), 'DE'); // only opened the app: not a visitor
+  for (let i = 0; i < 3; i++) await recordEvent(db, 'transcribe', `10.1.0.${i}`, 'x', new Date(), 'FR');
+  await recordEvent(db, 'transcribe', '10.2.0.1', 'x', new Date(), 'IS'); // a single visitor: only in "other"
+  await recordEvent(db, 'transcribe', '10.3.0.1', 'x', new Date(), 'T1'); // Tor/unknown
+  const s = await readStats(db);
+  assert.deepEqual(s.countries, [{ country: 'DE', visitors: 4 }, { country: 'FR', visitors: 3 }]);
+  assert.equal(s.otherCountries, 2);
+  assert.equal(s.week.visitors, 9);
+  assert.ok(!JSON.stringify(s).includes('IS'), 'small groups never leave the server');
 });
 
 test('stats: one visitor cannot inflate the numbers', async () => {
@@ -46,9 +62,9 @@ test('stats: one visitor cannot inflate the numbers', async () => {
 test('stats: no IP stored, and yesterday\'s hashes are deleted', async () => {
   const db = makeD1();
   const yesterday = new Date(Date.now() - 86400000);
-  await recordEvent(db, 'open', '203.0.113.9', 'Safari', yesterday);
-  await recordEvent(db, 'open', '203.0.113.9', 'Safari');
-  const dump = JSON.stringify(['counts', 'salt', 'seen'].map((t) => db.raw.prepare(`SELECT * FROM ${t}`).all()));
+  await recordEvent(db, 'transcribe', '203.0.113.9', 'Safari', yesterday, 'NL');
+  await recordEvent(db, 'transcribe', '203.0.113.9', 'Safari', new Date(), 'NL');
+  const dump = JSON.stringify(['counts', 'salt', 'seen', 'countries'].map((t) => db.raw.prepare(`SELECT * FROM ${t}`).all()));
   assert.ok(!dump.includes('203.0.113.9') && !dump.includes('Safari'), 'no raw IP or browser stored');
   const today = new Date().toISOString().slice(0, 10);
   assert.ok(db.raw.prepare('SELECT day FROM seen').all().every((r) => r.day === today), 'old hashes gone');
@@ -67,7 +83,7 @@ test('stats: rejects other origins and unknown events', async () => {
 
 test('stats: the daily cron forgets old hashes even with no visitors', async () => {
   const db = makeD1();
-  await recordEvent(db, 'open', '1.1.1.1', 'x', new Date(Date.now() - 86400000));
+  await recordEvent(db, 'transcribe', '1.1.1.1', 'x', new Date(Date.now() - 86400000));
   await worker.scheduled({}, { STATS_DB: db });
   assert.equal(db.raw.prepare('SELECT COUNT(*) AS c FROM seen').get().c, 0);
   assert.equal(db.raw.prepare('SELECT COUNT(*) AS c FROM salt').get().c, 0);
