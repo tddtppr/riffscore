@@ -3,6 +3,7 @@
 
 import { chordVoicing } from './midi.js';
 import { CHORD_VOICE, MELODY_VOICE, loadSamples, playSample } from './sampler.js';
+import { resample } from './dsp.js';
 
 let ctx = null;
 export function audioContext() {
@@ -45,9 +46,21 @@ export function cue(high = false) {
 export async function startRecording({ metronome, onLevel, onStart, onCount } = {}) {
   // Create/resume audio during the tap: browsers (iOS especially) only allow it then.
   const ac = audioContext();
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    throw new Error(window.isSecureContext ? "this browser doesn't offer microphone access" : 'the microphone needs a secure (https) connection');
+  }
   const stream = await navigator.mediaDevices.getUserMedia({
     audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
   });
+  try {
+    return await recordFrom(ac, stream, { metronome, onLevel, onStart, onCount });
+  } catch (err) {
+    stream.getTracks().forEach((t) => t.stop()); // don't leave the mic on after a failure
+    throw err;
+  }
+}
+
+async function recordFrom(ac, stream, { metronome, onLevel, onStart, onCount }) {
   const src = ac.createMediaStreamSource(stream);
   const analyser = ac.createAnalyser();
   analyser.fftSize = 1024;
@@ -63,10 +76,7 @@ export async function startRecording({ metronome, onLevel, onStart, onCount } = 
   };
   tick();
 
-  const mime = pickMime();
-  const rec = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
-  const chunks = [];
-  rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+  const rec = window.MediaRecorder ? mediaRecorder(stream) : await pcmRecorder(ac, src);
 
   // Metronome scheduling
   let metroTimer = 0;
@@ -96,19 +106,96 @@ export async function startRecording({ metronome, onLevel, onStart, onCount } = 
   onStart && onStart();
 
   return {
-    mimeType: rec.mimeType || mime,
-    stop: () => new Promise((resolve) => {
-      rec.onstop = () => {
-        clearInterval(metroTimer);
-        cancelAnimationFrame(raf);
-        stream.getTracks().forEach((t) => t.stop());
-        src.disconnect();
-        resolve(new Blob(chunks, { type: rec.mimeType || mime || 'audio/webm' }));
-      };
-      rec.stop();
-    }),
+    mimeType: rec.mimeType,
+    stop: async () => {
+      const blob = await rec.stop();
+      clearInterval(metroTimer);
+      cancelAnimationFrame(raf);
+      stream.getTracks().forEach((t) => t.stop());
+      src.disconnect();
+      return blob;
+    },
     cancelMetronome: () => clearInterval(metroTimer),
   };
+}
+
+/** The usual recorder: compressed audio (WebM/Opus, MP4…) via MediaRecorder. */
+function mediaRecorder(stream) {
+  const mime = pickMime();
+  const rec = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
+  const chunks = [];
+  rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+  return {
+    get mimeType() { return rec.mimeType || mime || 'audio/webm'; },
+    start: () => rec.start(),
+    stop: () => new Promise((resolve) => {
+      rec.onstop = () => resolve(new Blob(chunks, { type: rec.mimeType || mime || 'audio/webm' }));
+      rec.stop();
+    }),
+  };
+}
+
+// Fallback for browsers without MediaRecorder (Ladybird, for one): take the raw
+// samples through Web Audio and save them as a WAV file at the analysis rate.
+const WAV_RATE = 22050;
+const CAPTURE = `registerProcessor('riffscore-capture', class extends AudioWorkletProcessor {
+  process(inputs) { const c = inputs[0] && inputs[0][0]; if (c) this.port.postMessage(c.slice(0)); return true; }
+});`;
+let captureModule = null; // added once per audio context
+
+async function pcmRecorder(ac, src) {
+  const chunks = [];
+  let on = false;
+  const sink = ac.createGain(); // keeps the graph running without sending the mic to the speakers
+  sink.gain.value = 0;
+  sink.connect(ac.destination);
+  let node = null;
+  if (ac.audioWorklet && window.AudioWorkletNode) {
+    try {
+      if (!captureModule) {
+        const url = URL.createObjectURL(new Blob([CAPTURE], { type: 'application/javascript' }));
+        captureModule = ac.audioWorklet.addModule(url).finally(() => URL.revokeObjectURL(url));
+      }
+      await captureModule;
+      node = new AudioWorkletNode(ac, 'riffscore-capture', { channelCount: 1, channelCountMode: 'explicit' });
+      node.port.onmessage = (e) => { if (on) chunks.push(e.data); };
+    } catch { captureModule = null; node = null; }
+  }
+  if (!node) {
+    node = ac.createScriptProcessor(4096, 1, 1);
+    node.onaudioprocess = (e) => { if (on) chunks.push(new Float32Array(e.inputBuffer.getChannelData(0))); };
+  }
+  src.connect(node);
+  node.connect(sink);
+  return {
+    mimeType: 'audio/wav',
+    start: () => { on = true; },
+    stop: async () => {
+      on = false;
+      node.disconnect(); sink.disconnect();
+      if (node.port) node.port.onmessage = null;
+      const all = new Float32Array(chunks.reduce((n, c) => n + c.length, 0));
+      let at = 0;
+      for (const c of chunks) { all.set(c, at); at += c.length; }
+      const rate = Math.min(ac.sampleRate, WAV_RATE);
+      return encodeWav(rate === ac.sampleRate ? all : resample(all, ac.sampleRate, rate), rate);
+    },
+  };
+}
+
+/** 16-bit mono PCM WAV. */
+export function encodeWav(samples, rate) {
+  const buf = new ArrayBuffer(44 + samples.length * 2), v = new DataView(buf);
+  const str = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
+  str(0, 'RIFF'); v.setUint32(4, 36 + samples.length * 2, true); str(8, 'WAVE');
+  str(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+  str(36, 'data'); v.setUint32(40, samples.length * 2, true);
+  for (let i = 0; i < samples.length; i++) {
+    const x = Math.max(-1, Math.min(1, samples[i]));
+    v.setInt16(44 + i * 2, x < 0 ? x * 0x8000 : x * 0x7fff, true);
+  }
+  return new Blob([buf], { type: 'audio/wav' });
 }
 
 /** Decode an audio Blob/File into mono Float32 samples. */

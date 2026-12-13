@@ -301,3 +301,15 @@ test('library backup zip round-trips', async () => {
   assert.equal(new TextDecoder().decode(files['library.json']), '{"a":1}');
   assert.deepEqual([...files['audio/ü.webm']], [...audio]);
 });
+
+test('WAV fallback: header and samples round-trip', async () => {
+  const { encodeWav } = await import('../js/audio.js');
+  const n = 2205, x = new Float32Array(n);
+  for (let i = 0; i < n; i++) x[i] = 0.5 * Math.sin((2 * Math.PI * 440 * i) / 22050);
+  const buf = new DataView(await encodeWav(x, 22050).arrayBuffer());
+  const tag = (o) => String.fromCharCode(...[0, 1, 2, 3].map((i) => buf.getUint8(o + i)));
+  assert.equal(tag(0), 'RIFF'); assert.equal(tag(8), 'WAVE'); assert.equal(tag(36), 'data');
+  assert.equal(buf.getUint32(24, true), 22050);
+  assert.equal(buf.getUint32(40, true), n * 2);
+  for (const i of [0, 100, 1000, 2204]) assert.ok(Math.abs(buf.getInt16(44 + i * 2, true) / 0x7fff - x[i]) < 1e-3);
+});

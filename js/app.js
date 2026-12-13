@@ -17,6 +17,7 @@ import { pickChord } from './chordpicker.js';
 import { NoteEditor, LENGTHS, noteIcon } from './editor.js';
 import { Tuner } from './tuner.js';
 import { ping, fetchStats, weekLine } from './stats.js';
+import { noteError } from './diagnostics.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -285,6 +286,7 @@ $('rec-btn').addEventListener('click', async () => {
     state.recorder = rec;
   } catch (err) {
     resetRecorderUI();
+    noteError('record', err);
     toast(err && err.name === 'NotAllowedError' ? 'Microphone permission was denied.' : `Could not start recording: ${err.message || err}`, 4000);
   }
 });

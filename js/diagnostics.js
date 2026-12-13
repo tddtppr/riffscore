@@ -15,6 +15,11 @@ const tidy = (s) => String(s || '').replace(location.origin, '').slice(0, 500);
 window.addEventListener('error', (e) => keep({ message: tidy(e.message), where: `${tidy(e.filename)}:${e.lineno}:${e.colno}`, stack: tidy(e.error && e.error.stack) }));
 window.addEventListener('unhandledrejection', (e) => keep({ message: tidy(e.reason && (e.reason.message || e.reason)), stack: tidy(e.reason && e.reason.stack) }));
 
+/** Record an error the app caught and showed to the user (e.g. "Could not start recording"). */
+export function noteError(where, err) {
+  keep({ message: tidy(err && (err.message || err)), name: err && err.name, where, stack: tidy(err && err.stack) });
+}
+
 /** Snapshot of the app's state for a bug report. `extra` adds app context (view, score summary…). */
 export function collectDiagnostics(extra = {}) {
   return {
@@ -25,6 +30,12 @@ export function collectDiagnostics(extra = {}) {
     window: `${innerWidth}×${innerHeight}`,
     installed: matchMedia('(display-mode: standalone)').matches || navigator.standalone === true,
     online: navigator.onLine,
+    features: {
+      microphone: !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia),
+      mediaRecorder: typeof MediaRecorder !== 'undefined',
+      audioWorklet: typeof AudioWorkletNode !== 'undefined',
+      serviceWorker: 'serviceWorker' in navigator,
+    },
     errors: errors.slice(),
     ...extra,
   };
