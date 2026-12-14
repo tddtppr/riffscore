@@ -84,6 +84,7 @@ LICENSE (AGPL-3.0-only), CLA.md, CONTRIBUTING.md, README.md
 | `splice.js` | Cutting bars out of the middle of a recording: the audio and the take's settings (§8.3) | `cutTimes`, `spliceChannels`, `cutSettings`, `afterCut`, `CUT_LEAD`, `CUT_FADE` |
 | `progressions.js` | Progression catalogue, scales, jam spec to score, meters | `PROGRESSIONS`, `jamScore`, `keyChords`, `specProgression`, `isCompose`, `specBeats`, `specFeel`, `canSpice`, `barLengths`, `METER_FEELS`, `feelForMeter`, `soloScales` |
 | `spice.js` | Re-harmonising jazz progressions ("Spice") | `spiceChords`, `SPICE_LABELS` |
+| `slice.js` | Choosing a section of an opened audio file: times, waveform peaks, cutting the section | `SLICE_FROM`, `defaultSection`, `clampSection`, `fmtTime`, `parseTime`, `peaks`, `sectionChannels` |
 | `backing.js` | Backing-track renderer | `FEELS`, `FEEL_LABELS`, `renderBacking`, `bassLine`, `compPart`, `padPart`, `finish` |
 | `sampler.js` | Lazy sample loading and playback | `VOICES`, `MELODY_VOICE`, `CHORD_VOICE`, `loadSamples`, `playSample` |
 | `sound.js` | Chord voicings (incl. rootless jazz voicings), reverb, pan | `fullVoicing`, `upperVoicing`, `jazzVoicing`, `reverb`, `pan`, `sendToReverb` |
@@ -257,6 +258,8 @@ These are UI preferences only, never user content:
 ### 4.2 Decoding
 
 `decodeToMono(blob)` decodes with `AudioContext.decodeAudioData` and mixes down to mono. Any format the browser can decode works.
+
+**Opening a file** (`file-in`). The file is decoded once. A file of `SLICE_FROM` (45 s) or less opens whole. A longer one opens the **Choose a section** dialog (`chooseSection` in `app.js`, helpers in `slice.js`): a waveform overview (`peaks`, one column every 2 px) with a start and an end to drag (a press moves the nearer end), typed times (`m:ss.s` or seconds, `parseTime`), ±1 s buttons, arrow keys on the waveform (Shift moves the start), Whole file, and a preview that plays the section with a playhead. The first pick is the first 2 minutes (`defaultSection`); `clampSection` keeps a section inside the file and at least 2 s long. The section (at most two channels, the file's sample rate, 10 ms fades) is saved as a WAV made with `encodeWav` and titled "name (0:30–2:30)"; choosing the whole file keeps the original file. Only the section is stored. The dialog warns that finished songs with a band, drums or vocals give rough chords and unreliable notes. Ogg files that the browser can't decode (older Safari) get a message suggesting WAV, MP3 or M4A.
 
 ### 4.3 Features (`analysis.js`, run in `worker.js`)
 
@@ -834,6 +837,7 @@ PORT=8771 npm start # dev server for manual/browser checks
 |---|---|
 | `transcribe.test.js` | Synthesised audio through features to score: tempo, meter, beats, chords (including split edits), melody, key, guitar shapes |
 | `progressions.test.js` | `jamScore` (edits per beat, blank pages, 3/4), key chords, slash and extended chords |
+| `slice.test.js` | Section times print and parse (`m:ss.s`), sections stay inside the file with a minimum length, waveform peaks, the cut section with fades |
 | `spice.test.js` | Varied bass (two-feel, anticipations, no overlaps, pushes), Spice (contiguous whole-beat chords, at most three a bar, repeatable, jazz only, flat-spelled substitutes), jazz chord names/parsing/MusicXML degrees, rootless voicings, comping on quick changes, organ ballads, every progression in 3/4 and 5/4 |
 | `layout.test.js` | `lineSizes`: even lines, four-bar phrases |
 | `bars.test.js` | Delete, insert and keep bars; `setChordAt`; spec bar edits |

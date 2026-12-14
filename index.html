@@ -393,6 +393,34 @@
     </form>
   </dialog>
 
+  <dialog id="slice-dlg" class="dlg slice-dlg" aria-labelledby="slice-dlg-title">
+    <form method="dialog">
+      <h2 id="slice-dlg-title">Choose a section</h2>
+      <p class="hint" id="slice-file"></p>
+      <div class="slice-wave" id="slice-wave">
+        <canvas id="slice-canvas" role="slider" tabindex="0" aria-label="Section of the file. Drag the start or end, or use the arrow keys to move the end and Shift with the arrow keys to move the start."></canvas>
+      </div>
+      <div class="slice-times">
+        <label class="field">Start
+          <span class="slice-step"><button type="button" class="btn" data-slice="start" data-by="-1" aria-label="Start 1 second earlier">−</button><input id="slice-start" inputmode="decimal" autocomplete="off" spellcheck="false"><button type="button" class="btn" data-slice="start" data-by="1" aria-label="Start 1 second later">+</button></span>
+        </label>
+        <label class="field">End
+          <span class="slice-step"><button type="button" class="btn" data-slice="end" data-by="-1" aria-label="End 1 second earlier">−</button><input id="slice-end" inputmode="decimal" autocomplete="off" spellcheck="false"><button type="button" class="btn" data-slice="end" data-by="1" aria-label="End 1 second later">+</button></span>
+        </label>
+        <div class="slice-len"><span class="field-label">Length</span><b id="slice-len">0:00</b></div>
+      </div>
+      <div class="slice-play">
+        <button type="button" class="btn" id="slice-play">▶ Play section</button>
+        <button type="button" class="btn" id="slice-all">Whole file</button>
+      </div>
+      <p class="hint slice-note"><b>Works best with one instrument.</b> On a finished or commercial song, with a band, drums or vocals, the chords are often roughly right, but the melody and notes won't be reliable.</p>
+      <div class="dlg-actions">
+        <button type="button" class="btn" id="slice-cancel">Cancel</button>
+        <button type="button" class="btn primary" id="slice-ok">Use this section</button>
+      </div>
+    </form>
+  </dialog>
+
   <!-- Chord picker -->
   <dialog id="chord-dlg" class="dlg">
     <form method="dialog">
@@ -433,6 +461,7 @@
         <summary>Recording</summary>
         <ul>
           <li><b>Record</b> a riff, or <b>open an audio file</b> under the button. Riff Score works out the <b>tempo, time signature, key, chords and melody</b> and shows a lead sheet.</li>
+          <li><b>Opening a long file</b> (WAV, MP3, M4A, FLAC; Ogg in most browsers but not older Safari): for anything over 45 seconds you <b>choose a section</b> first. Drag the start and end on the waveform, type the times, or use − and +, and <b>Play section</b> to check it. Only that part is transcribed and saved. Riff Score works best with one instrument: on a finished or commercial song with a band, drums or vocals, the chords are often roughly right, but the melody won't be reliable.</li>
           <li><b>Instrument:</b> pick it before you record. It sets the clef, the note range, the tuner's strings and whether tabs are guitar or bass.</li>
           <li><b>Countdown:</b> after you tap Record, 3, 2, 1 gives you time to get ready; start playing when it says <b>Play!</b> Bar 1 starts on your first note.</li>
           <li><b>Metronome:</b> turn it on for a locked tempo, and set the BPM and beats per bar. It plays a one-bar count-in instead of the countdown. Use headphones so the clicks don't end up in the recording.</li>

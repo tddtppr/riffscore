@@ -31,6 +31,7 @@ import { SPICE_LABELS } from './spice.js';
 import { packScore, unpackScore, shareUrl, readShare, shareId } from './share.js';
 import { deleteBars, insertBars, keepBars, setChordAt, moveChord, withTempo, deleteSpecBars, insertSpecBars, repeatSpec } from './bars.js';
 import { cutSettings, spliceChannels } from './splice.js';
+import { SLICE_FROM, defaultSection, clampSection, fmtTime, parseTime, peaks, sectionChannels } from './slice.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -342,11 +343,147 @@ $('rec-btn').addEventListener('click', async () => {
   }
 });
 
-$('file-in').addEventListener('change', (e) => {
+$('file-in').addEventListener('change', async (e) => {
   const f = e.target.files[0];
-  if (f) loadBlob(f, { title: f.name.replace(/\.[^.]+$/, '') });
   e.target.value = '';
+  if (!f) return;
+  const title = f.name.replace(/\.[^.]+$/, '');
+  busy(true, 'Opening the file…');
+  let buf;
+  try {
+    buf = await audioContext().decodeAudioData(await f.arrayBuffer());
+  } catch {
+    busy(false);
+    toast(/\.(ogg|oga|opus)$/i.test(f.name)
+      ? 'Could not decode that file. This browser may not play Ogg files: try WAV, MP3 or M4A.'
+      : 'Could not decode that audio file.', 5000);
+    return;
+  }
+  busy(false);
+  if (buf.duration <= SLICE_FROM) { loadBlob(f, { title }); return; }
+  const sec = await chooseSection(buf, f.name);
+  if (!sec) return;
+  if (sec.start <= 0.05 && sec.end >= buf.duration - 0.05) { loadBlob(f, { title }); return; }
+  const chans = Array.from({ length: Math.min(2, buf.numberOfChannels) }, (_, c) => buf.getChannelData(c));
+  const blob = encodeWav(sectionChannels(chans, buf.sampleRate, sec.start, sec.end), buf.sampleRate);
+  loadBlob(blob, { title: `${title} (${fmtTime(sec.start)}–${fmtTime(sec.end)})` });
 });
+
+/**
+ * The "Choose a section" dialog for a long file: a waveform with a start and
+ * an end to drag, times to type, and a preview. Resolves to {start, end} in
+ * seconds, or null if cancelled.
+ */
+function chooseSection(buf, name) {
+  const dlg = $('slice-dlg'), cv = $('slice-canvas'), dur = buf.duration;
+  const chans = Array.from({ length: Math.min(2, buf.numberOfChannels) }, (_, c) => buf.getChannelData(c));
+  let sel = defaultSection(dur), wave = null, play = null, drag = null;
+  $('slice-file').textContent = `${name} · ${fmtTime(dur)}. Pick the part to transcribe.`;
+
+  const draw = () => {
+    const dpr = window.devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight;
+    if (!w) return;
+    if (cv.width !== Math.round(w * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); wave = null; }
+    const cols = Math.floor(w / 2);
+    if (!wave) { const p = peaks(chans, cols); const top = Math.max(...p) || 1; wave = p.map((v) => v / top); }
+    const g = cv.getContext('2d'), css = getComputedStyle(document.body);
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.clearRect(0, 0, w, h);
+    const x0 = (sel.start / dur) * w, x1 = (sel.end / dur) * w;
+    g.fillStyle = css.getPropertyValue('--accent-soft');
+    g.fillRect(x0, 0, x1 - x0, h);
+    for (let c = 0; c < cols; c++) {
+      const x = c * 2, a = Math.max(1, wave[c] * (h / 2 - 6));
+      g.fillStyle = x >= x0 && x <= x1 ? css.getPropertyValue('--accent') : '#c9c4ba';
+      g.fillRect(x, h / 2 - a, 1.4, a * 2);
+    }
+    g.fillStyle = css.getPropertyValue('--ink');
+    for (const x of [x0, x1]) {
+      g.fillRect(Math.min(w - 2, Math.max(0, x - 1)), 0, 2, h);
+      g.fillRect(Math.min(w - 10, Math.max(0, x - 5)), h / 2 - 12, 10, 24);
+    }
+    if (play) {
+      const t = sel.start + (audioContext().currentTime - play.at);
+      if (t < sel.end) {
+        g.fillStyle = css.getPropertyValue('--focus');
+        g.fillRect((t / dur) * w - 1, 0, 2, h);
+      }
+    }
+  };
+  const show = () => {
+    $('slice-start').value = fmtTime(sel.start);
+    $('slice-end').value = fmtTime(sel.end);
+    $('slice-len').textContent = fmtTime(sel.end - sel.start);
+    draw();
+  };
+  const stop = () => {
+    if (!play) return;
+    try { play.src.stop(); } catch { /* already ended */ }
+    cancelAnimationFrame(play.raf);
+    play = null;
+    $('slice-play').textContent = '▶ Play section';
+    draw();
+  };
+  const set = (start, end, moved) => { stop(); sel = clampSection(start, end, dur, moved); show(); };
+  const move = (which, t) => (which === 'start' ? set(t, sel.end, 'start') : set(sel.start, t, 'end'));
+
+  $('slice-play').onclick = async () => {
+    if (play) { stop(); return; }
+    transport.halt();
+    const ac = audioContext();
+    if (ac.state !== 'running') await ac.resume();
+    const src = ac.createBufferSource();
+    src.buffer = buf;
+    src.connect(ac.destination);
+    src.start(0, sel.start, sel.end - sel.start);
+    play = { src, at: ac.currentTime, raf: 0 };
+    src.onended = () => { if (play && play.src === src) stop(); };
+    $('slice-play').textContent = '■ Stop';
+    const tick = () => { if (!play) return; draw(); play.raf = requestAnimationFrame(tick); };
+    tick();
+  };
+  $('slice-all').onclick = () => set(0, dur);
+  for (const b of dlg.querySelectorAll('[data-slice]')) {
+    b.onclick = () => move(b.dataset.slice, sel[b.dataset.slice] + Number(b.dataset.by));
+  }
+  for (const which of ['start', 'end']) {
+    const inp = $(`slice-${which}`);
+    inp.onchange = () => { const t = parseTime(inp.value); if (Number.isNaN(t)) show(); else move(which, t); };
+    inp.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); inp.dispatchEvent(new Event('change')); } };
+  }
+  const timeAt = (e) => { const r = cv.getBoundingClientRect(); return Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * dur; };
+  cv.onpointerdown = (e) => {
+    const t = timeAt(e);
+    drag = Math.abs(t - sel.start) <= Math.abs(t - sel.end) && !(t > sel.end) ? 'start' : 'end';
+    cv.setPointerCapture(e.pointerId);
+    move(drag, t);
+  };
+  cv.onpointermove = (e) => { if (drag) move(drag, timeAt(e)); };
+  cv.onpointerup = cv.onpointercancel = () => { drag = null; };
+  cv.onkeydown = (e) => {
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+    e.preventDefault();
+    const which = e.shiftKey ? 'start' : 'end';
+    move(which, sel[which] + (e.key === 'ArrowLeft' ? -1 : 1));
+  };
+  const onResize = () => draw();
+
+  return new Promise((resolve) => {
+    const done = (v) => {
+      stop();
+      window.removeEventListener('resize', onResize);
+      dlg.onclose = null;
+      if (dlg.open) dlg.close();
+      resolve(v);
+    };
+    $('slice-ok').onclick = () => done({ ...sel });
+    $('slice-cancel').onclick = () => done(null);
+    dlg.onclose = () => done(null);
+    window.addEventListener('resize', onResize);
+    dlg.showModal();
+    show();
+  });
+}
 
 // ---------- Play along: backing tracks ----------
 
