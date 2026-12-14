@@ -405,6 +405,7 @@ function askCompose(start = {}, { heading = 'Start from scratch', action = '' } 
   modeSel.value = last.mode === 'minor' ? 'minor' : 'major';
   beatsSel.value = String([3, 5].includes(last.beats) ? last.beats : 4);
   voiceOptions($('cmp-voice'), last.voice);
+  $('cmp-bassstyle').value = last.bassStyle === 'steady' ? 'steady' : 'varied';
   names();
   tonicSel.value = String(last.tonic ?? 0);
   feels(last.feel || 'pop');
@@ -426,6 +427,7 @@ function askCompose(start = {}, { heading = 'Start from scratch', action = '' } 
         beats: Number(beatsSel.value),
         feel: feelSel.value,
         voice: $('cmp-voice').value,
+        bassStyle: $('cmp-bassstyle').value,
         tonic: Number(tonicSel.value),
         tempo: Math.max(40, Math.min(240, Math.round(Number($('cmp-tempo').value)) || 100)),
         bars: Math.max(1, Math.min(128, Math.round(Number($('cmp-bars').value)) || 8)),
@@ -500,6 +502,7 @@ function askJam(start = {}) {
   $('jam-countin').checked = last.countIn !== false;
   $('jam-beats').value = String([3, 5].includes(last.beats) ? last.beats : 4);
   voiceOptions($('jam-voice'), last.voice);
+  $('jam-bassstyle').value = last.bassStyle === 'steady' ? 'steady' : 'varied';
   $('jam-spice').value = String([1, 2].includes(last.spice) ? last.spice : 0);
   describe();
 
@@ -521,6 +524,7 @@ function askJam(start = {}) {
         countIn: $('jam-countin').checked,
         beats: Number($('jam-beats').value),
         voice: $('jam-voice').value,
+        bassStyle: $('jam-bassstyle').value,
         spice: p.style === 'jazz' ? Number($('jam-spice').value) : 0,
         seed: start.seed ?? Math.floor(Math.random() * 1e9),
         edits: {},
@@ -1909,6 +1913,7 @@ function cleanSpec(s) {
     beats: [3, 5].includes(s.beats) ? s.beats : 4,
     voice: typeof s.voice === 'string' && Object.hasOwn(VOICE_LABELS, s.voice) ? s.voice : 'auto',
     spice: int(s.spice, 0, 2, 0),
+    bassStyle: s.bassStyle === 'steady' ? 'steady' : 'varied',
   };
   if (!progression) Object.assign(spec, { mode: s.mode === 'minor' ? 'minor' : 'major', feel: typeof s.feel === 'string' && Object.hasOwn(FEELS, s.feel) ? s.feel : 'pop' });
   if (!spec.drums && !spec.bass && !spec.chords) spec.chords = true;

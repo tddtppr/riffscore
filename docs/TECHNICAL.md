@@ -214,6 +214,7 @@ The kind of a take is decided by its `settings`:
   beats,         // 3 | 4 | 5 (missing = 4)
   voice,         // what plays the chords: 'auto' (the groove's own) | 'piano' | 'guitar' | 'organ'
   spice,         // 0 plain | 1 spicy | 2 extra spicy; jazz progressions only (canSpice), uses seed
+  bassStyle,     // 'varied' (missing = varied) | 'steady': see varyBass
   // blank page only:
   mode,          // 'major' | 'minor'
   feel,          // groove id from FEELS (METER_FEELS lists the ones offered for each meter)
@@ -607,7 +608,7 @@ The result has no audio. You can edit notes and chords, change the tempo (`withT
 - **Organ** (`organVoice`) is synthesised: one `PeriodicWave` per note in the jazz drawbar setting (16', 5⅓', 8', a little 4'), played an octave down; a quickly decaying 3rd-harmonic percussion; and a rotating-speaker LFO on level and pan. It holds a ballad's chords instead of arpeggiating them, and replaces the pad. `ORGAN_LEVEL` was set by measuring the chords against the bass: organ sits about 2 dB above the piano.
 - **Comping follows the chords**: a chord starting where the groove has no hit gets one of its own, and every hit lets go before the next chord.
 - The bar length is `score.beatsPerBar`.
-- Bass (`bassLine`) plays `bassPc(chord)` at chord starts, which handles slash chords.
+- Bass (`bassLine(score, feel, rand, style)`) plays `bassPc(chord)` at chord starts, which handles slash chords. With `style = 'varied'` (`spec.bassStyle`, the default) `varyBass` adds syncopation: a walking bass anticipates a chord change on a bar line on the "and" of the last beat (25 %, tied over), or adds a triplet skip note a half step from the next note (14 %); a 4/4 swing tune that goes round at least twice plays its first pass in two (half notes: root, then the 5th or a half step above the next change); straight grooves (`PUSHED`: pop, eighths, rootfifth, half, five) push 30 % of bar-line changes an eighth early. Shuffle, funk, bossa, son and waltz keep their patterns. `'steady'` is the plain pattern.
 - No bass or comp plays over N.C.
 - Drums are synthesised. Bass, chords and pad use the sampler.
 - A **seeded RNG** (`spec.seed`) makes the render repeatable.
@@ -833,7 +834,7 @@ PORT=8771 npm start # dev server for manual/browser checks
 |---|---|
 | `transcribe.test.js` | Synthesised audio through features to score: tempo, meter, beats, chords (including split edits), melody, key, guitar shapes |
 | `progressions.test.js` | `jamScore` (edits per beat, blank pages, 3/4), key chords, slash and extended chords |
-| `spice.test.js` | Spice (contiguous whole-beat chords, at most three a bar, repeatable, jazz only, flat-spelled substitutes), jazz chord names/parsing/MusicXML degrees, rootless voicings, comping on quick changes, organ ballads, every progression in 3/4 and 5/4 |
+| `spice.test.js` | Varied bass (two-feel, anticipations, no overlaps, pushes), Spice (contiguous whole-beat chords, at most three a bar, repeatable, jazz only, flat-spelled substitutes), jazz chord names/parsing/MusicXML degrees, rootless voicings, comping on quick changes, organ ballads, every progression in 3/4 and 5/4 |
 | `layout.test.js` | `lineSizes`: even lines, four-bar phrases |
 | `bars.test.js` | Delete, insert and keep bars; `setChordAt`; spec bar edits |
 | `share.test.js` | Round trips, validation, hostile input (prototype keys, out-of-range values) |

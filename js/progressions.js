@@ -210,7 +210,7 @@ export function jamScore(spec) {
     instrument: 'piano',
     slashes: true,
     melodyEdited: false,
-    jam: { progression: prog, feel: specFeel(spec), lead, patternBars: pattern.length || 4, voice: spec.voice || 'auto' },
+    jam: { progression: prog, feel: specFeel(spec), lead, patternBars: pattern.length || 4, voice: spec.voice || 'auto', bassStyle: spec.bassStyle === 'steady' ? 'steady' : 'varied' },
   };
 }
 

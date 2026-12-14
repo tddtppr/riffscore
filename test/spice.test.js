@@ -156,3 +156,35 @@ test('3/4 and 5/4: chords in whole beats, grooves that fit the meter', () => {
   assert.equal(blank.jam.feel, 'jazzfive');
   assert.equal(makeKey(2, 'minor').name, blank.key.name);
 });
+
+test('varied bass: syncopation, anticipations and a two-feel start, in range, on the chord', async () => {
+  const { varyBass } = await import('../js/backing.js');
+  let seed = 3; const rand = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  // Swing: the first pass in two, then walking with pushes and skips.
+  const sc = jamScore({ progression: 'jazz-rhythm', tonic: 0, tempo: 160, bars: 32, seed: 1 });
+  const v = bassLine(sc, FEELS.swing, rand, 'varied');
+  const firstPass = v.filter((n) => n.beat < 32);
+  assert.ok(firstPass.every((n) => n.beat % 2 === 0 && n.dur > 1.5), 'two-feel: half notes in the first pass');
+  const offbeats = v.filter((n) => !Number.isInteger(n.beat));
+  assert.ok(offbeats.length >= 5, `syncopated notes: ${offbeats.length}`);
+  for (const n of v) assert.ok(n.midi >= 28 && n.midi <= 64);
+  // An anticipated change: the note on the "and" before the bar line is the new chord's root.
+  const anticip = offbeats.filter((n) => n.dur > 1);
+  assert.ok(anticip.length >= 1);
+  for (const n of anticip) {
+    const c = sc.chords.find((x) => x.start === n.beat + 0.5);
+    assert.ok(c && mod12(n.midi) === c.root, 'anticipates the next root');
+    assert.ok(!v.some((m) => m.beat === n.beat + 0.5), 'tied over: no new note on the bar line');
+  }
+  // Notes never overlap.
+  for (let i = 1; i < v.length; i++) assert.ok(v[i - 1].beat + v[i - 1].dur <= v[i].beat + 0.05, `overlap at ${v[i].beat}`);
+  // Steady is the plain walk; varied on a straight groove pushes changes an eighth early.
+  assert.ok(bassLine(sc, FEELS.swing, rand, 'steady').every((n) => Number.isInteger(n.beat)));
+  const rock = jamScore({ progression: 'rock-classic', tonic: 4, tempo: 120, bars: 16 });
+  const pushed = varyBass(rock, FEELS.rock, bassLine(rock, FEELS.rock, rand), () => 0.1);
+  for (const c of rock.chords.filter((x) => x.start > 0)) {
+    const n = pushed.find((m) => m.beat === c.start - 0.5);
+    assert.ok(n && mod12(n.midi) === c.root, `pushed root before ${c.start}`);
+  }
+  assert.equal(jamScore({ progression: 'rock-classic', tonic: 4, tempo: 120, bars: 4 }).jam.bassStyle, 'varied');
+});

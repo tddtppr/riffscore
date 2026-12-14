@@ -61,8 +61,94 @@ function bassNote(pc, near, lo = 31, hi = 50) {
   return best;
 }
 
-/** Bass line: [{beat, dur, midi}] for the whole score. */
-export function bassLine(score, feel, rand) {
+/**
+ * Bass line: [{beat, dur, midi}] for the whole score. style 'steady' plays the
+ * groove's pattern as it is; 'varied' (the default for new tracks) plays it the
+ * way a bassist would, with syncopation: see varyBass.
+ */
+export function bassLine(score, feel, rand, style = 'steady') {
+  const notes = steadyBass(score, feel, rand);
+  return style === 'varied' ? varyBass(score, feel, notes, rand) : notes;
+}
+
+// Straight grooves whose chord changes on a bar line can be pushed (played an eighth early).
+const PUSHED = new Set(['pop', 'eighths', 'rootfifth', 'half', 'five']);
+
+/**
+ * Syncopation and variety, as a bassist plays:
+ * - walking lines sometimes anticipate the next bar's chord on the "and" of the
+ *   last beat, tied over the bar line, and now and then add a triplet "skip"
+ *   note into the next beat; in a swing groove the first pass is in two (half
+ *   notes) before going into four;
+ * - straight grooves sometimes push a chord change, its root an eighth early.
+ */
+export function varyBass(score, feel, notes, rand) {
+  const BEATS = score.beatsPerBar || 4;
+  const at = (b) => score.chords.find((c) => b >= c.start && b < c.start + c.dur);
+  const changeAt = (B) => { const c = at(B), p = at(B - 1); return c && p && c.start === B && c.root >= 0 && p.root >= 0 && (c.root !== p.root || c.quality !== p.quality); };
+  let out = notes.map((n) => ({ ...n }));
+  const total = score.measures * BEATS;
+
+  if (feel.bass === 'walk') {
+    // Two-feel for the first pass of a 4/4 swing tune that goes round more than once.
+    const passBars = score.jam?.patternBars || score.measures;
+    const twoBars = feel === FEELS.swing && BEATS === 4 && score.measures >= passBars * 2 ? passBars : 0;
+    if (twoBars) {
+      out = out.filter((n) => n.beat >= twoBars * BEATS);
+      let near = 38;
+      const two = [];
+      for (let bar = 0; bar < twoBars; bar++) {
+        for (const p of [0, 2]) {
+          const b = bar * BEATS + p, c = at(b);
+          if (!c || c.root < 0) continue;
+          const next = at(b + 2);
+          let pc = bassPc(c);
+          if (c.start !== b) pc = next && next.start === b + 2 && next.root >= 0 ? bassPc(next) + 1 : c.root + 7; // the 5th, or a half step above the change
+          const m = bassNote(pc, near);
+          if (m == null) continue;
+          two.push({ beat: b, dur: 1.9, midi: m });
+          near = m;
+        }
+      }
+      out = [...two, ...out];
+    }
+    out.sort((a, b) => a.beat - b.beat);
+    const res = [];
+    for (let i = 0; i < out.length; i++) {
+      const n = out[i], next = out[i + 1];
+      res.push(n);
+      if (n.beat < twoBars * BEATS || !next || !Number.isInteger(n.beat) || next.beat !== n.beat + 1) continue;
+      const B = n.beat + 1;
+      if (B % BEATS === 0 && changeAt(B) && rand() < 0.25) {
+        // Anticipate: the next chord's root on the "and", held over the bar line.
+        n.dur = 0.45;
+        res.push({ beat: n.beat + 0.5, dur: 1.3, midi: next.midi }); // swung, it starts a triplet late
+        i++; // the note on the bar line is tied into
+      } else if (rand() < 0.14) {
+        // A skip note: a triplet pickup a half step from the next note.
+        n.dur = 0.4;
+        res.push({ beat: n.beat + 0.5, dur: 0.3, midi: next.midi + (next.midi > n.midi ? -1 : 1) });
+      }
+    }
+    return res;
+  }
+
+  if (PUSHED.has(feel.bass)) {
+    for (const c of score.chords) {
+      const B = c.start;
+      if (B <= 0 || B % BEATS !== 0 || !changeAt(B) || rand() >= 0.3) continue;
+      const on = out.find((n) => n.beat === B);
+      if (!on) continue;
+      out = out.filter((n) => n !== on && n.beat !== B - 0.5);
+      for (const n of out) if (n.beat < B - 0.5 && n.beat + n.dur > B - 0.55) n.dur = Math.max(0.2, B - 0.55 - n.beat);
+      out.push({ beat: B - 0.5, dur: on.dur + 0.5, midi: on.midi });
+    }
+    out.sort((a, b) => a.beat - b.beat);
+  }
+  return out.filter((n) => n.beat < total);
+}
+
+function steadyBass(score, feel, rand) {
   const BEATS = score.beatsPerBar || 4;
   const out = [];
   const at = (b) => score.chords.find((c) => b >= c.start && b < c.start + c.dur) || score.chords[score.chords.length - 1];
@@ -306,7 +392,7 @@ export async function renderBacking(score, { drums = true, bass = true, chords =
   const time = (beat) => lead + swingAt(beat) * spb;
   const seconds = lead + total * spb + 2.5;
 
-  const bassNotes = bass ? bassLine(score, feel, rand) : [];
+  const bassNotes = bass ? bassLine(score, feel, rand, score.jam.bassStyle || 'steady') : [];
   const voice = compVoice(score, feel);
   const hits = chords ? compPart(score, feel, rand, voice) : [];
   const pads = chords && feel.pad && voice !== 'organ' ? padPart(score) : []; // an organ is its own pad
