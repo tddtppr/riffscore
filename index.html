@@ -146,9 +146,10 @@
         </label>
         <label class="check" data-jam-hide><input type="checkbox" id="melody-on" checked> Melody</label>
         <label class="check" data-shared-show><input type="checkbox" id="tabs-on-s"> Tabs</label>
-        <div class="jam-tools" data-jam-show><button class="btn" id="jam-change">Change…</button><button class="btn" id="jam-another" title="Another progression in the same style">🎲 Another</button><button class="btn" id="melody-btn" title="Play or sing a melody over this track: it's written into the score">🎤 Add melody</button></div>
-        <button class="btn" id="rec-melody-btn" title="Experimental: play or sing a melody over this recording, through headphones. It's written on a staff of its own; your recording isn't changed.">🎤 Add melody <span class="tag">experimental</span></button>
-        <button class="btn" id="chord-edit-btn" aria-pressed="false" title="Tap any beat on the score to put a chord there">✎ Edit chords</button>
+        <div class="jam-tools" data-jam-show><button class="btn" id="jam-change">Change…</button><button class="btn" id="jam-another" title="Another progression in the same style"><span class="emo" aria-hidden="true">🎲</span> Another</button><button class="btn" id="melody-btn" title="Play or sing a melody over this track: it's written into the score"><span class="emo" aria-hidden="true">🎤</span> Add melody</button></div>
+        <button class="btn" id="rec-melody-btn" title="Experimental: play or sing a melody over this recording, through headphones. It's written on a staff of its own; your recording isn't changed."><span class="emo" aria-hidden="true">🎤</span> Add melody <span class="tag">experimental</span></button>
+        <button class="btn" id="chord-edit-btn" aria-pressed="false" title="Tap any beat to put a chord there, or drag a chord to another beat">✎ Edit chords</button>
+        <button class="btn" data-jam-hide id="to-backing-btn" title="Make a backing track (drums, bass and chords) from these chords, to record new parts over"><span class="emo" aria-hidden="true">🥁</span> Backing track</button>
         <span class="spacer"></span>
         <button class="btn" id="bars-btn" aria-pressed="false" title="Select bars to delete, keep or add">▦ Bars</button>
         <button class="btn" data-jam-hide id="edit-btn" aria-pressed="false" title="Drag, add and change melody notes">✎ Edit notes</button>
@@ -362,6 +363,21 @@
     </form>
   </dialog>
 
+  <dialog id="cut-dlg" class="dlg" aria-labelledby="cut-dlg-title">
+    <form method="dialog">
+      <h2 id="cut-dlg-title">Delete bars from the middle</h2>
+      <p class="hint" id="cut-what"></p>
+      <div class="cut-options">
+        <button type="button" class="btn primary" id="cut-audio"><b>Cut them from the recording</b><small>Makes a new take with the audio cut at the bar lines. Your chords, bar 1 and any melody you added stay in place, and you can record over it.</small></button>
+        <button type="button" class="btn" id="cut-comp"><b>Edit as a composition</b><small>An editable copy without audio, played with built-in sounds. Change anything, including the tempo.</small></button>
+      </div>
+      <p class="hint">Either way, your original recording stays in the Library as it is.</p>
+      <div class="dlg-actions">
+        <button type="button" class="btn" id="cut-cancel">Cancel</button>
+      </div>
+    </form>
+  </dialog>
+
   <!-- Chord picker -->
   <dialog id="chord-dlg" class="dlg">
     <form method="dialog">
@@ -397,9 +413,10 @@
         <li>Press <b>▶</b> to hear your <b>Recording</b> or the <b>Transcription</b>, and follow along on the score. Tap a bar to jump there; use <b>⟲ Loop</b> to repeat bars while you practise (recordings and backing tracks loop seamlessly, with no gap).</li>
         <li>Fix things with <b>Tempo</b>, <b>Time</b> and <b>Adjust</b> (key, rhythm, chord spacing, bar lines). Tap a chord to change it.</li>
         <li>After you tap <b>Record</b>, a short <b>countdown</b> (3, 2, 1) gives you time to get ready; start playing when it says <b>Play!</b> Bar 1 starts on your first note. Set the countdown under the Record button, or use the metronome's count-in.</li>
-        <li>The score starts at the bar of your first note or chord and ends at the bar of your last, so the pauses around them are left out. Change it with <b>Adjust → Start</b> and <b>Last bar</b>, or press <b>▦ Bars</b>, tap a bar (tap a second one for a range) and choose <b>✂ Delete</b> or <b>Keep only these</b>.</li>
+        <li>The score starts at the bar of your first note or chord and ends at the bar of your last, so the pauses around them are left out. Change it with <b>Adjust → Start</b> and <b>Last bar</b>, or press <b>▦ Bars</b>, tap a bar (tap a second one for a range) and choose <b>✂ Delete</b> or <b>Keep only these</b>. Bars deleted from the middle can be <b>cut from the recording</b>: you get a new take with the audio cut at the bar lines, and your chords, bar 1 and any added melody stay in place. The original stays in your Library.</li>
         <li><b>Make it a composition:</b> <b>Adjust → Make an editable copy</b> turns a transcription into a score you can change freely: delete or insert bars anywhere with <b>▦ Bars</b> (<b>＋ Before</b> / <b>＋ After</b> add empty bars), edit notes, put chords on any beat with <b>✎ Edit chords</b>, and change the tempo. The recording stays in your Library as it was. Deleting bars from the middle of a recording offers this too.</li>
-        <li><b>✎ Edit chords</b> (any take): tap any beat on the score to put a chord there, including bars where no chord was found; the chord before it stops at that point. A chord name is only written where the chord starts, so a bar can look empty while the previous chord rings on; in this mode those carried-over chords are shown in grey. On a recording you can also <b>drag a chord name</b> to another beat to move it, and <b>Remove change</b> in the chord picker takes a chord off its beat so the one before it rings on.</li>
+        <li><b>Arrange, then record over it:</b> tidy up a recording (set bar 1, cut bars, move chords), then either record a melody over the recording itself with <b>🎤 Add melody</b>, or press <b>🥁 Backing track</b> to turn its chords, tempo and bars into a backing track with drums and bass on a steady beat. That's a new take you can record over like any backing track; the recording stays as it is. Backing tracks are in 3/4 or 4/4, and repeat signs aren't played.</li>
+        <li><b>✎ Edit chords</b> (any take): tap any beat on the score to put a chord there, including bars where no chord was found; the chord before it stops at that point. A chord name is only written where the chord starts, so a bar can look empty while the previous chord rings on; in this mode those carried-over chords are shown in grey. You can also <b>drag a chord name</b> to another beat of any bar to move it (on a backing track, press <b>Update backing track</b> afterwards). On a recording, <b>Remove change</b> in the chord picker takes a chord off its beat so the one before it rings on.</li>
         <li><b>Chords:</b> besides the usual types you can pick 9th and 13th chords (9, maj9, m9, 13, maj13, m13) and a <b>Bass note</b> for slash chords such as F/A; the bass line, MIDI and MusicXML follow it. These are set by hand: transcription doesn't guess them.</li>
         <li><b>⟲ Loop</b> repeats a bar while you practise: tap bars or type them, or loop the <b>Whole piece</b>. <b>Add repeat</b> puts repeat signs around the looped bars in the score; set how many times in <b>Adjust → Repeats</b>.</li>
         <li><b>Jam along:</b> <b>Make a backing track</b> picks a standard progression (pop, rock, blues, jazz, funk, latin, country) in any key, tempo and length, with drums, bass and chords, and suggests scales to solo with. It loops until you stop it. Press <b>✎ Edit chords</b> and tap any beat on the score to put a different chord there (a bar can hold several), then <b>Update backing track</b> once you're done; <b>Chords only</b> lets you hear your changes before that. It's saved in your Library like a recording.</li>

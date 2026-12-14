@@ -65,6 +65,7 @@ a.btn { text-decoration: none; display: inline-block; }
 button.btn:disabled { opacity: 0.5; cursor: default; }
 button.btn.primary { background: var(--ink); color: #fff; border-color: var(--ink); }
 button.btn.small, a.btn.small { padding: 5px 9px; font-size: 0.85rem; }
+.btn .emo { line-height: 0; } /* an emoji's tall glyph would make the button taller than its neighbours */
 
 /* Recorder */
 .recorder { display: grid; gap: 14px; justify-items: center; text-align: center; padding: 28px 16px; }
@@ -186,6 +187,9 @@ button.btn.small, a.btn.small { padding: 5px 9px; font-size: 0.85rem; }
 .mp3-opt { align-items: flex-start; padding: 8px 10px; border: 1px solid #e4e0d8; border-radius: 8px; }
 .mp3-opt:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
 .mp3-opt small { display: block; color: var(--muted, #666); font-size: 0.85em; }
+.cut-options { display: grid; gap: 8px; margin: 10px 0; }
+.cut-options .btn { display: grid; gap: 3px; text-align: left; padding: 10px 12px; white-space: normal; }
+.cut-options .btn small { font-weight: 400; font-size: 0.85em; opacity: 0.85; }
 body.recording-over .toolbar, body.recording-over #melody-card, body.recording-over #chord-grid { opacity: 0.4; pointer-events: none; }
 body.recording-over #transport { opacity: 0.4; pointer-events: none; }
 .cg-beat.pending { color: var(--accent); font-style: italic; }
@@ -495,6 +499,7 @@ footer.about a { color: inherit; }
 #view-score.shared #edit-btn, #view-score.shared #tempo-field { display: revert !important; }
 #view-score.shared .jam-tools { display: flex !important; }
 #view-score.shared #jam-change, #view-score.shared #jam-another, #view-score.shared #melody-btn, #view-score.shared #tempo-auto { display: none !important; }
+#view-score.shared #to-backing-btn { display: revert !important; }
 .score-svg .bar-sel { fill: rgb(36 87 179 / 0.1); stroke: #2457b3; stroke-width: 1.5; }
 .bars-mode .score-svg .mbox { cursor: pointer; }
 .bar-actions { position: sticky; top: 62px; z-index: 4; display: flex; align-items: center; flex-wrap: wrap; gap: 6px; background: #f2f6fd; border: 1px solid #c4d3ef; border-radius: var(--radius); padding: 8px 12px; margin-bottom: 14px; box-shadow: 0 4px 14px rgb(0 0 0 / 0.06); font-size: 0.9rem; }

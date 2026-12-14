@@ -348,6 +348,7 @@ export const DEFAULT_OPTIONS = {
   repeats: [], // [{start, end, times}] repeat signs, in bars (0-based, inclusive)
   anchor: true, // bar 1 starts on the first note/chord (false: guess the downbeat from accents)
   skip: 0, // seconds at the start to ignore when looking for the first note (the countdown)
+  beats: null, // fixed beat times (s) to use instead of tracking them: a recording cut by bars keeps its grid
 };
 
 const sameChord = (a, b) => {
@@ -424,8 +425,9 @@ export function transcribe(F, options = {}) {
   const gate = Math.max(1e-3, 0.1 * percentile(F.rms, 0.95));
 
   // --- Beats & tempo
-  const tempoIn = opts.tempo > 0 ? opts.tempo : estimateTempo(o, hop);
-  const beats = trackBeats(o, hop, { tempo: tempoIn, rigid: opts.rigid && opts.tempo > 0, duration: F.duration });
+  const fixed = Array.isArray(opts.beats) && opts.beats.length >= 4 ? opts.beats : null;
+  const tempoIn = fixed ? 0 : opts.tempo > 0 ? opts.tempo : estimateTempo(o, hop);
+  const beats = fixed || trackBeats(o, hop, { tempo: tempoIn, rigid: opts.rigid && opts.tempo > 0, duration: F.duration });
   const ibis = beats.slice(1).map((b, i) => b - beats[i]);
   const medIbi = median(ibis);
   const goodIbis = ibis.filter((d) => d > 0.6 * medIbi && d < 1.4 * medIbi);
@@ -597,6 +599,7 @@ export function transcribe(F, options = {}) {
     tempo,
     beatsPerBar: M,
     beatTimes,
+    beatGrid: beats, // every beat in the recording (s), the score's and the rest
     key,
     measures,
     autoMeasures,

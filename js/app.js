@@ -28,7 +28,8 @@ import {
 } from './progressions.js';
 import { renderBacking, finish as finishMix, FEEL_LABELS, FEELS } from './backing.js';
 import { packScore, unpackScore, shareUrl, readShare, shareId } from './share.js';
-import { deleteBars, insertBars, keepBars, setChordAt, withTempo, deleteSpecBars, insertSpecBars, repeatSpec } from './bars.js';
+import { deleteBars, insertBars, keepBars, setChordAt, moveChord, withTempo, deleteSpecBars, insertSpecBars, repeatSpec } from './bars.js';
+import { cutSettings, spliceChannels } from './splice.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -342,8 +343,9 @@ const COMPOSE_KEY = 'riffscore.compose';
 const composeLast = () => { try { return JSON.parse(localStorage.getItem(COMPOSE_KEY)) || {}; } catch { return {}; } };
 
 /** The blank-page dialog. Resolves to a spec without a progression, or null if cancelled. */
-function askCompose(start = {}) {
+function askCompose(start = {}, { heading = 'Start from scratch', action = '' } = {}) {
   const dlg = $('compose-dlg');
+  $('compose-title').textContent = heading;
   const last = { ...composeLast(), ...start };
   const tonicSel = $('cmp-tonic'), modeSel = $('cmp-mode'), beatsSel = $('cmp-beats'), feelSel = $('cmp-feel');
   tonicSel.innerHTML = Array.from({ length: 12 }, (_, pc) => `<option value="${pc}"></option>`).join('');
@@ -369,7 +371,7 @@ function askCompose(start = {}) {
   $('cmp-bars').value = last.bars || 8;
   for (const k of ['drums', 'bass', 'chords']) $(`cmp-${k}`).checked = last[k] !== false;
   $('cmp-countin').checked = last.countIn !== false;
-  $('cmp-make').textContent = start.feel ? 'Apply' : 'Start';
+  $('cmp-make').textContent = action || (start.feel ? 'Apply' : 'Start');
 
   return new Promise((resolve) => {
     const done = (spec) => { dlg.close(); $('compose-form').onsubmit = null; $('cmp-cancel').onclick = null; resolve(spec); };
@@ -477,7 +479,7 @@ function askJam(start = {}) {
 }
 
 /** Render a backing track and open it. keep: same take (chord edit), else a new one. */
-async function makeJam(spec, { keep = false, extend = false } = {}) {
+async function makeJam(spec, { keep = false, extend = false, title: newTitle = '' } = {}) {
   if (keep && !extend && !melodyFits(spec) && state.settings.overdub?.audio
     && !confirm('Your melody recording only fits this track at the same tempo, length, meter and count-in. Change it anyway? Your melody stays as written notes (played with built-in sounds); the recording itself is removed.')) return;
   transport.halt();
@@ -499,7 +501,7 @@ async function makeJam(spec, { keep = false, extend = false } = {}) {
   // Keep a title the user typed; otherwise name it after the new progression.
   const old = keep && state.settings.jam ? jamTitle(state.settings.jam) : null;
   const titleNow = $('title').value.trim();
-  const name = keep && titleNow && titleNow !== old ? titleNow : jamTitle(spec);
+  const name = keep && titleNow && titleNow !== old ? titleNow : newTitle || jamTitle(spec);
   await openJam(blob, keep
     ? { settings, id: state.id, created: state.created, title: name, save: true, keepLoop: true, melodyBlob: melody ? melody.blob : null }
     : { settings, title: name, save: true });
@@ -1103,9 +1105,9 @@ $('title').addEventListener('input', scheduleSave);
 $('tempo').addEventListener('change', () => {
   const v = Number($('tempo').value);
   if (state.settings.shared) { if (v >= 30 && v <= 260) updateComposition(withTempo(state.score, v)); return; }
-  if (v >= 30 && v <= 260) { state.settings.tempo = v; state.settings.endBar = 0; state.settings.startOffset = 0; retranscribe(); }
+  if (v >= 30 && v <= 260) { state.settings.tempo = v; state.settings.endBar = 0; state.settings.startOffset = 0; delete state.settings.beats; retranscribe(); }
 });
-$('tempo-auto').addEventListener('click', () => { state.settings.tempo = 0; state.settings.rigid = false; state.settings.endBar = 0; state.settings.startOffset = 0; retranscribe(); });
+$('tempo-auto').addEventListener('click', () => { state.settings.tempo = 0; state.settings.rigid = false; state.settings.endBar = 0; state.settings.startOffset = 0; delete state.settings.beats; retranscribe(); });
 $('meter-sel').addEventListener('change', () => { state.settings.beatsPerBar = Number($('meter-sel').value); state.settings.barShift = 0; state.settings.endBar = 0; state.settings.startOffset = 0; retranscribe(); });
 $('key-sel').addEventListener('change', () => { state.settings.key = $('key-sel').value; retranscribe(); });
 $('grid-sel').addEventListener('change', () => { state.settings.grid = Number($('grid-sel').value); retranscribe(); });
@@ -1285,10 +1287,10 @@ async function editRecordingChord(beat) {
   retranscribe();
 }
 
-// Edit chords on a recording: drag a chord name to another beat to move it.
+// Edit chords: drag a chord name to another beat to move it.
 let chordDrag = null, chordDragged = false;
 $('score').addEventListener('pointerdown', (e) => {
-  if (!chordEditing || state.settings.jam || state.settings.shared || e.button > 0) return;
+  if (!chordEditing || e.button > 0) return;
   const el = e.target.closest('.chord');
   if (!el || el.classList.contains('ringing')) return;
   chordDrag = { id: e.pointerId, from: Number(el.dataset.start), x0: e.clientX, y0: e.clientY, g: el.closest('.ch') || el, moved: false, to: null };
@@ -1314,11 +1316,44 @@ function endChordDrag(e, drop) {
   chordDragged = true;
   setTimeout(() => { chordDragged = false; }, 300);
   setChordEditing(true); // puts the tip back
-  if (drop && d.to != null && d.to !== d.from) moveRecordingChord(d.from, d.to);
+  if (drop && d.to != null && d.to !== d.from) moveChordTo(d.from, d.to);
   else drawScore();
 }
 $('score').addEventListener('pointerup', (e) => endChordDrag(e, true));
 $('score').addEventListener('pointercancel', (e) => endChordDrag(e, false));
+
+const whereBeat = (b, M) => `bar ${Math.floor(b / M) + 1}, beat ${(b % M) + 1}`;
+
+/** Move the chord that starts on beat `from` to beat `to`, whatever the take. */
+function moveChordTo(from, to) {
+  if (state.settings.jam) moveJamChord(from, to);
+  else if (state.settings.shared) moveCompositionChord(from, to);
+  else moveRecordingChord(from, to);
+}
+
+/** Backing track: the move goes into the draft, like a picked chord. */
+function moveJamChord(from, to) {
+  const spec = jamSpec(), sc = state.score, M = sc.beatsPerBar, fifths = sc.key.fifths;
+  const c = sc.chords.find((x) => x.start === from);
+  if (!c || to < 0 || to >= sc.measures * M) { drawScore(); return; }
+  const name = chordName(c, fifths);
+  const edits = { ...(spec.edits || {}), [to]: name };
+  delete edits[from];
+  // If a chord would still start at `from` (the progression's own), the one before it rings on instead.
+  if (jamScore({ ...spec, edits }).chords.some((x) => x.start === from)) {
+    const before = from > 0 ? jamScore({ ...spec, edits }).chords.find((x) => from - 1 >= x.start && from - 1 < x.start + x.dur) : null;
+    edits[from] = before ? chordName(before, fifths) : 'N.C.';
+  }
+  setJamDraft({ ...spec, edits });
+  toast(`${name} moved to ${whereBeat(to, M)}. Press Update backing track to hear it.`, 3500);
+}
+
+function moveCompositionChord(from, to) {
+  const sc = state.score, M = sc.beatsPerBar, c = sc.chords.find((x) => x.start === from);
+  if (!c) { drawScore(); return; }
+  updateComposition(moveChord(sc, from, to));
+  toast(`${chordName(c, sc.key.fifths)} moved to ${whereBeat(to, M)}.`);
+}
 
 /** Move the chord that starts on beat `from` of a recording to beat `to`. */
 function moveRecordingChord(from, to) {
@@ -1512,15 +1547,15 @@ function renderPending() {
 function setChordEditing(on) {
   if (on && barsMode) setBarsMode(false);
   if (on && barOne) setBarOneMode(false);
-  document.body.classList.toggle('rec-chords', !!state.settings && !state.settings.jam && !state.settings.shared);
+  document.body.classList.toggle('rec-chords', !!state.settings); // chord names can be dragged
   chordEditing = on;
   $('chord-edit-btn').setAttribute('aria-pressed', on);
   $('chord-edit-btn').classList.toggle('primary', on);
   if (on) setEditing(false);
   document.body.classList.toggle('chord-editing', on);
   $('score-tip').textContent = !on ? 'Tap a bar to play from there · tap a chord to change it'
-    : state.settings.jam ? 'Tap a beat on the score to put a chord there · press Update backing track when you are done'
-      : 'Tap any beat on the score to put a chord there; grey names are chords carried over from an earlier bar';
+    : state.settings.jam ? 'Tap a beat to put a chord there, or drag a chord to another beat · press Update backing track when you are done'
+      : 'Tap any beat to put a chord there, or drag a chord to another beat; grey names are chords carried over from an earlier bar';
   if (state.score && state.view === 'score') drawScore();
 }
 
@@ -1609,6 +1644,82 @@ async function editCompositionChord(beat) {
   updateComposition(setChordAt(sc, beat, res));
 }
 
+/** Bars from the middle of a recording: 'cut' (a new take, audio cut), 'comp' or null. */
+function askCut(what, one) {
+  const dlg = $('cut-dlg');
+  $('cut-what').textContent = `${what} ${one ? 'is' : 'are'} in the middle of the recording.`;
+  return new Promise((resolve) => {
+    const done = (v) => { dlg.onclose = null; dlg.close(); resolve(v); };
+    $('cut-audio').onclick = () => done('cut');
+    $('cut-comp').onclick = () => done('comp');
+    $('cut-cancel').onclick = () => done(null);
+    dlg.onclose = () => resolve(null);
+    dlg.showModal();
+  });
+}
+
+/**
+ * Cut bars a..z out of the middle of the recording, as a new take. The audio
+ * (and an added melody's) is cut a moment before the bar lines; the new take
+ * keeps this one's beat grid, cut the same way, so bar 1, chord picks, notes
+ * and the melody stay on the same music (splice.js).
+ */
+async function cutRecording(a, z) {
+  const sc = state.score, s = state.settings;
+  const od = s.overdub?.audio && state.melodyBlob ? s.overdub : null;
+  transport.halt();
+  setBarsMode(false);
+  busy(true, 'Cutting the recording…');
+  try {
+    const { settings, cut, melodyCut } = cutSettings(s, sc, a, z, { melodyStart: od ? effStart(od) : null });
+    const rec = await audioChannels(state.blob);
+    const audio = encodeWav(spliceChannels(rec.channels, rec.sampleRate, ...cut), rec.sampleRate);
+    let melody = null;
+    if (od) {
+      const m = await audioChannels(state.melodyBlob);
+      melody = encodeWav(spliceChannels(m.channels, m.sampleRate, ...melodyCut), m.sampleRate);
+    }
+    busy(false);
+    const what = a === z ? `Bar ${a + 1}` : `Bars ${a + 1}–${z + 1}`;
+    await loadBlob(audio, { title: `${title()} (cut)`, settings, melodyBlob: melody });
+    $('trim-note').hidden = true; // nothing new was trimmed
+    toast(`${what} cut. This is a new take; the original recording is still in your Library.`, 4500);
+  } catch (err) {
+    busy(false);
+    noteError('cut', err);
+    toast(`Could not cut the recording: ${err.message || err}`, 4500);
+  }
+}
+
+/**
+ * A backing track (a blank page: drums, bass, chords) from this score's
+ * chords, tempo, meter and bars: a steady track to record new parts over.
+ */
+async function backingFromScore() {
+  const sc = state.score;
+  if (!sc || state.settings.jam) return;
+  const M = sc.beatsPerBar, fifths = sc.key.fifths;
+  if (M !== 3 && M !== 4) { toast('Backing tracks are in 3/4 or 4/4. Change the time signature first.', 4500); return; }
+  if (!sc.chords.some((c) => c.root >= 0)) { toast('There are no chords to play yet: add some with ✎ Edit chords first.', 4500); return; }
+  audioContext(); // start audio during the tap (iOS)
+  const edits = {};
+  for (const c of sc.chords) edits[Math.round(c.start)] = chordName(c, fifths);
+  const start = {
+    ...composeLast(), tonic: sc.key.tonic, mode: sc.key.mode, beats: M,
+    tempo: Math.max(40, Math.min(240, Math.round(sc.tempo))), bars: Math.min(128, sc.measures),
+  };
+  start.feel = start.feel || 'pop';
+  const spec = await askCompose(start, { heading: 'Backing track from your chords', action: 'Make it' });
+  if (!spec) return;
+  // A new key moves the chords with it; a new meter keeps each chord in its bar.
+  let moved = remapEdits(edits, M, specBeats(spec));
+  const shift = spec.tonic - sc.key.tonic;
+  if (shift) moved = Object.fromEntries(Object.entries(moved).map(([b, n]) => [b, transposeName(n, shift, jamScore(spec).key.fifths)]));
+  await makeJam({ ...spec, edits: moved }, { title: `${title()} (backing track)` });
+  if ((sc.repeats || []).length) toast('Made the backing track. Repeat signs aren’t played in backing tracks, so it runs straight through.', 5000);
+}
+$('to-backing-btn').addEventListener('click', backingFromScore);
+
 /** A copy of a transcribed recording that can be edited freely (bars, notes, chords). */
 async function makeComposition() {
   const sc = state.score;
@@ -1696,7 +1807,9 @@ $('bars-delete').addEventListener('click', async () => {
   if (state.settings.jam) { barsChanged(`${what} deleted.`); makeJam(deleteSpecBars(jamSpec(), sc.beatsPerBar, a, z), { keep: true }); return; }
   if (a === 0) { trimRecording(z + 1, last); barsChanged(`${what} trimmed from the start.`); return; }
   if (z === last) { trimRecording(0, a - 1); barsChanged(`${what} trimmed from the end.`); return; }
-  if (!confirm(`${what} ${a === z ? 'is' : 'are'} in the middle of the recording, so ${a === z ? 'it' : 'they'} can't be cut from it. Make an editable copy (a composition) and delete ${a === z ? 'it' : 'them'} there? Your recording stays as it is.`)) return;
+  const how = await askCut(what, a === z);
+  if (how === 'cut') { await cutRecording(a, z); return; }
+  if (how !== 'comp') return;
   await makeComposition();
   updateComposition(deleteBars(state.score, a, z));
   setBarsMode(true);

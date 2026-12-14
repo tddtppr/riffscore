@@ -80,7 +80,8 @@ LICENSE (AGPL-3.0-only), CLA.md, CONTRIBUTING.md, README.md
 | `transport.js` | Play/pause, seek, loop, source switch (recording or built-in sounds) | `Transport` |
 | `editor.js` | Melody note editor | `NoteEditor`, `applyEdit`, `diatonicOf`, `midiAt`, `LENGTHS` |
 | `chordpicker.js` | Chord dialog | `pickChord` |
-| `bars.js` | Bar and chord surgery on scores and jam specs | `deleteBars`, `insertBars`, `keepBars`, `setChordAt`, `withTempo`, `deleteSpecBars`, `insertSpecBars` |
+| `bars.js` | Bar and chord surgery on scores and jam specs | `deleteBars`, `insertBars`, `keepBars`, `setChordAt`, `moveChord`, `withTempo`, `deleteSpecBars`, `insertSpecBars` |
+| `splice.js` | Cutting bars out of the middle of a recording: the audio and the take's settings (§8.3) | `cutTimes`, `spliceChannels`, `cutSettings`, `afterCut`, `CUT_LEAD`, `CUT_FADE` |
 | `progressions.js` | Progression catalogue, scales, jam spec to score | `PROGRESSIONS`, `jamScore`, `keyChords`, `specProgression`, `isCompose`, `specBeats`, `COMPOSE_FEELS`, `soloScales` |
 | `backing.js` | Backing-track renderer | `FEELS`, `FEEL_LABELS`, `renderBacking`, `bassLine`, `compPart`, `padPart`, `finish` |
 | `sampler.js` | Lazy sample loading and playback | `VOICES`, `MELODY_VOICE`, `CHORD_VOICE`, `loadSamples`, `playSample` |
@@ -196,6 +197,7 @@ The kind of a take is decided by its `settings`:
 | `anchor` | true = bar 1 starts on the first note. Takes saved before this existed load with `anchor: false`. |
 | `skip` | Seconds of countdown at the start to ignore. |
 | `overdub` | Optional: a melody added over the recording (experimental, §9.4). Same shape as on a backing track (§9.3). |
+| `beats` | Optional: fixed beat times (s) used instead of tracking the beat. Set on a take cut from another (§8.3), so its bar lines stay exactly where they were. Changing the tempo (or Auto) removes it, and the beat is detected again. The score's `beatGrid` gives every beat, in and outside the score. |
 
 ### 3.5 Jam spec (`settings.jam`)
 
@@ -520,7 +522,7 @@ What happens next depends on the take kind:
 
 | Kind | Handler | Effect |
 |---|---|---|
-| Recording | `editRecordingChord` | Writes `settings.chordEdits[beat] = name` (or `''` for Remove change) and re-transcribes. Splits the detected chord at that beat, or fills a stretch where none was detected. **Drag** a chord name (pointer events on `#score`, body class `rec-chords`) to another beat: `moveRecordingChord(from, to)` writes `''` at `from` and the chord at `to`. The click that ends a drag is ignored (`chordDragged`). |
+| Recording | `editRecordingChord` | Writes `settings.chordEdits[beat] = name` (or `''` for Remove change) and re-transcribes. Splits the detected chord at that beat, or fills a stretch where none was detected. **Drag** a chord name to another beat: `moveRecordingChord(from, to)` writes `''` at `from` and the chord at `to`. |
 | Jam or blank page | `editJamChord` | Adds the edit to the **draft** (`settings.jamDraft`), with no audio re-render. |
 | Shared score or composition | `editCompositionChord` | `bars.setChordAt(score, beat, chord)` on the packed score, then saves. |
 
@@ -531,16 +533,35 @@ What happens next depends on the take kind:
 
 The **chord grid** (`renderChordGrid`) is a collapsible chart of the jam's bars. Each cell opens the picker. Its open/closed state is stored in `riffscore.chordchart`.
 
+**Dragging chords** works on every kind of take. While Edit chords is on, a chord name can be dragged (pointer events on `#score`; body class `rec-chords` gives the grab cursor and `touch-action: none`) to any beat: `follower.beatNear` snaps it to one of the bar's beats, and the tip says where it will land. `moveChordTo(from, to)` then calls, by kind:
+- recording: `moveRecordingChord`, above;
+- backing track or blank page: `moveJamChord` puts the chord at `to` in the **draft** and, if a chord would still start at `from` (the progression's own), sets the chord before `from` there so it rings on. Update backing track renders it;
+- composition or shared score: `bars.moveChord(score, from, to)`: the chord before rings on in its place (at the very start, no chord until `to`), then `setChordAt`.
+
+The click that ends a drag is ignored (`chordDragged`). In `jamScore`, a chord that matches the one before is no change, so it runs on as one (marked `edited` if either was picked).
+
 ### 8.3 Bars mode (`bars-btn`)
 
 Tap a bar, or a range of bars (two taps), then choose an action from the bar-actions strip: **Delete**, **Keep only**, **Insert before** or **Insert after**.
 
 | Take kind | Delete or keep | Insert |
 |---|---|---|
-| Recording | `trimRecording`. A range touching the start or end becomes a trim (`startOffset` and `endBar`), and the audio stays in sync. A cut in the middle can't be done to audio, so the app offers to make a **composition** and applies the cut there. | Makes a composition first |
+| Recording | `trimRecording`. A range touching the start or end becomes a trim (`startOffset` and `endBar`), and the audio stays in sync. A range in the middle opens `#cut-dlg` (`askCut`): **Cut them from the recording** (`cutRecording`, below) or **Edit as a composition**. | Makes a composition first |
 | Blank page | `deleteSpecBars`/`insertSpecBars` on the spec (edits are moved by beat; a chord cut at the start of the range carries over), then re-render | Same |
 | Standard progression | No Bars button: the bar count is set in the Jam dialog | |
 | Shared score or composition | `deleteBars`, `keepBars` or `insertBars` on the score (notes, chords and repeats shift; `tidy()` merges equal neighbouring chords) | Same |
+
+**Cutting bars out of a recording** (`cutRecording`, `splice.js`). The result is a **new take**, titled "… (cut)"; the original stays as it is.
+- `cutTimes`: the stretch from bar `a`'s first beat to the first beat after bar `z`, both moved `CUT_LEAD` (30 ms) earlier, so a strum that lands a little early on the next bar stays whole.
+- `spliceChannels` cuts it out of the decoded audio (`audioChannels`, 44.1 kHz) with a `CUT_FADE` (12 ms) equal-power crossfade, and the result is a WAV.
+- `cutSettings` gives the new take's settings:
+  - `beats`: the score's `beatGrid` with the cut beats left out and later ones moved up, so the transcription doesn't track the beat again. Bar lines, bar 1 (`barShift`, `startOffset`) and the meter come out exactly as before.
+  - `key` is pinned to the key shown (the shorter audio could be detected in another key), and `beatsPerBar` to the meter.
+  - Chord picks, hand-edited notes and repeats after the cut move up; those inside it go, as do repeats that overlap it. A chord picked inside the cut that still rings at its end carries on from the join, unless a pick starts there. `endBar` shrinks by the bars cut.
+  - An added melody (§9.4): the same moments are cut out of its audio (it starts at `effStart` in the recording), and its `start` moves if the cut was before it. Its notes follow.
+- The new take is analysed as usual (`loadBlob`), so it can be cut again, trimmed, given a melody, or turned into a backing track.
+
+**Backing track from a score** (`#to-backing-btn`, `backingFromScore`; recordings, compositions and shared scores). It turns the score's chords, tempo (40–240), meter (3/4 or 4/4 only) and bars (up to 128) into a **blank-page** spec, with each chord as an edit on its start beat. The blank-page dialog opens pre-filled ("Backing track from your chords") to choose the feel and instruments. A new key transposes the chords; a new meter keeps each chord in its bar (`remapEdits`). `makeJam(spec, {title})` renders it as a new take, "… (backing track)", which takes Add melody like any backing track. Repeat signs aren't carried over (a toast says so).
 
 ### 8.4 Compositions
 
@@ -802,6 +823,7 @@ PORT=8771 npm start # dev server for manual/browser checks
 | `share.test.js` | Round trips, validation, hostile input (prototype keys, out-of-range values) |
 | `parts.test.js` | Added parts: rendering, MIDI/MusicXML, alignment on a detected grid, share-link round trip and hostile parts, bar edits moving part notes |
 | `edits.test.js` | `applyChordEdits` (gap, remove, move, merge), `beatToTime`/`timeToBeat`, Set bar 1 |
+| `splice.test.js` | Cutting bars from a recording: the crossfaded join, settings (grid, picks, notes, repeats, melody), and end to end on a synthesised recording with a pickup and Set bar 1, cut twice; `moveChord`; same-chord picks in `jamScore` |
 | `mp3.test.js` | Runs `mp3worker.js` in a VM with an `importScripts` shim. Checks the vendored file's SHA-256 against its README, and that mono and stereo at 128/192/320 give valid MPEG-1 Layer III frames of the right rate, bitrate and size |
 | `tab.test.js` | Positions, range folding, Viterbi choices |
 | `stats.test.js`, `worker.test.js` | Worker logic with fake D1, KV and R2 |
@@ -893,7 +915,7 @@ Add a unit test for any pure logic you change.
 - **Monophonic melody only:** chords played on the same instrument as the melody can confuse pitch tracking.
 - Chord detection covers triads and the common 7ths. 9ths, 13ths, m7♭5 and slash chords must be picked by hand.
 - **Meter:** only 3/4 and 4/4 are detected, and there is no mid-song meter or tempo change. Rubato playing without a metronome can drift.
-- **Recordings can't be cut in the middle.** A cut in the middle needs a composition, which loses the original audio.
+- **Cutting bars from a recording** makes a new take; bars can't be inserted into a recording (that needs a composition, which has no audio). Backing tracks made from a score are 3/4 or 4/4 and don't play repeats.
 - **Share links grow with the score.** Very long melodies give long URLs; some chat apps truncate URLs of more than a few thousand characters.
 
 **Ideas** (deferred, not started)

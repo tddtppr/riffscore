@@ -77,6 +77,21 @@ export function keepBars(score, a, z) {
   return sc;
 }
 
+/**
+ * Move the chord that starts on beat `from` to beat `to`. The chord before it
+ * rings on in its place (at the very start, there is no chord until `to`).
+ */
+export function moveChord(score, from, to) {
+  const chords = score.chords.map((c) => ({ ...c })).sort((x, y) => x.start - y.start);
+  const i = chords.findIndex((c) => Math.abs(c.start - from) < EPS);
+  if (i < 0 || Math.abs(from - to) < EPS || to < 0 || to >= score.measures * score.beatsPerBar) return score;
+  const c = chords[i], prev = chords[i - 1];
+  if (prev && Math.abs(prev.start + prev.dur - c.start) < EPS) { prev.dur += c.dur; chords.splice(i, 1); }
+  else chords[i] = { start: c.start, dur: c.dur, root: -1, quality: '' };
+  const { start, dur, ...chord } = c;
+  return setChordAt({ ...score, chords: tidy(chords) }, to, chord);
+}
+
 /** Put `chord` ({root, quality}; root -1 = no chord) on `beat`; it lasts until the next change. */
 export function setChordAt(score, beat, chord) {
   const chords = score.chords.map((c) => ({ ...c }));
