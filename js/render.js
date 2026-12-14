@@ -23,6 +23,19 @@ const esc = (s) => String(s).replace(/[<>&"]/g, (c) => ({ '<': '&lt;', '>': '&gt
  * on its own staff under the melody (and its tab). Their notes are highlighted
  * during playback but carry no data-i, so the note editor leaves them alone.
  */
+/**
+ * How many bars go on each line, given at most `max` per line. Lines come out even
+ * (8 bars at 5 a line are 4 + 4, not 5 + 3), and in four-bar phrases when the
+ * piece divides into them and four fit.
+ */
+export function lineSizes(n, max) {
+  if (n <= 0) return [];
+  if (n <= max) return [n];
+  if (max >= 4 && n % 4 === 0) return Array(n / 4).fill(4);
+  const lines = Math.ceil(n / max), base = Math.floor(n / lines), extra = n % lines;
+  return Array.from({ length: lines }, (_, i) => base + (i < extra ? 1 : 0));
+}
+
 export function renderScore(score, { width = 800, measuresPerLine, diagrams = false, diagramScale, selected = null, tab = null, ringing = false } = {}) {
   const dk = diagramScale || (width >= 700 ? 1.35 : 1); // chord diagram scale
   const DH = DIAGRAM_H * dk, DW = DIAGRAM_W * dk;
@@ -49,8 +62,28 @@ export function renderScore(score, { width = 800, measuresPerLine, diagrams = fa
   const main = { ...staff(score.clef, score.transpose), main: true, measures };
   const parts = (score.parts || []).map((p) => ({ ...staff(p.clef, p.transpose), label: p.label || '', measures: layoutMeasures({ ...score, notes: p.notes || [] }) }));
 
-  const lines = [];
-  for (let i = 0; i < measures.length; i += mpl) lines.push(measures.slice(i, i + mpl).map((m) => m.index));
+  // Room each bar needs so its chord names (and diagrams) don't run into the next chord:
+  // a bar with three quick changes needs more than one with a single chord.
+  const nameW = (c) => [...chordName(c, fifths)].reduce((w, ch) => w + (/[♯♭°]/.test(ch) ? 9 : /[a-z0-9]/.test(ch) ? 8.4 : 10.5), 0);
+  const need = measures.map((m) => {
+    let w = 0;
+    m.chords.forEach((c, k) => {
+      const q = k + 1 < m.chords.length ? m.chords[k + 1].pos : mu;
+      const span = Math.max(nameW(c) + 8, diagrams && c.root >= 0 ? DW + 8 : 0);
+      w = Math.max(w, (span * mu) / Math.max(1, q - c.pos));
+    });
+    return w + 20; // padding inside the bar lines
+  });
+  const prefixOf = (li) => 30 + Math.abs(fifths) * 8 + (li === 0 ? 20 : 0) + 6;
+  const room = (li) => width - 4 - 6 - prefixOf(li);
+  // Fewer bars to a line when a line's bars need more room than there is.
+  let lines = [];
+  for (let per = mpl; per >= 1; per--) {
+    lines = [];
+    let at = 0;
+    for (const k of lineSizes(measures.length, per)) { lines.push(measures.slice(at, at + k).map((m) => m.index)); at += k; }
+    if (per === 1 || lines.every((idx, li) => idx.reduce((sum, i) => sum + need[i], 0) <= room(li))) break;
+  }
 
   // Vertical extent of each note relative to its staff top (for spacing chords and systems).
   const relY = (v, d) => 4 * SP - ((d - v.refBottom) * SP) / 2;
@@ -109,9 +142,19 @@ export function renderScore(score, { width = 800, measuresPerLine, diagrams = fa
     // Busy measures get more room; a short last line keeps the normal measure width.
     const weights = line.map((m) => 6 + Math.max(...staves.map((v) => noteCount(v, m.index))));
     const avgW = weights.reduce((a, b) => a + b, 0) / weights.length;
-    const slots = Math.max(line.length, li === lines.length - 1 && li > 0 ? line.length : mpl);
+    // Several lines fill the width (they hold about the same number of bars); a single short line doesn't.
+    const slots = lines.length > 1 ? (li === lines.length - 1 ? line.length : Math.max(...lines.map((l) => l.length))) : Math.max(line.length, mpl);
     const totalW = (width - x0 - 6 - prefix) * (line.length / slots);
     const mws = weights.map((w) => (totalW * (line.length === slots ? w / (avgW * line.length) : 1 / line.length)));
+    // Bars short of the room their chords need take it from the others.
+    for (let pass = 0; pass < 4; pass++) {
+      const needs = line.map((m) => Math.min(need[m.index], totalW));
+      const deficit = mws.reduce((d, w, j) => d + Math.max(0, needs[j] - w), 0);
+      const spare = mws.reduce((d, w, j) => d + Math.max(0, w - needs[j]), 0);
+      if (deficit < 0.5 || spare < 0.5) break;
+      const k = Math.min(1, deficit / spare);
+      mws.forEach((w, j) => { mws[j] = w < needs[j] ? needs[j] : w - (w - needs[j]) * k; });
+    }
     const mxs = mws.map((_, j) => x0 + prefix + mws.slice(0, j).reduce((a, b) => a + b, 0));
     const xEnd = x0 + prefix + totalW;
 

@@ -82,10 +82,11 @@ LICENSE (AGPL-3.0-only), CLA.md, CONTRIBUTING.md, README.md
 | `chordpicker.js` | Chord dialog | `pickChord` |
 | `bars.js` | Bar and chord surgery on scores and jam specs | `deleteBars`, `insertBars`, `keepBars`, `setChordAt`, `moveChord`, `withTempo`, `deleteSpecBars`, `insertSpecBars` |
 | `splice.js` | Cutting bars out of the middle of a recording: the audio and the take's settings (§8.3) | `cutTimes`, `spliceChannels`, `cutSettings`, `afterCut`, `CUT_LEAD`, `CUT_FADE` |
-| `progressions.js` | Progression catalogue, scales, jam spec to score | `PROGRESSIONS`, `jamScore`, `keyChords`, `specProgression`, `isCompose`, `specBeats`, `COMPOSE_FEELS`, `soloScales` |
+| `progressions.js` | Progression catalogue, scales, jam spec to score, meters | `PROGRESSIONS`, `jamScore`, `keyChords`, `specProgression`, `isCompose`, `specBeats`, `specFeel`, `canSpice`, `barLengths`, `METER_FEELS`, `feelForMeter`, `soloScales` |
+| `spice.js` | Re-harmonising jazz progressions ("Spice") | `spiceChords`, `SPICE_LABELS` |
 | `backing.js` | Backing-track renderer | `FEELS`, `FEEL_LABELS`, `renderBacking`, `bassLine`, `compPart`, `padPart`, `finish` |
 | `sampler.js` | Lazy sample loading and playback | `VOICES`, `MELODY_VOICE`, `CHORD_VOICE`, `loadSamples`, `playSample` |
-| `sound.js` | Chord voicings, reverb, pan | `fullVoicing`, `upperVoicing`, `reverb`, `pan`, `sendToReverb` |
+| `sound.js` | Chord voicings (incl. rootless jazz voicings), reverb, pan | `fullVoicing`, `upperVoicing`, `jazzVoicing`, `reverb`, `pan`, `sendToReverb` |
 | `guitar.js` | Guitar chord shapes and diagrams | `guitarShape`, `diagramSvg`, `TUNING` |
 | `tab.js` | Melody to tablature | `TAB_TUNINGS`, `positions`, `tabulate`, `scoreTab` |
 | `musicxml.js`, `midi.js` | Exporters | `toMusicXML`, `toMidi`, `chordVoicing` |
@@ -210,10 +211,12 @@ The kind of a take is decided by its `settings`:
   countIn,       // one bar of count-in clicks before bar 1
   seed,          // RNG seed: the same spec always renders the same audio
   edits,         // { [beat]: "F/A" } hand-picked chords
+  beats,         // 3 | 4 | 5 (missing = 4)
+  voice,         // what plays the chords: 'auto' (the groove's own) | 'piano' | 'guitar' | 'organ'
+  spice,         // 0 plain | 1 spicy | 2 extra spicy; jazz progressions only (canSpice), uses seed
   // blank page only:
   mode,          // 'major' | 'minor'
-  beats,         // 3 | 4
-  feel,          // groove id from FEELS (COMPOSE_FEELS lists the ones offered for each meter)
+  feel,          // groove id from FEELS (METER_FEELS lists the ones offered for each meter)
 }
 ```
 
@@ -412,7 +415,8 @@ Guitar and bass are written an octave above where they sound, as is standard. No
 
 **Layout constants**
 - Staff space `SP = 8` px; tab line spacing `TS = 9` px.
-- Bars per line: `measuresPerLine`, or `clamp(floor(width/160), 1, 6)`.
+- Bars per line: at most `measuresPerLine`, or `clamp(floor(width/160), 1, 6)`. `lineSizes(n, max)` spreads the bars evenly (8 bars at 5 a line are 4 + 4), in four-bar phrases where they divide and fit.
+- Each bar also has a minimum width: every chord name (and diagram, when shown) must fit before the next chord in the bar, so a bar with three quick changes is wider. If a line's bars can't fit, the score uses fewer bars per line; within a line, bars short of their minimum take width from the others. When several lines are drawn, each fills the width.
 
 **What it draws**
 - Clef, key signature (`SHARP_POS`/`FLAT_POS`) and time signature on the first line.
@@ -455,6 +459,9 @@ Guitar and bass are written an octave above where they sound, as is standard. No
 - Open shapes are used where they exist.
 - Otherwise, movable barre shapes (E and A forms) are used.
 - For extended chords, `EXTENDED` movable shapes use relative offsets, which may be negative. A candidate is skipped if any computed fret would be below 0, because −1 already means a muted string.
+- The jazz types (6, 6/9, m6, m11, maj7♯11, °7, 7♭9, 7♯9, 7♯11, 7♭5, 7♯5, 13♭9, 7alt) have `EXTENDED` shapes too, mostly with the root on the A string. A test checks every shape sounds only chord tones with the root lowest.
+
+**Jazz chord types** (`CHORD_QUALITIES` with `jazz: true`): never detected, picked by hand (their own "Jazz" row in the picker) or made by Spice. `name` is how they're written (`7♭9`, `°7`; `qualityName(id)`), and `parseChord` accepts both `b`/`#` and `♭`/`♯`. `degrees` become MusicXML `<degree>` elements (e.g. 7♭9 = dominant + 9 altered −1). A chord with `flat: true` is spelled with flats whatever the key (a D♭7 tritone substitute, not C♯7).
 
 ---
 
@@ -561,7 +568,7 @@ Tap a bar, or a range of bars (two taps), then choose an action from the bar-act
   - An added melody (§9.4): the same moments are cut out of its audio (it starts at `effStart` in the recording), and its `start` moves if the cut was before it. Its notes follow.
 - The new take is analysed as usual (`loadBlob`), so it can be cut again, trimmed, given a melody, or turned into a backing track.
 
-**Backing track from a score** (`#to-backing-btn`, `backingFromScore`; recordings, compositions and shared scores). It turns the score's chords, tempo (40–240), meter (3/4 or 4/4 only) and bars (up to 128) into a **blank-page** spec, with each chord as an edit on its start beat. The blank-page dialog opens pre-filled ("Backing track from your chords") to choose the feel and instruments. A new key transposes the chords; a new meter keeps each chord in its bar (`remapEdits`). `makeJam(spec, {title})` renders it as a new take, "… (backing track)", which takes Add melody like any backing track. Repeat signs aren't carried over (a toast says so).
+**Backing track from a score** (`#to-backing-btn`, `backingFromScore`; recordings, compositions and shared scores). It turns the score's chords, tempo (40–240), meter (3/4, 4/4 or 5/4 only) and bars (up to 128) into a **blank-page** spec, with each chord as an edit on its start beat. The blank-page dialog opens pre-filled ("Backing track from your chords") to choose the feel and instruments. A new key transposes the chords; a new meter keeps each chord in its bar (`remapEdits`). `makeJam(spec, {title})` renders it as a new take, "… (backing track)", which takes Add melody like any backing track. Repeat signs aren't carried over (a toast says so).
 
 ### 8.4 Compositions
 
@@ -577,10 +584,12 @@ The result has no audio. You can edit notes and chords, change the tempo (`withT
 
 - `PROGRESSIONS` entries look like `{id, style, name, mode, feel, tempo, bars: 'I | V | vi | IV', scales}`.
   - Roman numerals are relative to the tonic (`parseRoman` handles ♭, case for minor, and quality suffixes).
-  - `|` separates bars; several chords in a bar share it equally.
+  - `|` separates bars; several chords in a bar share it in whole beats (`barLengths`: equally, or the first ones take the extra beat: 2 + 1 in 3/4, 3 + 2 in 5/4). `ii7:2 V7:1 bII7:1` gives each chord its beats.
+  - Any progression plays in 4/4, 3/4 or 5/4 (`spec.beats`). The groove is the progression's own in 4/4; in another meter `feelForMeter` picks that meter's swung or straight groove (`specFeel`).
 - `jamScore(spec)` cycles the pattern over `spec.bars` and applies `spec.edits` per beat.
   - A chord repeated with nothing new runs on as one: unedited after unedited, or hand-picked after hand-picked. A hand-picked chord after an unedited one stays separate, so it can be marked `edited`.
   - A blank page starts as one N.C. chord.
+  - **Spice** (`spice.js`, jazz progressions only): `spiceChords(list, {level, seed, beatsPerBar})` runs on the laid-out chords before the edits. Step 1 adds changes in front of each chord change: a ii–V over the last two beats of a chord of 3+ beats (ii ø7 and V7♭9 into a minor chord), or a dominant a half step above the next chord on the last beat; extra spicy also swaps a functional V (short, or after its ii) for its tritone substitute. A chord that something walks into keeps its root. No bar gets more than three chords. Step 2 colours each chord by where it goes: maj7 → maj9/6/9/maj7♯11, m7 → m9/m11, a V into minor → 7♭9/7alt, into major → 13/9/13♭9, a dominant that stays (blues) → 9/13/7♯11, substitutes → 7♯11/9. The track loops, so the last chord leads into the first. The seed (`spec.seed`) fixes the choices.
 - `beatTimes` include the count-in lead (`COUNT_IN_BARS = 1`), so the score follows the WAV.
 - `keyChords(key)` gives the diatonic chips for the picker. `soloScales` gives the "Solo with" panel.
 
@@ -593,7 +602,10 @@ The result has no audio. You can edit notes and chords, change the tempo (`withT
   - drum positions per instrument;
   - bass style;
   - pad level and drum fills.
-- 4/4 grooves: pop, rock, ballad, shuffle, slowblues, swing, funk, bossa, son, country. 3/4 grooves: waltz, jazzwaltz.
+- 4/4 grooves: pop, rock, ballad, shuffle, slowblues, swing, funk, bossa, son, country. 3/4 grooves: waltz, jazzwaltz. 5/4 grooves (3 + 2): five (straight), jazzfive. `jazz: true` grooves (swing, jazzwaltz, jazzfive, bossa) comp with rootless voicings.
+- **What plays the chords** is `compVoice(score, feel)`: `spec.voice` if set, else the groove's own. Piano and guitar use the sampler; jazz grooves (and the organ) use `jazzVoicing`, which keeps the 3rd and 7th, adds 9ths and 13ths, and picks the inversion nearest the last chord.
+- **Organ** (`organVoice`) is synthesised: one `PeriodicWave` per note in the jazz drawbar setting (16', 5⅓', 8', a little 4'), played an octave down; a quickly decaying 3rd-harmonic percussion; and a rotating-speaker LFO on level and pan. It holds a ballad's chords instead of arpeggiating them, and replaces the pad. `ORGAN_LEVEL` was set by measuring the chords against the bass: organ sits about 2 dB above the piano.
+- **Comping follows the chords**: a chord starting where the groove has no hit gets one of its own, and every hit lets go before the next chord.
 - The bar length is `score.beatsPerBar`.
 - Bass (`bassLine`) plays `bassPc(chord)` at chord starts, which handles slash chords.
 - No bass or comp plays over N.C.
@@ -821,6 +833,8 @@ PORT=8771 npm start # dev server for manual/browser checks
 |---|---|
 | `transcribe.test.js` | Synthesised audio through features to score: tempo, meter, beats, chords (including split edits), melody, key, guitar shapes |
 | `progressions.test.js` | `jamScore` (edits per beat, blank pages, 3/4), key chords, slash and extended chords |
+| `spice.test.js` | Spice (contiguous whole-beat chords, at most three a bar, repeatable, jazz only, flat-spelled substitutes), jazz chord names/parsing/MusicXML degrees, rootless voicings, comping on quick changes, organ ballads, every progression in 3/4 and 5/4 |
+| `layout.test.js` | `lineSizes`: even lines, four-bar phrases |
 | `bars.test.js` | Delete, insert and keep bars; `setChordAt`; spec bar edits |
 | `share.test.js` | Round trips, validation, hostile input (prototype keys, out-of-range values) |
 | `parts.test.js` | Added parts: rendering, MIDI/MusicXML, alignment on a detected grid, share-link round trip and hostile parts, bar edits moving part notes |
@@ -917,7 +931,7 @@ Add a unit test for any pure logic you change.
 - **Monophonic melody only:** chords played on the same instrument as the melody can confuse pitch tracking.
 - Chord detection covers triads and the common 7ths. 9ths, 13ths, m7♭5 and slash chords must be picked by hand.
 - **Meter:** only 3/4 and 4/4 are detected, and there is no mid-song meter or tempo change. Rubato playing without a metronome can drift.
-- **Cutting bars from a recording** makes a new take; bars can't be inserted into a recording (that needs a composition, which has no audio). Backing tracks made from a score are 3/4 or 4/4 and don't play repeats.
+- **Cutting bars from a recording** makes a new take; bars can't be inserted into a recording (that needs a composition, which has no audio). Backing tracks are 3/4, 4/4 or 5/4 (no 6/8 or 12/8 yet), and those made from a score don't play repeats.
 - **Share links grow with the score.** Very long melodies give long URLs; some chat apps truncate URLs of more than a few thousand characters.
 
 **Ideas** (deferred, not started)

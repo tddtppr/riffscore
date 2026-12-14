@@ -55,6 +55,9 @@ test('scale spelling uses letter names', () => {
   assert.equal(s('pop-axis', 3)[1], 'Eb major scale: Eb F G Ab Bb C D');
 });
 
+// The chord's notes; jazz grooves also colour chords with the 9th and 13th (rootless voicings).
+const chordTones = (c, feel) => [...QUALITY_BY_ID[c.quality].intervals, ...(feel.jazz ? [2, 9] : [])].map((i) => mod12(c.root + i));
+
 test('backing parts: bass in range on chord tones at chord changes, comping uses the chord', () => {
   for (const p of PROGRESSIONS) {
     const sc = jamScore({ progression: p.id, tonic: 4, tempo: p.tempo, bars: defaultBars(p) });
@@ -69,7 +72,7 @@ test('backing parts: bass in range on chord tones at chord changes, comping uses
     }
     for (const h of compPart(sc, FEELS[p.feel], rand)) {
       const c = sc.chords.find((x) => h.beat >= x.start && h.beat < x.start + x.dur);
-      const pcs = QUALITY_BY_ID[c.quality].intervals.map((i) => mod12(c.root + i));
+      const pcs = chordTones(c, FEELS[p.feel]);
       for (const m of h.midis) assert.ok(pcs.includes(mod12(m)), `${p.id} comp note`);
     }
   }
@@ -139,7 +142,7 @@ test('no bass or chords where there is no chord; 3/4 grooves stay in the bar', (
     assert.ok(comp.every((h) => h.beat >= 3), `${feel}: chords rest in the empty first bar`);
     for (const h of comp) {
       const c = sc.chords.find((x) => h.beat >= x.start && h.beat < x.start + x.dur);
-      const pcs = QUALITY_BY_ID[c.quality].intervals.map((i) => mod12(c.root + i));
+      const pcs = chordTones(c, FEELS[feel]);
       assert.ok(h.midis.every((m) => pcs.includes(mod12(m))), `${feel}: chord tones`);
     }
   }

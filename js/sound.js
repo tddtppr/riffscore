@@ -35,6 +35,44 @@ export function fullVoicing(chord, voice = 'piano') {
   return [...new Set([...lh, ...rh])].sort((a, b) => a - b);
 }
 
+// Rootless voicings, as a jazz pianist plays them over a walking bass: the 3rd and
+// 7th with colour tones (9th, 13th, alterations), the root left to the bass.
+const ROOTLESS = {
+  '': [4, 7, 9, 14], m: [3, 7, 9, 14], '7': [4, 9, 10, 14], maj7: [4, 7, 11, 14], m7: [3, 7, 10, 14],
+  dim: [0, 3, 6, 9], sus4: [5, 7, 10, 14], m7b5: [0, 3, 6, 10],
+  '9': [4, 7, 10, 14], maj9: [4, 7, 11, 14], m9: [3, 7, 10, 14], '13': [4, 9, 10, 14], maj13: [4, 9, 11, 14], m13: [3, 9, 10, 14],
+  '6': [4, 7, 9, 14], '6/9': [4, 7, 9, 14], m6: [3, 7, 9, 14], m11: [3, 10, 14, 17], 'maj7#11': [4, 11, 14, 18], dim7: [0, 3, 6, 9],
+  '7b9': [4, 7, 10, 13], '7#9': [4, 7, 10, 15], '7#11': [4, 6, 10, 14], '7b5': [4, 6, 10, 16], '7#5': [4, 8, 10, 14],
+  '13b9': [4, 9, 10, 13], '7alt': [4, 8, 10, 15],
+};
+
+/**
+ * A rootless voicing around middle C, moving as little as possible from `prev`
+ * (the last voicing, or null): the chord tones are stacked from each of them in
+ * turn, and the stack closest to the last one is played.
+ * @returns {number[]} MIDI notes, low to high
+ */
+export function jazzVoicing(chord, prev = null) {
+  const iv = ROOTLESS[chord.quality];
+  if (!iv) return fullVoicing(chord, 'piano').filter((m) => m >= 52);
+  const pcs = [...new Set(iv.map((x) => mod12(chord.root + x)))];
+  const cands = [];
+  for (let k = 0; k < pcs.length; k++) {
+    for (const lo of [50, 62]) { // bottom note from D3 or D4 up
+      let m = lo + mod12(pcs[k] - lo);
+      const notes = [m];
+      for (let j = 1; j < pcs.length; j++) { m += mod12(pcs[(k + j) % pcs.length] - m) || 12; notes.push(m); }
+      if (notes[0] >= 50 && notes[notes.length - 1] <= 77) cands.push(notes);
+    }
+  }
+  const centre = (v) => v.reduce((a, b) => a + b, 0) / v.length;
+  const cost = (v) => (prev && prev.length
+    ? v.reduce((sum, m) => sum + Math.min(...prev.map((p) => Math.abs(p - m))), 0) + Math.abs(centre(v) - 62) * 0.3
+    : Math.abs(centre(v) - 61));
+  cands.sort((a, b) => cost(a) - cost(b));
+  return cands[0] || fullVoicing(chord, 'piano').filter((m) => m >= 52);
+}
+
 /** Right-hand part only (for arpeggios). */
 export function upperVoicing(chord) {
   return fullVoicing(chord, 'piano').filter((m) => m >= 55);

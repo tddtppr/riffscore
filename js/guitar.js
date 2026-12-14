@@ -36,6 +36,20 @@ const EXTENDED = {
   '13': [{ string: 5, rel: [null, 0, -1, 0, 0, 2] }, { string: 6, rel: [0, null, 0, 1, 2, null] }], // x32335, 3x345x
   maj13: [{ string: 5, rel: [null, 0, -1, 1, 0, 2] }, { string: 6, rel: [0, null, 1, 1, 2, null] }], // x32435
   m13: [{ string: 5, rel: [null, 0, -2, 0, 0, 2] }, { string: 6, rel: [0, null, 0, 0, 2, null] }], // x31335
+  // Jazz chords (C shapes in the comments).
+  '6': [{ string: 5, rel: [null, 0, 2, 2, 2, 2] }, { string: 6, rel: [0, null, -1, 1, 0, null] }], // x35555
+  '6/9': [{ string: 5, rel: [null, 0, -1, -1, 0, 0] }], // x32233
+  m6: [{ string: 5, rel: [null, 0, -2, -1, -2, 0] }, { string: 6, rel: [0, null, -1, 0, 0, null] }], // x31213
+  m11: [{ string: 5, rel: [null, 0, -2, 0, 0, -2] }], // x31331
+  'maj7#11': [{ string: 5, rel: [null, 0, 1, 1, 2, null] }], // x3445x
+  dim7: [{ string: 5, rel: [null, 0, 1, -1, 1, null] }, { string: 6, rel: [0, null, -1, 0, -1, null] }], // x3424x
+  '7b9': [{ string: 5, rel: [null, 0, -1, 0, -1, null] }, { string: 6, rel: [0, null, 0, 1, null, 1] }], // x3232x
+  '7#9': [{ string: 5, rel: [null, 0, -1, 0, 1, null] }], // x3234x
+  '7#11': [{ string: 5, rel: [null, 0, -1, 0, 0, -1] }], // x32332
+  '7b5': [{ string: 5, rel: [null, 0, 1, 0, 2, null] }], // x3435x
+  '7#5': [{ string: 5, rel: [null, 0, null, 0, 2, 1] }], // x3x354
+  '13b9': [{ string: 5, rel: [null, 0, -1, 0, -1, 2] }], // x32325
+  '7alt': [{ string: 5, rel: [null, 0, -1, 0, 1, 1] }], // x32344
 };
 
 function extendedShape(root, quality) {

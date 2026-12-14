@@ -6,7 +6,7 @@
 import { audioContext, encodeWav } from './audio.js';
 import { loadSamples, playSample } from './sampler.js';
 import { QUALITY_BY_ID, mod12, bassPc } from './theory.js';
-import { fullVoicing, upperVoicing, pan, sendToReverb } from './sound.js';
+import { fullVoicing, upperVoicing, jazzVoicing, pan, sendToReverb } from './sound.js';
 
 const RATE = 32000;
 
@@ -14,6 +14,7 @@ const RATE = 32000;
 // comp: [position, length] chord hits. drums: lists of positions per instrument.
 const E8 = [0, 0.5, 1, 1.5, 2, 2.5, 3, 3.5];
 const S16 = Array.from({ length: 16 }, (_, i) => i / 4);
+const E10 = Array.from({ length: 10 }, (_, i) => i / 2);
 export const FEELS = {
   // pad: level of a soft sustained choir under the chords. fill: drum fill at the end of each pass.
   pop: { swing: 0, voice: 'piano', bass: 'pop', comp: [[0, 1.4], [1.5, 1], [2.5, 1.4]], drums: { kick: [0, 2, 2.5], snare: [1, 3], hat: E8 }, pad: 0.11, fill: true, openHat: true },
@@ -21,24 +22,32 @@ export const FEELS = {
   ballad: { swing: 0, voice: 'piano', bass: 'half', comp: 'arp', drums: { kick: [0, 2.5], snare: [2], hat: E8 }, soft: true, pad: 0.14, fill: true },
   shuffle: { swing: 1, voice: 'piano', bass: 'boogie', comp: [[0.5, 0.4], [1.5, 0.4], [2.5, 0.4], [3.5, 0.4]], drums: { kick: [0, 2], snare: [1, 3], hat: E8 }, pad: 0.05, fill: true },
   slowblues: { swing: 1, voice: 'piano', bass: 'walk', comp: [[0, 1.4], [1.5, 0.45], [2.5, 1.4], [3.5, 0.45]], drums: { kick: [0, 2], snare: [1, 3], hat: [0, 1, 2, 3].flatMap((b) => [b, b + 1 / 3, b + 2 / 3]) }, triplets: true, soft: true, pad: 0.09, fill: true },
-  swing: { swing: 1, voice: 'piano', bass: 'walk', comp: [[0, 0.9], [1.5, 0.6]], drums: { ride: [0, 1, 1.5, 2, 3, 3.5], hat: [], pedal: [1, 3], kick: [] }, soft: true },
+  swing: { swing: 1, jazz: true, voice: 'piano', bass: 'walk', comp: [[0, 0.9], [1.5, 0.6]], drums: { ride: [0, 1, 1.5, 2, 3, 3.5], hat: [], pedal: [1, 3], kick: [] }, soft: true },
   funk: { swing: 0, voice: 'guitar', bass: 'funk', comp: [[0, 0.2], [0.75, 0.2], [1.5, 0.2], [2.25, 0.2], [2.75, 0.2], [3.5, 0.2]], drums: { kick: [0, 0.75, 2.5], snare: [1, 3], ghost: [1.75, 3.25], hat: S16 }, pad: 0.05, fill: true },
-  bossa: { swing: 0, voice: 'guitar', bass: 'bossa', comp: [[0, 1.2], [1.5, 0.8], [2.5, 1.2]], drums: { kick: [0, 1.5, 2, 3.5], rim: [0, 1.5, 3], rim2: [1, 2.5], hat: E8 }, soft: true },
+  bossa: { swing: 0, jazz: true, voice: 'guitar', bass: 'bossa', comp: [[0, 1.2], [1.5, 0.8], [2.5, 1.2]], drums: { kick: [0, 1.5, 2, 3.5], rim: [0, 1.5, 3], rim2: [1, 2.5], hat: E8 }, soft: true },
   son: { swing: 0, voice: 'piano', bass: 'tumbao', comp: [[0.5, 0.4], [1.5, 0.4], [2, 0.4], [3, 0.4], [3.5, 0.4]], drums: { clave: [0, 1.5, 3], clave2: [1, 2], hat: E8, kick: [1.5, 3.5] } },
   country: { swing: 0, voice: 'guitar', bass: 'rootfifth', comp: [[1, 0.5], [3, 0.5]], drums: { kick: [0, 2], snare: [1, 3], hat: E8 }, pad: 0.05, fill: true },
   // 3/4
   waltz: { swing: 0, voice: 'piano', bass: 'waltz', comp: [[1, 0.8], [2, 0.8]], drums: { kick: [0], rim: [1, 2], hat: [0, 1, 2] }, soft: true, pad: 0.1 },
-  jazzwaltz: { swing: 1, voice: 'piano', bass: 'walk', comp: [[0, 0.8], [1.5, 0.5]], drums: { ride: [0, 1, 1.5, 2], pedal: [1, 2], kick: [] }, soft: true },
+  jazzwaltz: { swing: 1, jazz: true, voice: 'piano', bass: 'walk', comp: [[0, 0.8], [1.5, 0.5]], drums: { ride: [0, 1, 1.5, 2], pedal: [1, 2], kick: [] }, soft: true },
+  // 5/4, felt as 3 + 2
+  five: { swing: 0, voice: 'piano', bass: 'five', comp: [[0, 1.4], [1.5, 1], [3, 0.9], [4, 0.9]], drums: { kick: [0, 1.5, 3], snare: [2, 4], hat: E10 }, pad: 0.1, fill: true, openHat: true },
+  jazzfive: { swing: 1, jazz: true, voice: 'piano', bass: 'walk', comp: [[0, 0.9], [1.5, 0.5], [3, 0.9]], drums: { ride: [0, 1, 1.5, 2, 3, 4, 4.5], pedal: [1, 3], kick: [] }, soft: true },
 };
+
+/** What plays the chords: 'piano', 'guitar' or 'organ' (auto: the groove's own). */
+export const VOICE_LABELS = { auto: 'Style default', piano: 'Piano', guitar: 'Guitar', organ: 'Organ' };
+export const compVoice = (score, feel) => (['piano', 'guitar', 'organ'].includes(score.jam?.voice) ? score.jam.voice : feel.voice);
 
 /** Names for the groove menu. */
 export const FEEL_LABELS = {
   pop: 'Pop', rock: 'Rock', ballad: 'Ballad', shuffle: 'Blues shuffle', slowblues: 'Slow blues', swing: 'Jazz swing',
   funk: 'Funk', bossa: 'Bossa nova', son: 'Son / salsa', country: 'Country', waltz: 'Waltz', jazzwaltz: 'Jazz waltz',
+  five: 'Straight 5/4', jazzfive: 'Jazz 5/4',
 };
 
 /** Small seeded random generator, so a given track always sounds the same. */
-function rng(seed) {
+export function rng(seed) {
   let s = (seed >>> 0) || 1;
   return () => { s ^= s << 13; s ^= s >>> 17; s ^= s << 5; return ((s >>> 0) % 100000) / 100000; };
 }
@@ -94,6 +103,11 @@ export function bassLine(score, feel, rand) {
         break;
       }
       case 'waltz': { const c = at(b0); push(b0, 0.95, bar % 2 && c.start < b0 ? c.root + 7 : bassPc(c)); break; }
+      case 'five': { // 3 + 2: root, pickup, root on the "and", then the 5th
+        push(b0, 1.4, rootAt(0)); push(b0 + 1.5, 0.45, rootAt(1.5)); push(b0 + 3, 0.9, rootAt(3));
+        const c = at(b0 + 4); push(b0 + 4, 0.9, c.start === b0 + 4 ? bassPc(c) : c.root + 7);
+        break;
+      }
       case 'walk':
       default: {
         for (let i = 0; i < BEATS; i++) {
@@ -117,15 +131,22 @@ export function bassLine(score, feel, rand) {
   return out.filter((n) => n.beat < total);
 }
 
-/** Chord hits: [{beat, dur, midis}] for the whole score. */
-export function compPart(score, feel, rand) {
+/** Chord hits: [{beat, dur, midis}] for the whole score. voice: what plays them. */
+export function compPart(score, feel, rand, voice = feel.voice) {
   const BEATS = score.beatsPerBar || 4;
   const out = [];
-  const at = (b) => score.chords.find((c) => b >= c.start && b < c.start + c.dur && c.root >= 0);
-  const voicing = (c) => fullVoicing(c, feel.voice);
+  const at = (b) => score.chords.find((c) => b >= c.start - 1e-6 && b < c.start + c.dur - 1e-6 && c.root >= 0);
+  // Jazz grooves on piano or organ: rootless voicings that move smoothly from chord to chord.
+  let prev = null;
+  const voicing = (c) => {
+    if (voice === 'guitar') return fullVoicing(c, 'guitar');
+    if (feel.jazz || voice === 'organ') return (prev = jazzVoicing(c, prev));
+    return fullVoicing(c, 'piano');
+  };
+  const sustained = voice === 'organ' && feel.comp === 'arp'; // an organ holds a ballad's chords
   for (let bar = 0; bar < score.measures; bar++) {
     const b0 = bar * BEATS;
-    if (feel.comp === 'arp') {
+    if (feel.comp === 'arp' && !sustained) {
       for (const p of E8) {
         if (p >= BEATS) break;
         const c = at(b0 + p); if (!c) continue;
@@ -135,10 +156,25 @@ export function compPart(score, feel, rand) {
       const c = at(b0); if (c) out.push({ beat: b0, dur: BEATS - 0.1, midis: fullVoicing(c, 'piano').filter((m) => m < 57), quiet: true });
       continue;
     }
-    for (const [p, len] of feel.comp) {
+    const pattern = sustained ? [[0, BEATS]] : feel.comp;
+    const hits = [];
+    for (const [p, len] of pattern) {
       if (p >= BEATS) continue;
+      hits.push({ p, len });
+    }
+    // A chord that starts where the pattern has no hit (quick changes) gets one of its own.
+    for (const c of score.chords) {
+      if (c.root < 0 || c.start < b0 || c.start >= b0 + BEATS) continue;
+      const p = c.start - b0;
+      if (!hits.some((h) => h.p >= p - 1e-6 && h.p < p + 0.5)) hits.push({ p, len: sustained ? c.dur : Math.min(0.9, c.dur * 0.9), own: true });
+    }
+    hits.sort((x, y) => x.p - y.p);
+    for (const { p, len, own } of hits) {
       const c = at(b0 + p); if (!c) continue;
-      out.push({ beat: b0 + p, dur: len, midis: voicing(c), accent: p % 1 === 0, skip: feel.voice === 'piano' && rand() < 0.04 });
+      // Let go before the next chord comes in.
+      const dur = Math.min(len, c.start + c.dur - (b0 + p) - 0.05);
+      if (dur <= 0.05) continue;
+      out.push({ beat: b0 + p, dur, midis: voicing(c), accent: p % 1 === 0 || own, skip: voice === 'piano' && !own && rand() < 0.04 });
     }
   }
   return out.filter((h) => !h.skip);
@@ -198,6 +234,48 @@ function drumKit(ac, bus, rand) {
   };
 }
 
+// ---------- synthesized organ ----------
+
+// A drawbar organ in the classic jazz setting (16', 5 1/3' and 8' out, a little 4'),
+// with the percussive 3rd-harmonic "pop" on each chord and a rotating speaker's
+// slow wobble. Harmonics are relative to the 16' pipe, so a note sounds an octave
+// below its own pitch in the wave and is played at half frequency.
+const ORGAN_LEVEL = 0.075;
+function organVoice(ac, dest, rand) {
+  const n = 9, real = new Float32Array(n), imag = new Float32Array(n);
+  imag[1] = 0.9; imag[2] = 1; imag[3] = 0.75; imag[4] = 0.3; imag[6] = 0.12; imag[8] = 0.08;
+  const wave = ac.createPeriodicWave(real, imag);
+  // Rotating speaker: a little tremolo and a gentle sweep across the stereo picture.
+  const out = ac.createGain(); out.gain.value = 1;
+  const panner = pan(ac, 0, dest);
+  out.connect(panner);
+  const lfo = ac.createOscillator(); lfo.frequency.value = 0.8; // "chorale" speed
+  const depth = ac.createGain(); depth.gain.value = 0.12;
+  lfo.connect(depth).connect(out.gain);
+  if (panner.pan) { const sweep = ac.createGain(); sweep.gain.value = 0.35; lfo.connect(sweep).connect(panner.pan); }
+  lfo.start(0);
+  return {
+    play(midi, t, dur, level) {
+      const f = 440 * 2 ** ((midi - 69) / 12);
+      const o = ac.createOscillator(), g = ac.createGain();
+      o.setPeriodicWave(wave); o.frequency.value = f / 2;
+      o.detune.value = (rand() - 0.5) * 4; // tonewheels are never quite in tune
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(level, t + 0.006);
+      g.gain.setValueAtTime(level, t + dur);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + dur + 0.06);
+      o.connect(g).connect(out); o.start(t); o.stop(t + dur + 0.08);
+      // Percussion: the 3rd harmonic (2 2/3'), dying away quickly.
+      const p = ac.createOscillator(), pg = ac.createGain();
+      p.frequency.value = f * 3;
+      pg.gain.setValueAtTime(0.0001, t);
+      pg.gain.exponentialRampToValueAtTime(level * 0.35, t + 0.004);
+      pg.gain.exponentialRampToValueAtTime(0.0001, t + 0.28);
+      p.connect(pg).connect(out); p.start(t); p.stop(t + 0.3);
+    },
+  };
+}
+
 // ---------- rendering ----------
 
 /** Fallback when instrument samples can't be loaded (offline before first use). */
@@ -229,8 +307,9 @@ export async function renderBacking(score, { drums = true, bass = true, chords =
   const seconds = lead + total * spb + 2.5;
 
   const bassNotes = bass ? bassLine(score, feel, rand) : [];
-  const hits = chords ? compPart(score, feel, rand) : [];
-  const pads = chords && feel.pad ? padPart(score) : [];
+  const voice = compVoice(score, feel);
+  const hits = chords ? compPart(score, feel, rand, voice) : [];
+  const pads = chords && feel.pad && voice !== 'organ' ? padPart(score) : []; // an organ is its own pad
 
   // Instrument samples, decoded once by the page's audio context (buffers work in any context).
   let samples = true;
@@ -238,7 +317,7 @@ export async function renderBacking(score, { drums = true, bass = true, chords =
     const live = audioContext();
     await Promise.all([
       bassNotes.length ? loadSamples(live, 'bass', bassNotes.map((n) => n.midi)) : null,
-      hits.length ? loadSamples(live, feel.voice, hits.flatMap((h) => h.midis)) : null,
+      hits.length && voice !== 'organ' ? loadSamples(live, voice, hits.flatMap((h) => h.midis)) : null,
       pads.length ? loadSamples(live, 'voice', pads.flatMap((h) => h.midis)) : null,
     ]);
   } catch { samples = false; }
@@ -252,8 +331,9 @@ export async function renderBacking(score, { drums = true, bass = true, chords =
   const mix = ac.createGain(); mix.gain.value = 0.9; mix.connect(glue);
   const drumBus = ac.createGain(); drumBus.gain.value = feel.soft ? 0.7 : 0.9; drumBus.connect(mix);
   const bassBus = pan(ac, 0, mix);
-  const compBus = pan(ac, feel.voice === 'guitar' ? -0.3 : -0.18, mix);
+  const compBus = pan(ac, voice === 'guitar' ? -0.3 : -0.18, mix);
   sendToReverb(ac, compBus, 0.2);
+  const organ = voice === 'organ' ? organVoice(ac, compBus, rand) : null;
   const padBus = pan(ac, 0.4, mix);
   sendToReverb(ac, padBus, 0.35);
   const kit = drumKit(ac, drumBus, rand);
@@ -291,7 +371,7 @@ export async function renderBacking(score, { drums = true, bass = true, chords =
     }
   }
 
-  const voiceLevel = (feel.voice === 'guitar' ? 0.27 : 0.2) * (feel.loud || 1);
+  const voiceLevel = (voice === 'guitar' ? 0.27 : 0.2) * (feel.loud || 1);
   for (const n of bassNotes) {
     const t = time(n.beat), d = n.dur * spb;
     if (samples) playSample(ac, bassBus, 'bass', n.midi, t, d, 0.8 * human());
@@ -301,9 +381,10 @@ export async function renderBacking(score, { drums = true, bass = true, chords =
     const t = time(h.beat), d = h.dur * spb;
     // More notes in the voicing: each a little softer, so the chord stays balanced.
     const level = voiceLevel * Math.min(1, 4 / h.midis.length) * (h.quiet ? 0.6 : h.accent ? 1 : 0.85) * human();
+    if (organ) { h.midis.forEach((m) => organ.play(m, t, d, level * ORGAN_LEVEL)); continue; }
     h.midis.forEach((m, k) => {
-      const strum = feel.voice === 'guitar' ? k * 0.011 : (k ? rand() * 0.006 : 0);
-      if (samples) playSample(ac, compBus, feel.voice, m, t + strum, d - strum, level);
+      const strum = voice === 'guitar' ? k * 0.011 : (k ? rand() * 0.006 : 0);
+      if (samples) playSample(ac, compBus, voice, m, t + strum, d - strum, level);
       else synthNote(ac, compBus, m, t + strum, d, level * 0.25, 'sine');
     });
   }

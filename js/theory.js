@@ -46,6 +46,21 @@ export const CHORD_QUALITIES = [
   { id: '13', intervals: [0, 4, 7, 10, 14, 21], xml: 'dominant-13th', bias: -0.06, detect: false },
   { id: 'maj13', intervals: [0, 4, 7, 11, 14, 21], xml: 'major-13th', bias: -0.06, detect: false },
   { id: 'm13', intervals: [0, 3, 7, 10, 14, 21], xml: 'minor-13th', bias: -0.06, detect: false },
+  // Jazz colours: sixths, 11ths, diminished 7th and altered dominants. Picked by hand,
+  // and used by the "spicy" backing tracks. degrees: MusicXML <degree> [value, alter, type].
+  { id: '6', intervals: [0, 4, 7, 9], xml: 'major-sixth', bias: -0.06, detect: false, jazz: true },
+  { id: '6/9', intervals: [0, 4, 7, 9, 14], xml: 'major-sixth', degrees: [[9, 0, 'add']], bias: -0.06, detect: false, jazz: true },
+  { id: 'm6', intervals: [0, 3, 7, 9], xml: 'minor-sixth', bias: -0.06, detect: false, jazz: true },
+  { id: 'm11', intervals: [0, 3, 7, 10, 14, 17], xml: 'minor-11th', bias: -0.06, detect: false, jazz: true },
+  { id: 'maj7#11', name: 'maj7♯11', intervals: [0, 4, 7, 11, 18], xml: 'major-seventh', degrees: [[11, 1, 'add']], bias: -0.06, detect: false, jazz: true },
+  { id: 'dim7', name: '°7', intervals: [0, 3, 6, 9], xml: 'diminished-seventh', bias: -0.06, detect: false, jazz: true },
+  { id: '7b9', name: '7♭9', intervals: [0, 4, 7, 10, 13], xml: 'dominant', degrees: [[9, -1, 'add']], bias: -0.06, detect: false, jazz: true },
+  { id: '7#9', name: '7♯9', intervals: [0, 4, 7, 10, 15], xml: 'dominant', degrees: [[9, 1, 'add']], bias: -0.06, detect: false, jazz: true },
+  { id: '7#11', name: '7♯11', intervals: [0, 4, 7, 10, 14, 18], xml: 'dominant', degrees: [[9, 0, 'add'], [11, 1, 'add']], bias: -0.06, detect: false, jazz: true },
+  { id: '7b5', name: '7♭5', intervals: [0, 4, 6, 10], xml: 'dominant', degrees: [[5, -1, 'alter']], bias: -0.06, detect: false, jazz: true },
+  { id: '7#5', name: '7♯5', intervals: [0, 4, 8, 10], xml: 'augmented-seventh', bias: -0.06, detect: false, jazz: true },
+  { id: '13b9', name: '13♭9', intervals: [0, 4, 7, 10, 13, 21], xml: 'dominant', degrees: [[9, -1, 'add'], [13, 0, 'add']], bias: -0.06, detect: false, jazz: true },
+  { id: '7alt', intervals: [0, 4, 10, 15, 20], xml: 'dominant', degrees: [[9, 1, 'add'], [13, -1, 'add'], [5, 0, 'subtract']], bias: -0.06, detect: false, jazz: true },
 ];
 export const QUALITY_BY_ID = Object.fromEntries(CHORD_QUALITIES.map((q) => [q.id, q]));
 
@@ -55,9 +70,12 @@ export const hasBass = (chord) => chord && chord.bass != null && chord.bass >= 0
 /** The pitch class to put in the bass: the slash note, or the root. */
 export const bassPc = (chord) => (hasBass(chord) ? chord.bass : chord.root);
 
+/** How a chord type is written after the root: "m7♭5", "7♯11", "°7". */
+export const qualityName = (q) => (q === 'm7b5' ? 'm7♭5' : QUALITY_BY_ID[q]?.name ?? q);
+
 export function chordName(chord, fifths = 0) {
   if (!chord || chord.root < 0) return 'N.C.';
-  const name = pcName(chord.root, fifths) + (chord.quality === 'm7b5' ? 'm7♭5' : chord.quality);
+  const name = pcName(chord.root, chord.flat ? -1 : fifths) + qualityName(chord.quality); // flat: a D♭7 resolving to C
   return hasBass(chord) ? `${name}/${pcName(chord.bass, fifths)}` : name;
 }
 
@@ -73,7 +91,16 @@ const QUALITY_ALIASES = {
   m7b5: 'm7b5', 'm7♭5': 'm7b5', ø: 'm7b5', ø7: 'm7b5', '-7b5': 'm7b5',
   '9': '9', dom9: '9', maj9: 'maj9', M9: 'maj9', 'Δ9': 'maj9', m9: 'm9', min9: 'm9', '-9': 'm9',
   '13': '13', dom13: '13', maj13: 'maj13', M13: 'maj13', 'Δ13': 'maj13', m13: 'm13', min13: 'm13', '-13': 'm13',
+  '6': '6', maj6: '6', '6/9': '6/9', '69': '6/9', m6: 'm6', min6: 'm6', '-6': 'm6', m11: 'm11', min11: 'm11', '-11': 'm11',
+  'maj7#11': 'maj7#11', 'Δ#11': 'maj7#11', dim7: 'dim7', '°7': 'dim7', o7: 'dim7',
+  '7b9': '7b9', '7#9': '7#9', '7#11': '7#11', '7b5': '7b5', '7#5': '7#5', '7+5': '7#5', aug7: '7#5', '+7': '7#5',
+  '13b9': '13b9', '7alt': '7alt', alt: '7alt',
 };
+// The same types written with ♭ and ♯ ("C7♯9"), as chordName writes them.
+for (const [k, v] of Object.entries(QUALITY_ALIASES)) {
+  const pretty = k.replace(/b(?=\d)/g, '♭').replace(/#/g, '♯');
+  if (pretty !== k) QUALITY_ALIASES[pretty] = v;
+}
 
 /** Parse "F#m7", "Bb", "F/A", "N.C." → {root, quality[, bass]} or null if unrecognised. */
 export function parseChord(str) {

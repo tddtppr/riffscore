@@ -8,6 +8,7 @@ const QUALITY_LABEL = {
   '': 'maj', m: 'm', '7': '7', maj7: 'maj7', m7: 'm7', dim: 'dim', sus4: 'sus4', '5': '5', m7b5: 'm7♭5',
   '9': '9', maj9: 'maj9', m9: 'm9', '13': '13', maj13: 'maj13', m13: 'm13',
 };
+const label = (q) => QUALITY_LABEL[q.id] ?? q.name ?? q.id;
 
 /**
  * Open the picker. Resolves to {root, quality} to apply, 'reset' to restore the
@@ -23,9 +24,10 @@ export function pickChord({ chord, fifths, edited, bar, where = '', keyChords = 
   let noChord = chord.root < 0;
   let bass = chord.root >= 0 && chord.bass != null && chord.bass !== chord.root ? chord.bass : null; // null = the root
 
-  const roots = $('cp-roots'), quals = $('cp-quals');
+  const roots = $('cp-roots'), quals = $('cp-quals'), jazz = $('cp-quals-jazz');
   roots.innerHTML = '';
   quals.innerHTML = '';
+  jazz.innerHTML = '';
   for (let pc = 0; pc < 12; pc++) {
     const b = Object.assign(document.createElement('button'), { type: 'button', textContent: pcName(pc, fifths), className: 'chip' });
     b.onclick = () => { root = pc; noChord = false; update(); };
@@ -33,10 +35,10 @@ export function pickChord({ chord, fifths, edited, bar, where = '', keyChords = 
     roots.append(b);
   }
   for (const q of CHORD_QUALITIES) {
-    const b = Object.assign(document.createElement('button'), { type: 'button', textContent: QUALITY_LABEL[q.id], className: 'chip' });
+    const b = Object.assign(document.createElement('button'), { type: 'button', textContent: label(q), className: 'chip' });
     b.onclick = () => { quality = q.id; noChord = false; update(); };
     b.dataset.q = q.id;
-    quals.append(b);
+    (q.jazz ? jazz : quals).append(b);
   }
   const bassRow = $('cp-bass');
   bassRow.innerHTML = '';
@@ -69,7 +71,7 @@ export function pickChord({ chord, fifths, edited, bar, where = '', keyChords = 
     const c = noChord ? { root: -1, quality: '' } : current();
     $('cp-name').textContent = chordName(c, fifths);
     roots.querySelectorAll('button').forEach((b) => b.classList.toggle('active', !noChord && Number(b.dataset.pc) === root));
-    quals.querySelectorAll('button').forEach((b) => b.classList.toggle('active', !noChord && b.dataset.q === quality));
+    [...quals.children, ...jazz.children].forEach((b) => b.classList.toggle('active', !noChord && b.dataset.q === quality));
     nc.classList.toggle('active', noChord);
     keyRow.querySelectorAll('button').forEach((b) => b.classList.toggle('active', !noChord && bass == null && Number(b.dataset.pc) === root && b.dataset.q === quality));
     const effBass = bass == null || bass === root ? '' : String(bass);

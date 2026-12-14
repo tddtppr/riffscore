@@ -24,9 +24,10 @@ import { ping, fetchStats, weekLine } from './stats.js';
 import { noteError } from './diagnostics.js';
 import {
   STYLES, PROGRESSIONS, PROGRESSION_BY_ID, COMPOSE_FEELS, jamScore, soloScales, progressionInKey, defaultBars,
-  specProgression, specBeats, isCompose, keyChords,
+  specProgression, specBeats, isCompose, keyChords, canSpice, METERS,
 } from './progressions.js';
-import { renderBacking, finish as finishMix, FEEL_LABELS, FEELS } from './backing.js';
+import { renderBacking, finish as finishMix, FEEL_LABELS, FEELS, VOICE_LABELS } from './backing.js';
+import { SPICE_LABELS } from './spice.js';
 import { packScore, unpackScore, shareUrl, readShare, shareId } from './share.js';
 import { deleteBars, insertBars, keepBars, setChordAt, moveChord, withTempo, deleteSpecBars, insertSpecBars, repeatSpec } from './bars.js';
 import { cutSettings, spliceChannels } from './splice.js';
@@ -368,7 +369,14 @@ function setJamMode(on) {
 function jamTitle(spec) {
   if (isCompose(spec)) return `New song in ${jamScore(spec).key.name}`;
   const p = PROGRESSION_BY_ID[spec.progression];
-  return `${p.name} in ${jamScore(spec).key.name}`;
+  const spice = canSpice(spec) && spec.spice ? ` (${SPICE_LABELS[spec.spice].toLowerCase()})` : '';
+  return `${p.name}${spice} in ${jamScore(spec).key.name}`;
+}
+
+/** Fill a "Chords played by" menu. */
+function voiceOptions(sel, value) {
+  sel.innerHTML = Object.entries(VOICE_LABELS).map(([id, label]) => `<option value="${id}">${label}</option>`).join('');
+  sel.value = Object.hasOwn(VOICE_LABELS, value) ? value : 'auto';
 }
 
 const COMPOSE_KEY = 'riffscore.compose';
@@ -395,7 +403,8 @@ function askCompose(start = {}, { heading = 'Start from scratch', action = '' } 
   modeSel.onchange = names;
   beatsSel.onchange = () => feels(feelSel.value);
   modeSel.value = last.mode === 'minor' ? 'minor' : 'major';
-  beatsSel.value = String(last.beats === 3 ? 3 : 4);
+  beatsSel.value = String([3, 5].includes(last.beats) ? last.beats : 4);
+  voiceOptions($('cmp-voice'), last.voice);
   names();
   tonicSel.value = String(last.tonic ?? 0);
   feels(last.feel || 'pop');
@@ -416,6 +425,7 @@ function askCompose(start = {}, { heading = 'Start from scratch', action = '' } 
         mode: modeSel.value,
         beats: Number(beatsSel.value),
         feel: feelSel.value,
+        voice: $('cmp-voice').value,
         tonic: Number(tonicSel.value),
         tempo: Math.max(40, Math.min(240, Math.round(Number($('cmp-tempo').value)) || 100)),
         bars: Math.max(1, Math.min(128, Math.round(Number($('cmp-bars').value)) || 8)),
@@ -456,7 +466,14 @@ function askJam(start = {}) {
     progSel.innerHTML = PROGRESSIONS.filter((p) => p.style === style).map((p) => `<option value="${p.id}">${p.name}</option>`).join('');
     if (progId && PROGRESSION_BY_ID[progId]?.style === style) progSel.value = progId;
   };
+  const spiceShown = () => {
+    const jazz = PROGRESSION_BY_ID[progSel.value]?.style === 'jazz';
+    $('jam-spice-field').hidden = !jazz;
+    $('jam-spice-hint').hidden = !jazz || $('jam-spice').value === '0';
+  };
+  $('jam-spice').onchange = spiceShown;
   const describe = () => {
+    spiceShown();
     const p = PROGRESSION_BY_ID[progSel.value], tonic = Number(keySel.value);
     // Key names follow the progression's mode (A major / A minor), spelled the usual way.
     [...keySel.options].forEach((o) => { o.textContent = jamScore({ progression: p.id, tonic: Number(o.value), tempo: 100, bars: 1 }).key.name; });
@@ -481,6 +498,9 @@ function askJam(start = {}) {
   $('jam-bars').value = last.bars || defaultBars(prog);
   for (const k of ['drums', 'bass', 'chords']) $(`jam-${k}`).checked = last[k] !== false;
   $('jam-countin').checked = last.countIn !== false;
+  $('jam-beats').value = String([3, 5].includes(last.beats) ? last.beats : 4);
+  voiceOptions($('jam-voice'), last.voice);
+  $('jam-spice').value = String([1, 2].includes(last.spice) ? last.spice : 0);
   describe();
 
   return new Promise((resolve) => {
@@ -499,7 +519,10 @@ function askJam(start = {}) {
         bass: $('jam-bass').checked,
         chords: $('jam-chords').checked,
         countIn: $('jam-countin').checked,
-        seed: Math.floor(Math.random() * 1e9),
+        beats: Number($('jam-beats').value),
+        voice: $('jam-voice').value,
+        spice: p.style === 'jazz' ? Number($('jam-spice').value) : 0,
+        seed: start.seed ?? Math.floor(Math.random() * 1e9),
         edits: {},
       };
       if (!spec.drums && !spec.bass && !spec.chords) { toast('Pick at least one of drums, bass or chords.'); return; }
@@ -611,8 +634,8 @@ $('jam-change').addEventListener('click', async () => {
   }
   const spec = await askJam(cur);
   if (!spec) return;
-  // Same progression and key: keep hand-picked chords.
-  if (spec.progression === cur.progression && spec.tonic === cur.tonic) spec.edits = cur.edits || {};
+  // Same progression and key: keep hand-picked chords (moved to the new meter).
+  if (spec.progression === cur.progression && spec.tonic === cur.tonic) spec.edits = remapEdits(cur.edits || {}, specBeats(cur), specBeats(spec));
   makeJam(spec, { keep: true });
 });
 $('jam-another').addEventListener('click', () => {
@@ -1109,7 +1132,7 @@ function drawScore() {
   const sc = state.score;
   if (!sc || state.view !== 'score') return;
   $('sheet-meta').textContent = sc.jam
-    ? `♩ = ${sc.tempo} · ${sc.beatsPerBar}/4 · ${sc.key.name} · ${FEEL_LABELS[sc.jam.feel] || 'backing track'} · ${sc.measures} bars`
+    ? `♩ = ${sc.tempo} · ${sc.beatsPerBar}/4 · ${sc.key.name} · ${FEEL_LABELS[sc.jam.feel] || 'backing track'}${state.settings.jam && canSpice(state.settings.jam) && state.settings.jam.spice ? ` · ${SPICE_LABELS[state.settings.jam.spice]}` : ''} · ${sc.measures} bars`
     : `♩ = ${sc.tempo} · ${sc.beatsPerBar}/4 · ${sc.key.name} · ${INSTRUMENTS[sc.instrument].label}${(sc.parts || []).map((p) => ` + ${p.label}`).join('')} · ${sc.measures} bars`;
   const width = printing ? 760 : Math.max(320, Math.min(940, $('sheet').clientWidth - 16));
   $('score').innerHTML = renderScore(sc, {
@@ -1731,7 +1754,7 @@ async function backingFromScore() {
   const sc = state.score;
   if (!sc || state.settings.jam) return;
   const M = sc.beatsPerBar, fifths = sc.key.fifths;
-  if (M !== 3 && M !== 4) { toast('Backing tracks are in 3/4 or 4/4. Change the time signature first.', 4500); return; }
+  if (!METERS.includes(M)) { toast('Backing tracks are in 3/4, 4/4 or 5/4. Change the time signature first.', 4500); return; }
   if (!sc.chords.some((c) => c.root >= 0)) { toast('There are no chords to play yet: add some with ✎ Edit chords first.', 4500); return; }
   audioContext(); // start audio during the tap (iOS)
   const edits = {};
@@ -1883,8 +1906,11 @@ function cleanSpec(s) {
     progression, tonic: int(s.tonic, 0, 11, 0), tempo: int(s.tempo, 40, 240, 100), bars: int(s.bars, 1, 128, 8),
     drums: s.drums !== false, bass: s.bass !== false, chords: s.chords !== false, countIn: s.countIn !== false,
     seed: int(s.seed, 0, 1e9, 1), edits,
+    beats: [3, 5].includes(s.beats) ? s.beats : 4,
+    voice: typeof s.voice === 'string' && Object.hasOwn(VOICE_LABELS, s.voice) ? s.voice : 'auto',
+    spice: int(s.spice, 0, 2, 0),
   };
-  if (!progression) Object.assign(spec, { mode: s.mode === 'minor' ? 'minor' : 'major', beats: s.beats === 3 ? 3 : 4, feel: typeof s.feel === 'string' && Object.hasOwn(FEELS, s.feel) ? s.feel : 'pop' });
+  if (!progression) Object.assign(spec, { mode: s.mode === 'minor' ? 'minor' : 'major', feel: typeof s.feel === 'string' && Object.hasOwn(FEELS, s.feel) ? s.feel : 'pop' });
   if (!spec.drums && !spec.bass && !spec.chords) spec.chords = true;
   return spec;
 }

@@ -1,8 +1,10 @@
 // Standard chord progressions to solo over, and the score for a backing track.
 // Progressions are written in Roman numerals relative to the key, one bar per
-// "|"; several chords in a bar share it equally.
+// "|"; several chords in a bar share it equally (or "ii7:2 V7:1 bII7:1" gives
+// each its beats).
 
 import { makeKey, mod12, parseChord, pcName, chordName, LETTERS, PC_SHARP } from './theory.js';
+import { spiceChords } from './spice.js';
 
 export const STYLES = {
   pop: { label: 'Pop' },
@@ -84,18 +86,44 @@ export function parseRoman(token) {
   return { offset, quality };
 }
 
-/** The bars of a progression as [[{offset, quality}, …], …]. */
+/** The bars of a progression as [[{offset, quality[, beats]}, …], …]. */
 export function progressionBars(prog) {
-  return prog.bars.split('|').map((bar) => bar.trim().split(/\s+/).map(parseRoman));
+  return prog.bars.split('|').map((bar) => bar.trim().split(/\s+/).map((tok) => {
+    const [num, beats] = tok.split(':');
+    const c = parseRoman(num);
+    return beats ? { ...c, beats: Number(beats) } : c;
+  }));
+}
+
+/**
+ * Beats for each chord of a bar: as written, or shared out in whole beats, the
+ * first chords taking any extra (two chords in 3/4: 2 + 1; in 5/4: 3 + 2).
+ */
+export function barLengths(bar, beats) {
+  if (bar.every((c) => c.beats > 0) && bar.reduce((a, c) => a + c.beats, 0) === beats) return bar.map((c) => c.beats);
+  const n = Math.min(bar.length, beats), base = Math.floor(beats / n), extra = beats % n;
+  return Array.from({ length: n }, (_, i) => base + (i < extra ? 1 : 0));
 }
 
 export const COUNT_IN_BARS = 1;
 
-// A blank page has no progression: just a key, a meter and a groove.
-export const COMPOSE_FEELS = {
+// Grooves for each time signature (see backing.js): the first is the default.
+export const METER_FEELS = {
   4: ['pop', 'rock', 'ballad', 'shuffle', 'slowblues', 'swing', 'funk', 'bossa', 'son', 'country'],
   3: ['waltz', 'jazzwaltz'],
+  5: ['five', 'jazzfive'],
 };
+export const METERS = [4, 3, 5];
+// A blank page has no progression: just a key, a meter and a groove.
+export const COMPOSE_FEELS = METER_FEELS;
+const SWUNG = new Set(['shuffle', 'slowblues', 'swing', 'jazzwaltz', 'jazzfive']);
+
+/** A 4/4 groove in another meter: its own if it has one, else the swung or straight one. */
+export function feelForMeter(feel, beats) {
+  const list = METER_FEELS[beats] || METER_FEELS[4];
+  if (list.includes(feel)) return feel;
+  return SWUNG.has(feel) ? list[list.length - 1] : list[0];
+}
 const BLANK_SCALES = { major: ['majpent', 'major'], minor: ['minpent', 'minor'] };
 
 /** The progression (or a stand-in for a blank page) a backing-track spec is built on. */
@@ -109,8 +137,18 @@ export function specProgression(spec) {
 /** Is this spec a blank page (composed chord by chord) rather than a standard progression? */
 export const isCompose = (spec) => !spec.progression;
 
-/** Beats in a bar for a spec (standard progressions are all in 4/4). */
-export const specBeats = (spec) => (isCompose(spec) && Number(spec.beats) === 3 ? 3 : 4);
+/** Beats in a bar for a spec: 4, 3 or 5. */
+export const specBeats = (spec) => ([3, 5].includes(Number(spec.beats)) ? Number(spec.beats) : 4);
+
+/** The groove a spec is played in: chosen (blank page) or the progression's own, fitted to the meter. */
+export function specFeel(spec) {
+  const beats = specBeats(spec);
+  if (isCompose(spec)) return (METER_FEELS[beats] || []).includes(spec.feel) ? spec.feel : METER_FEELS[beats][0];
+  return feelForMeter(specProgression(spec).feel, beats);
+}
+
+/** Can this spec be spiced up? (Jazz progressions.) */
+export const canSpice = (spec) => !isCompose(spec) && specProgression(spec).style === 'jazz';
 
 const sameChord = (a, b) => a.root === b.root && a.quality === b.quality && (a.bass ?? -1) === (b.bass ?? -1);
 
@@ -127,13 +165,19 @@ export function jamScore(spec) {
   const pattern = prog.bars ? progressionBars(prog) : [];
   const total = spec.bars * beats;
   // The progression's own chords, by the beat they start on.
-  const base = new Map();
+  let list = [];
   for (let b = 0; b < spec.bars; b++) {
     const bar = pattern.length ? pattern[b % pattern.length] : null;
-    if (!bar) { if (b === 0) base.set(0, { root: -1, quality: '' }); continue; }
-    const len = beats / bar.length;
-    bar.forEach((c, i) => base.set(b * beats + i * len, { root: mod12(key.tonic + c.offset), quality: c.quality }));
+    if (!bar) continue;
+    let at = b * beats;
+    barLengths(bar, beats).forEach((len, i) => {
+      list.push({ start: at, dur: len, root: mod12(key.tonic + bar[i].offset), quality: bar[i].quality });
+      at += len;
+    });
   }
+  if (spec.spice && canSpice(spec)) list = spiceChords(list, { level: Number(spec.spice), seed: spec.seed, beatsPerBar: beats });
+  const base = new Map(list.map((c) => [c.start, { root: c.root, quality: c.quality, ...(c.flat ? { flat: true } : {}) }]));
+  if (!list.length) base.set(0, { root: -1, quality: '' });
   const chords = [];
   for (let beat = 0; beat < total; beat++) {
     const edit = spec.edits && spec.edits[beat];
@@ -143,7 +187,7 @@ export function jamScore(spec) {
     if (!next) { if (last) last.dur += 1; continue; }
     // The same chord again is no change: it runs on as one (marked hand-picked if either was).
     if (last && sameChord(last, next)) { last.dur += 1; if (picked) last.edited = true; continue; }
-    chords.push({ start: beat, dur: 1, root: next.root, quality: next.quality, ...(next.bass != null ? { bass: next.bass } : {}), ...(picked ? { edited: true } : {}) });
+    chords.push({ start: beat, dur: 1, root: next.root, quality: next.quality, ...(next.bass != null ? { bass: next.bass } : {}), ...(next.flat ? { flat: true } : {}), ...(picked ? { edited: true } : {}) });
   }
   const spb = 60 / spec.tempo, lead = spec.countIn ? COUNT_IN_BARS * beats * spb : 0;
   return {
@@ -166,7 +210,7 @@ export function jamScore(spec) {
     instrument: 'piano',
     slashes: true,
     melodyEdited: false,
-    jam: { progression: prog, feel: spec.feel || prog.feel, lead, patternBars: pattern.length || 4 },
+    jam: { progression: prog, feel: specFeel(spec), lead, patternBars: pattern.length || 4, voice: spec.voice || 'auto' },
   };
 }
 

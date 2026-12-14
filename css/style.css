@@ -618,3 +618,4 @@ footer.about details { scroll-margin-top: 64px; }
   .jam-card-text span { display: none; }
   .tuner summary { padding: 11px 14px; }
 }
+@media (max-width: 520px) { .sheet-title { font-size: 1.3rem !important; } }

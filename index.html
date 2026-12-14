@@ -405,6 +405,8 @@
       <div class="chips" id="cp-roots"></div>
       <div class="cp-label">Type</div>
       <div class="chips" id="cp-quals"></div>
+      <div class="cp-label">Jazz <span class="cp-sub">sixths, 11ths and altered dominants</span></div>
+      <div class="chips" id="cp-quals-jazz"></div>
       <div class="cp-label">Bass note <span class="cp-sub">for a slash chord such as F/A</span></div>
       <div class="chips" id="cp-bass"></div>
       <div class="chips"><button type="button" class="chip" id="cp-nc">No chord</button></div>
@@ -465,7 +467,8 @@
           <li><b>✎ Edit chords</b> (any take): tap any beat on the score to put a chord there, including bars where no chord was found; the chord before it stops at that point. A chord name is only written where the chord starts, so a bar can look empty while the previous chord rings on; in this mode those carried-over chords are shown in grey.</li>
           <li><b>Drag a chord name</b> to another beat of any bar to move it (on a backing track, press <b>Update backing track</b> afterwards).</li>
           <li>On a recording, <b>Remove change</b> in the chord picker takes a chord off its beat so the one before it rings on.</li>
-          <li>Besides the usual types you can pick 9th and 13th chords (9, maj9, m9, 13, maj13, m13) and a <b>Bass note</b> for slash chords such as F/A; the bass line, MIDI and MusicXML follow it. These are set by hand: transcription doesn't guess them.</li>
+          <li>Besides the usual types you can pick 9th and 13th chords (9, maj9, m9, 13, maj13, m13) and a <b>Bass note</b> for slash chords such as F/A; the bass line, MIDI and MusicXML follow it.</li>
+          <li>The <b>Jazz</b> row has sixths (6, 6/9, m6), m11, maj7♯11, diminished 7th (°7) and altered dominants: 7♭9, 7♯9, 7♯11, 7♭5, 7♯5, 13♭9 and 7alt. These are set by hand: transcription doesn't guess them.</li>
         </ul>
       </details>
 
@@ -483,8 +486,11 @@
         <summary>Play along and blank page</summary>
         <ul>
           <li><b>Play along:</b> <b>Make a backing track</b> picks a standard progression (pop, rock, blues, jazz, funk, latin, country) in any key, tempo and length, with drums, bass and chords, and suggests scales to solo with. It loops until you stop it.</li>
+          <li><b>Time:</b> play any progression in 4/4, 3/4 (as a waltz or jazz waltz) or 5/4 (felt as 3 + 2, straight or swung).</li>
+          <li><b>Chords played by:</b> piano, guitar or organ. <b>Style default</b> uses the style's own (guitar for rock, funk, bossa and country, piano for the rest). On jazz grooves the piano and organ play jazz voicings, with 9ths and 13ths, the root left to the bass.</li>
+          <li><b>Spice</b> (jazz progressions): <b>Spicy</b> plays richer chords (9ths, 11ths, 13ths, altered dominants) and sometimes walks into the next chord with a ii–V or a chord a half step above it. <b>Extra spicy</b> does more of that, with tritone substitutes (D♭7 for G7 going to C), up to three chords in a bar. Each track gets its own version; it stays the same when you change the key, tempo or instruments.</li>
           <li>Press <b>✎ Edit chords</b> and tap any beat to put a different chord there (a bar can hold several), then <b>Update backing track</b> once you're done; <b>Chords only</b> lets you hear your changes before that.</li>
-          <li><b>Blank page:</b> <b>Start from scratch</b> gives you empty bars in the key, time (4/4 or 3/4), groove and tempo you choose. Tap a beat on the score (or in the <b>Chords</b> chart) and pick a chord, then press <b>Update backing track</b> to hear it with the band. Each chord lasts until the next one.</li>
+          <li><b>Blank page:</b> <b>Start from scratch</b> gives you empty bars in the key, time (4/4, 3/4 or 5/4), groove, instrument and tempo you choose. Tap a beat on the score (or in the <b>Chords</b> chart) and pick a chord, then press <b>Update backing track</b> to hear it with the band. Each chord lasts until the next one.</li>
           <li>Both are saved in your Library like a recording.</li>
         </ul>
       </details>
@@ -573,8 +579,12 @@
         <label class="field">Key <select id="jam-key"></select></label>
         <label class="field">Tempo <span class="inline"><input type="number" id="jam-tempo" min="40" max="240" step="1"> BPM</span></label>
         <label class="field">Bars <input type="number" id="jam-bars" min="1" max="128" step="1"></label>
+        <label class="field">Time <select id="jam-beats"><option value="4">4/4</option><option value="3">3/4</option><option value="5">5/4</option></select></label>
+        <label class="field">Chords played by <select id="jam-voice"></select></label>
+        <label class="field" id="jam-spice-field">Spice <select id="jam-spice"><option value="0">Plain</option><option value="1">Spicy</option><option value="2">Extra spicy</option></select></label>
       </div>
       <p class="hint" id="jam-pattern"></p>
+      <p class="hint" id="jam-spice-hint" hidden>Spicy plays richer chords (9ths, 11ths, 13ths, altered dominants) and adds changes that walk into the next chord. Each track gets its own version.</p>
       <div class="jam-parts">
         <label class="check"><input type="checkbox" id="jam-drums" checked> Drums</label>
         <label class="check"><input type="checkbox" id="jam-bass" checked> Bass</label>
@@ -596,10 +606,11 @@
       <div class="jam-grid">
         <label class="field">Key <select id="cmp-tonic"></select></label>
         <label class="field">Mode <select id="cmp-mode"><option value="major">Major</option><option value="minor">Minor</option></select></label>
-        <label class="field">Time <select id="cmp-beats"><option value="4">4/4</option><option value="3">3/4</option></select></label>
+        <label class="field">Time <select id="cmp-beats"><option value="4">4/4</option><option value="3">3/4</option><option value="5">5/4</option></select></label>
         <label class="field">Groove <select id="cmp-feel"></select></label>
         <label class="field">Tempo <span class="inline"><input type="number" id="cmp-tempo" min="40" max="240" step="1"> BPM</span></label>
         <label class="field">Bars <input type="number" id="cmp-bars" min="1" max="128" step="1"></label>
+        <label class="field">Chords played by <select id="cmp-voice"></select></label>
       </div>
       <p class="hint">You start with empty bars. Tap a beat in the chord chart to add a chord; it lasts until the next one.</p>
       <div class="jam-parts">
