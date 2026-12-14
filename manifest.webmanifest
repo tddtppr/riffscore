@@ -1,7 +1,7 @@
 {
   "name": "Riff Score",
   "short_name": "Riff Score",
-  "description": "Record a riff and get the chords, sheet music and tabs. Jam along with backing tracks or write your own progressions.",
+  "description": "Record a riff and get the chords, sheet music and tabs. Play along with backing tracks or write your own progressions.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

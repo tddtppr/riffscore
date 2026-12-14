@@ -4,13 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Riff Score: record a riff, get chords, sheet music &amp; tabs (free)</title>
-  <meta name="description" content="Free music transcription in your browser: record a riff on guitar, piano, bass or voice and get the chords, sheet music and guitar tabs. Jam along with backing tracks or write your own chord progressions. Export MusicXML, MIDI and PDF.">
+  <meta name="description" content="Free music transcription in your browser: record a riff on guitar, piano, bass or voice and get the chords, sheet music and guitar tabs. Play along with backing tracks or write your own chord progressions. Export MusicXML, MIDI and PDF.">
   <link rel="canonical" href="https://riffscore.app/">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Riff Score">
   <meta property="og:url" content="https://riffscore.app/">
   <meta property="og:title" content="Riff Score: record a riff, get chords, sheet music &amp; tabs">
-  <meta property="og:description" content="Free, in your browser: transcribe what you play into chords, notation and tabs, or jam along with backing tracks.">
+  <meta property="og:description" content="Free, in your browser: transcribe what you play into chords, notation and tabs, or play along with backing tracks.">
   <meta property="og:image" content="https://riffscore.app/icons/og.png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
@@ -22,7 +22,7 @@
   "@type": "WebApplication",
   "name": "Riff Score",
   "url": "https://riffscore.app/",
-  "description": "Free music transcription in your browser: record a riff on guitar, piano, bass or voice and get the chords, sheet music and guitar tabs. Jam along with backing tracks or write your own chord progressions. Export MusicXML, MIDI and PDF.",
+  "description": "Free music transcription in your browser: record a riff on guitar, piano, bass or voice and get the chords, sheet music and guitar tabs. Play along with backing tracks or write your own chord progressions. Export MusicXML, MIDI and PDF.",
   "applicationCategory": "MultimediaApplication",
   "applicationSubCategory": "Music transcription",
   "operatingSystem": "Any (web browser)",
@@ -64,11 +64,20 @@
   <header class="top">
     <img class="logo" src="icons/logo-ink.svg" alt="Riff Score" width="128" height="30">
     <nav class="tabs" aria-label="Views">
-      <button data-view="record" class="active">Record</button>
-      <button data-view="score" id="tab-score" hidden>Score</button>
-      <button data-view="library">Library</button>
+      <button data-view="record" class="active"><svg class="tab-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="12" r="4.5" fill="currentColor"/></svg><span>Record</span></button>
+      <button data-view="score" id="tab-score" hidden><svg class="tab-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5l11-2v13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><ellipse cx="6.5" cy="18" rx="3" ry="2.3" fill="currentColor"/><ellipse cx="17.5" cy="16" rx="3" ry="2.3" fill="currentColor"/></svg><span>Score</span></button>
+      <button data-view="library"><svg class="tab-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4.5h4v15H4zM10 4.5h4v15h-4zM15.8 5.4l3.8-1.2 4 14.3-3.8 1.1z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" transform="translate(-1.5 0)"/></svg><span>Library</span></button>
     </nav>
-    <button class="icon-btn" id="help-btn" aria-label="Help" title="Help">?</button>
+    <div class="menu app-menu">
+      <button class="icon-btn" id="app-menu-btn" aria-label="Menu" title="Menu" aria-haspopup="true" aria-expanded="false"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="5" cy="12" r="1.9" fill="currentColor"/><circle cx="12" cy="12" r="1.9" fill="currentColor"/><circle cx="19" cy="12" r="1.9" fill="currentColor"/></svg></button>
+      <div class="menu-list" id="app-menu" role="menu" hidden>
+        <button type="button" role="menuitem" id="help-btn">Help</button>
+        <button type="button" role="menuitem" id="feedback-link">Send feedback</button>
+        <button type="button" role="menuitem" id="about-link">About Riff Score</button>
+        <a role="menuitem" href="privacy.html">Privacy</a>
+        <a role="menuitem" href="stats.html">Usage statistics</a>
+      </div>
+    </div>
   </header>
 
   <main>
@@ -97,18 +106,6 @@
         <canvas id="meter" width="320" height="10" aria-hidden="true"></canvas>
         <p class="rec-warn" id="rec-warn" role="status" hidden></p>
         <p class="file-open">or <label>open an audio file<input type="file" id="file-in" accept="audio/*" hidden></label></p>
-        <p class="hint">Single-note lines give the best melody. For strummed parts, the chord chart is the useful part.</p>
-      </div>
-
-      <div class="start-row no-print">
-        <div class="card jam-card">
-          <div class="jam-card-text"><b>Jam along</b><span>A backing track with a standard progression to solo over: pop, rock, blues, jazz, funk, latin, country.</span></div>
-          <button class="btn primary" id="jam-btn">Make a backing track</button>
-        </div>
-        <div class="card jam-card">
-          <div class="jam-card-text"><b>Blank page</b><span>Write your own changes: set the key, time and groove, then tap any beat to put a chord there.</span></div>
-          <button class="btn primary" id="compose-btn">Start from scratch</button>
-        </div>
       </div>
 
       <details class="card tuner no-print" id="tuner">
@@ -121,16 +118,18 @@
         </div>
       </details>
 
-      <section class="intro no-print" aria-labelledby="intro-title">
-        <h1 id="intro-title">Turn what you play into chords, sheet music and tabs</h1>
-        <p>Riff Score is a free music transcription app that runs in your browser. Play a riff on guitar, piano, bass or sing it, and it works out the tempo, time signature, key, chords and melody, then writes them out as a lead sheet you can play back, edit, print or export.</p>
-        <div class="intro-grid">
-          <div><h2>Transcribe a recording</h2><p>Chord symbols with guitar chord diagrams, the melody in standard notation, and guitar or bass tabs. Fix any note or chord by tapping it.</p></div>
-          <div><h2>Jam along</h2><p>Backing tracks with drums, bass and chords for standard progressions (12-bar blues, ii–V–I, I–V–vi–IV and more) in any key and tempo, with the scales to solo over them.</p></div>
-          <div><h2>Write your own changes</h2><p>Start from a blank page in 4/4 or 3/4, tap beats to place chords, and hear them with a band.</p></div>
-          <div><h2>Export and keep</h2><p>MusicXML for MuseScore, Finale, Sibelius or Dorico, MIDI for your DAW, PDF, JSON, and audio as WAV or MP3. Works offline, and your recordings stay on your device.</p></div>
+      <div class="start-row no-print">
+        <div class="card jam-card">
+          <div class="jam-card-text"><b>Play along</b><span>A backing track with a standard progression to solo over: pop, rock, blues, jazz, funk, latin, country.</span></div>
+          <button class="btn primary" id="jam-btn">Make a backing track</button>
         </div>
-      </section>
+        <div class="card jam-card">
+          <div class="jam-card-text"><b>Blank page</b><span>Write your own changes: set the key, time and groove, then tap any beat to put a chord there.</span></div>
+          <button class="btn primary" id="compose-btn">Start from scratch</button>
+        </div>
+      </div>
+
+
     </section>
 
     <!-- Score -->
@@ -293,7 +292,23 @@
     </section>
   </main>
 
-  <footer class="about">Riff Score runs entirely in your browser: recordings stay on your device unless you choose to send one with feedback. · <a href="privacy.html">Privacy</a> · <button class="link-btn" id="feedback-link" type="button">Send feedback</button> · Free &amp; open source (<a href="https://github.com/tddtppr/riffscore/blob/main/LICENSE">AGPL-3.0</a>) · <a href="https://github.com/tddtppr/riffscore" id="repo-link">Source on GitHub</a><a href="stats.html" id="stats-line" hidden></a></footer>
+  <footer class="about no-print">
+    <details id="about">
+      <summary>About Riff Score</summary>
+      <div class="intro">
+        <h1 id="intro-title">Turn what you play into chords, sheet music and tabs</h1>
+        <p>Riff Score is a free music transcription app that runs in your browser. Play a riff on guitar, piano, bass or sing it, and it works out the tempo, time signature, key, chords and melody, then writes them out as a lead sheet you can play back, edit, print or export.</p>
+        <div class="intro-grid">
+          <div><h2>Transcribe a recording</h2><p>Chord symbols with guitar chord diagrams, the melody in standard notation, and guitar or bass tabs. Fix any note or chord by tapping it.</p></div>
+          <div><h2>Play along</h2><p>Backing tracks with drums, bass and chords for standard progressions (12-bar blues, ii–V–I, I–V–vi–IV and more) in any key and tempo, with the scales to solo over them.</p></div>
+          <div><h2>Write your own changes</h2><p>Start from a blank page in 4/4 or 3/4, tap beats to place chords, and hear them with a band.</p></div>
+          <div><h2>Export and keep</h2><p>MusicXML for MuseScore, Finale, Sibelius or Dorico, MIDI for your DAW, PDF, JSON, and audio as WAV or MP3. Works offline, and your recordings stay on your device.</p></div>
+        </div>
+        <p class="about-line">Riff Score runs entirely in your browser: recordings stay on your device unless you choose to send one with feedback. · Free &amp; open source (<a href="https://github.com/tddtppr/riffscore/blob/main/LICENSE">AGPL-3.0</a>) · <a href="https://github.com/tddtppr/riffscore" id="repo-link">Source on GitHub</a><a href="stats.html" id="stats-line" hidden></a></p>
+      </div>
+    </details>
+    <a class="about-privacy" href="privacy.html">Privacy</a>
+  </footer>
 
   <!-- Transport (score view) -->
   <div class="transport no-print" id="transport" hidden>
@@ -404,47 +419,116 @@
   </dialog>
 
   <!-- Help -->
-  <dialog id="help-dlg" class="dlg help">
+  <dialog id="help-dlg" class="dlg help" aria-labelledby="help-title">
     <form method="dialog">
-      <h2>How to use Riff Score</h2>
-      <ol>
-        <li><b>Record</b> a riff (or open an audio file). Pick your instrument first; turn on the metronome if you want a locked tempo.</li>
-        <li>Riff Score guesses the <b>tempo, time signature, key, chords and melody</b> and shows a lead sheet.</li>
-        <li>Press <b>▶</b> to hear your <b>Recording</b> or the <b>Transcription</b>, and follow along on the score. Tap a bar to jump there; use <b>⟲ Loop</b> to repeat bars while you practise (recordings and backing tracks loop seamlessly, with no gap).</li>
-        <li>Fix things with <b>Tempo</b>, <b>Time</b> and <b>Adjust</b> (key, rhythm, chord spacing, bar lines). Tap a chord to change it.</li>
-        <li>After you tap <b>Record</b>, a short <b>countdown</b> (3, 2, 1) gives you time to get ready; start playing when it says <b>Play!</b> Bar 1 starts on your first note. Set the countdown under the Record button, or use the metronome's count-in.</li>
-        <li>The score starts at the bar of your first note or chord and ends at the bar of your last, so the pauses around them are left out. Change it with <b>Adjust → Start</b> and <b>Last bar</b>, or press <b>▦ Bars</b>, tap a bar (tap a second one for a range) and choose <b>✂ Delete</b> or <b>Keep only these</b>. Bars deleted from the middle can be <b>cut from the recording</b>: you get a new take with the audio cut at the bar lines, and your chords, bar 1 and any added melody stay in place. The original stays in your Library.</li>
-        <li><b>Make it a composition:</b> <b>Adjust → Make an editable copy</b> turns a transcription into a score you can change freely: delete or insert bars anywhere with <b>▦ Bars</b> (<b>＋ Before</b> / <b>＋ After</b> add empty bars), edit notes, put chords on any beat with <b>✎ Edit chords</b>, and change the tempo. The recording stays in your Library as it was. Deleting bars from the middle of a recording offers this too.</li>
-        <li><b>Arrange, then record over it:</b> tidy up a recording (set bar 1, cut bars, move chords), then either record a melody over the recording itself with <b>🎤 Add melody</b>, or press <b>🥁 Backing track</b> to turn its chords, tempo and bars into a backing track with drums and bass on a steady beat. That's a new take you can record over like any backing track; the recording stays as it is. Backing tracks are in 3/4 or 4/4, and repeat signs aren't played.</li>
-        <li><b>✎ Edit chords</b> (any take): tap any beat on the score to put a chord there, including bars where no chord was found; the chord before it stops at that point. A chord name is only written where the chord starts, so a bar can look empty while the previous chord rings on; in this mode those carried-over chords are shown in grey. You can also <b>drag a chord name</b> to another beat of any bar to move it (on a backing track, press <b>Update backing track</b> afterwards). On a recording, <b>Remove change</b> in the chord picker takes a chord off its beat so the one before it rings on.</li>
-        <li><b>Chords:</b> besides the usual types you can pick 9th and 13th chords (9, maj9, m9, 13, maj13, m13) and a <b>Bass note</b> for slash chords such as F/A; the bass line, MIDI and MusicXML follow it. These are set by hand: transcription doesn't guess them.</li>
-        <li><b>⟲ Loop</b> repeats a bar while you practise: tap bars or type them, or loop the <b>Whole piece</b>. <b>Add repeat</b> puts repeat signs around the looped bars in the score; set how many times in <b>Adjust → Repeats</b>.</li>
-        <li><b>Jam along:</b> <b>Make a backing track</b> picks a standard progression (pop, rock, blues, jazz, funk, latin, country) in any key, tempo and length, with drums, bass and chords, and suggests scales to solo with. It loops until you stop it. Press <b>✎ Edit chords</b> and tap any beat on the score to put a different chord there (a bar can hold several), then <b>Update backing track</b> once you're done; <b>Chords only</b> lets you hear your changes before that. It's saved in your Library like a recording.</li>
-        <li><b>Blank page:</b> <b>Start from scratch</b> gives you empty bars in the key, time (4/4 or 3/4), groove and tempo you choose. Tap a beat on the score (or in the <b>Chords</b> chart) and pick a chord: the ones that belong to the key come first. Press <b>Update backing track</b> to hear them with the band. Each chord lasts until the next one, and the backing track follows.</li>
-        <li><b>Add a melody:</b> on a backing track or blank page, press <b>🎤 Add melody</b> and play or sing over it. <b>Use headphones</b>: through speakers the microphone hears the track too. After a one-bar count-in the track plays while you record; your notes are written into the score over its chords. With <b>Keep going round</b> on, the track loops for as long as you play, and every extra pass is added to the song when you press Stop (a pass you'd only just started doesn't count). <b>Hear</b> plays both together, the track alone or your melody alone. If the notes sit a little early or late (Bluetooth headphones add a delay), move them with <b>Timing</b> ◀ ▶; <b>Auto</b> lines them up with the beat again. Fix wrong notes with <b>✎ Edit notes</b>, and turn on <b>Tabs</b> for guitar or bass. Changing the key, chords or groove keeps your melody; changing the tempo, length, meter or count-in keeps it as written notes only. Sharing sends your melody as notes, never the recording. <b>Export → Audio</b> (WAV) or <b>Audio (MP3)</b> gives you the track and your melody mixed into one file.</li>
-        <li><b>Add a melody over a recording (experimental):</b> on one of your recordings (a chord progression on guitar, say), press <b>🎤 Add melody</b>, choose what you'll play, and <b>use headphones</b> so the microphone hears only you. After a one-bar count-in, your recording plays from bar 1 while you play the melody over it. The melody gets a staff of its own under the score, in its instrument's clef. Your original recording is never changed: the melody is saved alongside it. Its notes follow the beat found in your recording, so this works best on recordings made with the metronome on. Otherwise check the tempo and bar lines (Adjust): when you change them, the melody is fitted again. <b>Hear</b>, <b>Timing</b> and <b>Export → Audio</b> work as they do on a backing track, and MIDI and MusicXML exports include the new staff. For now its notes can't be edited. Sharing or making an editable copy keeps it as written notes, played with built-in sounds; your recording of it stays on your device.</li>
-        <li><b>Share:</b> <b>Share</b> gives you a link to the score (chords, melody, any melody you added on its own staff, title) or, for a backing track, the recipe for the same track. Everything is inside the link, so nothing is uploaded. Whoever opens it gets a copy in their Library; a shared transcription plays with built-in sounds because the recording stays with you.</li>
-        <li><b>Tabs:</b> under <b>Adjust</b>, tick <b>Tabs under the melody</b> to add guitar tablature (bass tab for bass takes). Frets are chosen to keep your hand in one place; tabs print and go into the MusicXML export.</li>
-        <li>Open the <b>Tuner</b> under the Record button to tune up first. It only listens while it's open.</li>
-        <li>Press <b>✎ Edit notes</b> to fix the melody: drag a note up/down or sideways, drag a note length from the palette onto the staff (or tap the staff) to add one, and use ♯ ♭, dot, delete and undo.</li>
-        <li>Found a bug, or have an idea? Use <b>Send feedback</b> (below, or at the bottom of the page). For a bad transcription, attach the take so it can be checked.</li>
-        <li>Curious how many people use Riff Score? The <a href="stats.html">public statistics</a> show anonymous daily totals. You can switch counting off there.</li>
-        <li><b>Back up</b> your library from the Library tab (one .zip file), and restore it on another device.</li>
-        <li><b>Export</b> as PDF, MusicXML (MuseScore, Sibelius, Finale, Dorico, Guitar Pro), MIDI, JSON or <b>Audio</b>: WAV, or <b>MP3</b> at Standard (128 kbps), High (192) or Best (320) quality. A recording or backing track with your melody comes out mixed into one file. MP3s are made on your device. Everything is saved to your <b>Library</b> automatically: there's no Save button. A share link is a snapshot, so share again after making changes.</li>
-      </ol>
-      <h3>Tips</h3>
-      <ul>
-        <li>Play close to the mic in a quiet room. Watch for the “too quiet / too loud” hints while recording.</li>
-        <li>Melody detection follows one note at a time: single-note lines work best.</li>
-        <li>If bar lines land in the wrong place (say, half a bar out), press <b>Adjust → ⌖ Set bar 1</b> and tap the beat where the song really starts: the whole recording is shown while you choose, and the bar lines, your chords and your note edits all move to match. <b>Bar lines ◀ ▶</b> moves them one beat at a time.</li>
-      </ul>
-      <h3>Troubleshooting</h3>
-      <ul>
-        <li><b>No sound on iPhone?</b> Turn off the silent switch: it mutes web audio.</li>
-        <li><b>Microphone blocked?</b> Allow microphone access for this site in your browser settings. Recording needs a secure (https) connection.</li>
-        <li><b>Recording with the metronome?</b> Use headphones so the clicks don't end up in the recording.</li>
-      </ul>
-      <p class="hint">Recordings stay on this device unless you send one with feedback. <a href="privacy.html">Privacy notice</a> · Riff Score is free and open source (AGPL-3.0).</p>
+      <div class="help-head">
+        <h2 id="help-title" tabindex="-1" autofocus>How to use Riff Score</h2>
+        <button value="close" class="icon-btn help-x" aria-label="Close help">✕</button>
+      </div>
+      <p class="hint help-lead">Tap a topic to open it.</p>
+
+      <details name="help" class="help-sec">
+        <summary>Recording</summary>
+        <ul>
+          <li><b>Record</b> a riff, or <b>open an audio file</b> under the button. Riff Score works out the <b>tempo, time signature, key, chords and melody</b> and shows a lead sheet.</li>
+          <li><b>Instrument:</b> pick it before you record. It sets the clef, the note range, the tuner's strings and whether tabs are guitar or bass.</li>
+          <li><b>Countdown:</b> after you tap Record, 3, 2, 1 gives you time to get ready; start playing when it says <b>Play!</b> Bar 1 starts on your first note.</li>
+          <li><b>Metronome:</b> turn it on for a locked tempo, and set the BPM and beats per bar. It plays a one-bar count-in instead of the countdown. Use headphones so the clicks don't end up in the recording.</li>
+          <li>The meter under the button shows your level; watch for the “too quiet / too loud” hints. Tap the button again to stop.</li>
+          <li>Everything is saved to your <b>Library</b> automatically: there's no Save button.</li>
+        </ul>
+      </details>
+
+      <details name="help" class="help-sec">
+        <summary>Playing and following the score</summary>
+        <ul>
+          <li>Press <b>▶</b> to hear your <b>Recording</b> or the <b>Transcription</b>, and follow along on the score. Tap a bar to jump there.</li>
+          <li><b>⟲ Loop</b> repeats bars while you practise: tap bars or type them, or loop the <b>Whole piece</b>. Recordings and backing tracks loop seamlessly. <b>Add repeat</b> puts repeat signs around the looped bars; set how many times in <b>Adjust → Repeats</b>.</li>
+          <li><b>Tabs:</b> under <b>Adjust</b>, tick <b>Tabs under the melody</b> for guitar tablature (bass tab for bass takes). Frets are chosen to keep your hand in one place; tabs print and go into the MusicXML export.</li>
+        </ul>
+      </details>
+
+      <details name="help" class="help-sec">
+        <summary>Fixing a transcription</summary>
+        <ul>
+          <li><b>Tempo</b> and <b>Time</b> change what was detected; <b>Adjust</b> has the key, rhythm, chord spacing and bar lines.</li>
+          <li>If bar lines land in the wrong place (say, half a bar out), press <b>Adjust → ⌖ Set bar 1</b> and tap the beat where the song really starts: the whole recording is shown while you choose, and the bar lines, your chords and your note edits all move to match. <b>Bar lines ◀ ▶</b> moves them one beat at a time.</li>
+          <li>Press <b>✎ Edit notes</b> to fix the melody: drag a note up/down or sideways, drag a note length from the palette onto the staff (or tap the staff) to add one, and use ♯ ♭, dot, delete and undo.</li>
+          <li><b>Make it a composition:</b> <b>Adjust → Make an editable copy</b> turns a transcription into a score you can change freely: delete or insert bars anywhere with <b>▦ Bars</b> (<b>＋ Before</b> / <b>＋ After</b> add empty bars), edit notes, put chords on any beat and change the tempo. The recording stays in your Library as it was.</li>
+        </ul>
+      </details>
+
+      <details name="help" class="help-sec">
+        <summary>Chords</summary>
+        <ul>
+          <li>Tap a chord to change it.</li>
+          <li><b>✎ Edit chords</b> (any take): tap any beat on the score to put a chord there, including bars where no chord was found; the chord before it stops at that point. A chord name is only written where the chord starts, so a bar can look empty while the previous chord rings on; in this mode those carried-over chords are shown in grey.</li>
+          <li><b>Drag a chord name</b> to another beat of any bar to move it (on a backing track, press <b>Update backing track</b> afterwards).</li>
+          <li>On a recording, <b>Remove change</b> in the chord picker takes a chord off its beat so the one before it rings on.</li>
+          <li>Besides the usual types you can pick 9th and 13th chords (9, maj9, m9, 13, maj13, m13) and a <b>Bass note</b> for slash chords such as F/A; the bass line, MIDI and MusicXML follow it. These are set by hand: transcription doesn't guess them.</li>
+        </ul>
+      </details>
+
+      <details name="help" class="help-sec">
+        <summary>Bars and arranging</summary>
+        <ul>
+          <li>The score starts at the bar of your first note or chord and ends at the bar of your last, so the pauses around them are left out. Change it with <b>Adjust → Start</b> and <b>Last bar</b>.</li>
+          <li>Press <b>▦ Bars</b>, tap a bar (tap a second one for a range) and choose <b>✂ Delete</b> or <b>Keep only these</b>.</li>
+          <li>Bars deleted from the middle of a recording can be <b>cut from the recording</b>: you get a new take with the audio cut at the bar lines, and your chords, bar 1 and any added melody stay in place. Or choose <b>Edit as a composition</b>. The original stays in your Library.</li>
+          <li><b>Arrange, then record over it:</b> tidy up a recording (set bar 1, cut bars, move chords), then either record a melody over the recording itself with <b>🎤 Add melody</b>, or press <b>🥁 Backing track</b> to turn its chords, tempo and bars into a backing track with drums and bass on a steady beat. That's a new take you can record over; the recording stays as it is. Backing tracks are in 3/4 or 4/4, and repeat signs aren't played.</li>
+        </ul>
+      </details>
+
+      <details name="help" class="help-sec">
+        <summary>Play along and blank page</summary>
+        <ul>
+          <li><b>Play along:</b> <b>Make a backing track</b> picks a standard progression (pop, rock, blues, jazz, funk, latin, country) in any key, tempo and length, with drums, bass and chords, and suggests scales to solo with. It loops until you stop it.</li>
+          <li>Press <b>✎ Edit chords</b> and tap any beat to put a different chord there (a bar can hold several), then <b>Update backing track</b> once you're done; <b>Chords only</b> lets you hear your changes before that.</li>
+          <li><b>Blank page:</b> <b>Start from scratch</b> gives you empty bars in the key, time (4/4 or 3/4), groove and tempo you choose. Tap a beat on the score (or in the <b>Chords</b> chart) and pick a chord, then press <b>Update backing track</b> to hear it with the band. Each chord lasts until the next one.</li>
+          <li>Both are saved in your Library like a recording.</li>
+        </ul>
+      </details>
+
+      <details name="help" class="help-sec">
+        <summary>Adding a melody</summary>
+        <ul>
+          <li>On a backing track or blank page, press <b>🎤 Add melody</b> and play or sing over it. <b>Use headphones</b>: through speakers the microphone hears the track too. After a one-bar count-in the track plays while you record; your notes are written into the score over its chords.</li>
+          <li><b>Keep going round:</b> the track loops for as long as you play, and every extra pass is added to the song when you press Stop (a pass you'd only just started doesn't count).</li>
+          <li><b>Hear</b> plays both together, the track alone or your melody alone. If the notes sit a little early or late (Bluetooth headphones add a delay), move them with <b>Timing</b> ◀ ▶; <b>Auto</b> lines them up with the beat again.</li>
+          <li>Fix wrong notes with <b>✎ Edit notes</b>, and turn on <b>Tabs</b> for guitar or bass. Changing the key, chords or groove keeps your melody; changing the tempo, length, meter or count-in keeps it as written notes only.</li>
+          <li><b>Over a recording (experimental):</b> on one of your recordings, press <b>🎤 Add melody</b>, choose what you'll play, and use headphones. Your recording plays from bar 1 while you play; the melody gets a staff of its own under the score. Your recording is never changed. Its notes follow the beat found in your recording, so this works best on recordings made with the metronome on. For now its notes can't be edited.</li>
+        </ul>
+      </details>
+
+      <details name="help" class="help-sec">
+        <summary>Share, export and backup</summary>
+        <ul>
+          <li><b>Share</b> gives you a link to the score (chords, melody, any added melody, title) or, for a backing track, the recipe for the same track. Everything is inside the link, so nothing is uploaded. Whoever opens it gets a copy in their Library; a shared transcription plays with built-in sounds because the recording stays with you. A link is a snapshot, so share again after making changes.</li>
+          <li><b>Export</b> as PDF, MusicXML (MuseScore, Sibelius, Finale, Dorico, Guitar Pro), MIDI, JSON or <b>Audio</b>: WAV, or <b>MP3</b> at Standard (128 kbps), High (192) or Best (320) quality. A take with an added melody comes out mixed into one file. MP3s are made on your device.</li>
+          <li><b>Back up</b> your library from the Library tab (one .zip file), and restore it on another device.</li>
+        </ul>
+      </details>
+
+      <details name="help" class="help-sec">
+        <summary>Tuner</summary>
+        <ul>
+          <li>Open the <b>Tuner</b> under the Record button and play one note at a time. The needle turns green when you're in tune; the open strings of your instrument are shown below.</li>
+          <li>It only listens while it's open, and closes when you leave the Record page.</li>
+        </ul>
+      </details>
+
+      <details name="help" class="help-sec">
+        <summary>Tips and troubleshooting</summary>
+        <ul>
+          <li>Play close to the mic in a quiet room.</li>
+          <li>Melody detection follows one note at a time: single-note lines work best. For strummed parts, the chord chart is the useful part.</li>
+          <li><b>No sound on iPhone?</b> Turn off the silent switch: it mutes web audio.</li>
+          <li><b>Microphone blocked?</b> Allow microphone access for this site in your browser settings. Recording needs a secure (https) connection.</li>
+          <li>Found a bug, or have an idea? Use <b>Send feedback</b> in the <b>⋯</b> menu. For a bad transcription, attach the take so it can be checked.</li>
+        </ul>
+      </details>
+
+      <p class="hint">Recordings stay on this device unless you send one with feedback. <a href="privacy.html">Privacy notice</a> · <a href="stats.html">Public statistics</a> · Riff Score is free and open source (AGPL-3.0).</p>
       <div class="dlg-actions"><button type="button" class="btn" id="help-feedback">Send feedback</button><span class="spacer"></span><button value="close" class="btn primary">Got it</button></div>
     </form>
   </dialog>
@@ -468,6 +552,7 @@
       <details class="fb-details"><summary>Technical details that will be sent</summary><pre id="fb-diag"></pre></details>
       <p class="fb-notice fb-relay">Your message and the technical details are posted publicly as a GitHub issue, so the fix can be tracked. Your email and any recording stay private: the email is deleted once your feedback is dealt with (at the latest after 12 months), recordings after 90 days. See the <a href="privacy.html" target="_blank" rel="noopener">privacy notice</a>.</p>
       <p class="fb-notice fb-github" hidden>This opens a pre-filled issue on GitHub (you'll need a free GitHub account), where it's public. Don't include personal details. See the <a href="privacy.html" target="_blank" rel="noopener">privacy notice</a>.</p>
+      <p class="fb-notice fb-promise">Every message is read, but there's no guarantee that a particular problem will be fixed or a transcription improved, even with a recording attached.</p>
       <div id="fb-turnstile" class="fb-turnstile"></div>
       <p class="fb-status" id="fb-status" role="status"></p>
       <div class="dlg-actions">

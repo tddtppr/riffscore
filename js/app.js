@@ -78,7 +78,7 @@ const transport = new Transport({
 
 // Keep the page's bottom padding in step with the playback bar's height.
 new ResizeObserver(() => {
-  document.body.style.paddingBottom = $('transport').hidden ? '' : `${$('transport').offsetHeight + 16}px`;
+  document.body.style.paddingBottom = $('transport').hidden ? '' : `calc(${$('transport').offsetHeight + 16}px + var(--tabbar-h))`;
 }).observe($('transport'));
 
 const editor = new NoteEditor({
@@ -141,7 +141,39 @@ function busy(on, text = 'Analyzing…') {
   $('rec-btn').disabled = on;
 }
 
-$('help-btn').addEventListener('click', () => $('help-dlg').showModal());
+// The ⋯ menu in the header: Help, feedback, About, Privacy, statistics.
+function setAppMenu(open) {
+  $('app-menu').hidden = !open;
+  $('app-menu-btn').setAttribute('aria-expanded', open);
+}
+$('app-menu-btn').addEventListener('click', (e) => { e.stopPropagation(); setAppMenu($('app-menu').hidden); });
+$('app-menu').addEventListener('click', () => setAppMenu(false));
+document.addEventListener('click', (e) => { if (!e.target.closest('.app-menu')) setAppMenu(false); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') setAppMenu(false); });
+
+$('help-btn').addEventListener('click', () => {
+  $('help-dlg').querySelectorAll('details').forEach((d) => (d.open = false));
+  $('help-dlg').showModal();
+  $('help-dlg').scrollTop = 0;
+});
+// A tap outside the help box closes it.
+$('help-dlg').addEventListener('click', (e) => {
+  if (e.target !== $('help-dlg')) return;
+  const r = $('help-dlg').getBoundingClientRect();
+  if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) $('help-dlg').close();
+});
+// One topic open at a time (browsers without <details name> support too).
+$('help-dlg').addEventListener('toggle', (e) => {
+  const d = e.target;
+  if (!(d instanceof HTMLDetailsElement) || !d.open) return;
+  $('help-dlg').querySelectorAll('details').forEach((o) => { if (o !== d) o.open = false; });
+  $('help-dlg').scrollTop = d.offsetTop - $('help-dlg').querySelector('.help-head').offsetHeight;
+}, true);
+
+$('about-link').addEventListener('click', () => {
+  $('about').open = true;
+  $('about').scrollIntoView({ behavior: 'smooth', block: 'start' });
+});
 
 // ---------- Usage statistics (anonymous, public) ----------
 
@@ -315,7 +347,7 @@ $('file-in').addEventListener('change', (e) => {
   e.target.value = '';
 });
 
-// ---------- Jam along: backing tracks ----------
+// ---------- Play along: backing tracks ----------
 
 const JAM_KEY = 'riffscore.jam'; // last choices, so the dialog opens where you left it
 const jamLast = () => { try { return JSON.parse(localStorage.getItem(JAM_KEY)) || {}; } catch { return {}; } };

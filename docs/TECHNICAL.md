@@ -1,6 +1,6 @@
 # Riff Score technical manual
 
-This manual is for developers and AI agents who maintain Riff Score. It explains how the app is built, the data formats, the algorithms with their constants, and the project rules. For what the app does from a user's point of view, see the in-app Help (the `?` button) and [README.md](../README.md). For how to contribute, see [CONTRIBUTING.md](../CONTRIBUTING.md).
+This manual is for developers and AI agents who maintain Riff Score. It explains how the app is built, the data formats, the algorithms with their constants, and the project rules. For what the app does from a user's point of view, see the in-app Help (in the header's `⋯` menu) and [README.md](../README.md). For how to contribute, see [CONTRIBUTING.md](../CONTRIBUTING.md).
 
 The source is the final word. If this document and the code disagree, trust the code and fix the document in the same commit.
 
@@ -11,8 +11,8 @@ The source is the final word. If this document and the code disagree, trust the 
 Riff Score is a browser app with four main flows:
 
 1. **Record or open audio.** The app transcribes it into a lead sheet: a melody on one staff, chord symbols above it, and optional guitar or bass tab. You can play it back alongside the original audio, edit notes and chords, trim or insert bars, and export it.
-2. **Jam along.** Pick a standard chord progression in a key. The app renders a backing track (drums, bass, chords) to WAV and shows the chords as a score.
-3. **Blank page.** The same as Jam along, but with no progression: you set key, meter, tempo and groove, then pick chords bar by bar.
+2. **Play along.** Pick a standard chord progression in a key. The app renders a backing track (drums, bass, chords) to WAV and shows the chords as a score.
+3. **Blank page.** The same as Play along, but with no progression: you set key, meter, tempo and groove, then pick chords bar by bar.
 4. **Share by link.** A score or backing-track recipe is compressed into the URL fragment (`#share=…`). Nothing is uploaded.
 
 ### Design rules (do not break these)
@@ -800,9 +800,11 @@ All exports go through one handler in `app.js`, which pings `export`:
 
 ## 15. SEO
 
-- `index.html` has a canonical link, Open Graph and Twitter tags (`icons/og.png`, 1200×630) and JSON-LD `WebApplication`, plus a crawlable intro section (h1/h2).
+- `index.html` has a canonical link, Open Graph and Twitter tags (`icons/og.png`, 1200×630) and JSON-LD `WebApplication`, plus a crawlable intro (h1/h2). It sits in the footer's collapsed **About Riff Score** section (`#about`), which search engines still index.
 - `robots.txt` and `sitemap.xml` list the public pages. `privacy.html` and `stats.html` have canonical tags.
 - Search Console and Bing Webmaster verification are done by the maintainer outside the repo.
+
+**Page layout.** The header holds the logo, the view tabs (Record / Score / Library) and a `⋯` menu (`#app-menu`: Help, Send feedback, About Riff Score, Privacy, Usage statistics). Below 640 px the same `nav.tabs` becomes a fixed bottom tab bar with icons; its height is the CSS variable `--tabbar-h` (0 on wider screens), which the body padding, the playback bar (`#transport`, sits on top of it) and toasts add to. The Help dialog closes on a tap outside its box and keeps its title (with ✕) and buttons pinned while it scrolls.
 
 **Icon and logo.** The mark is a guitar-neck R whose leg is a strip of piano keys, running into an S drawn as a five-line staff (cream and coral on ink `#1d1b19`). `node tools/brand.mjs [dir]` writes `icons/icon.svg`, `logo.svg` (switches to cream in dark mode, for the README on GitHub) and `logo-ink.svg` (the fixed version the pages' headers use). It also writes the sources for the PNGs into `dir`: `icon-full.svg` (no rounded corners, for `icon-180/192/512.png`, since iOS and Android round them), `icon-maskable.svg` (mark at 62%, inside Android's safe circle) and `logo-light.svg`. Render each PNG at its exact size in a headless browser (`--screenshot --window-size=N,N`). `og.png` is the same at 1200×630: `logo-ink.svg`, the tagline and the icon on `#f6f4ef`. The words "iff" and "core" are outlines from Fraunces SemiBold (SIL Open Font License), kept in `tools/brand-glyphs.json`, so no font is loaded. After changing any of them, bump `CACHE` in `sw.js`. Earlier versions are kept in `docs/brand-archive/` (not used by the app).
 
@@ -845,7 +847,7 @@ Open `/bench/` (locally: `http://localhost:8771/bench/`; it is also deployed, bu
 | `overdub` | A melody recorded over a track (Add melody). The beat grid is known, but the audio comes in 0–150 ms late. | Notes; **Latency found** (within 25 ms) |
 | `overlay` | A melody recorded over one of your recordings (§9.4): chords alone are transcribed as usual, then a melody, 0–150 ms late, is fitted to the beats found in them. Notes are compared in seconds, so a bar offset isn't held against it. | Notes, tempo, meter; **Latency found** |
 
-Songs are rendered with the app's own `renderBacking` and samples, so they sound like Jam along. Transcription runs with `DEFAULT_OPTIONS`: everything automatic, as for a fresh recording.
+Songs are rendered with the app's own `renderBacking` and samples, so they sound like Play along. Transcription runs with `DEFAULT_OPTIONS`: everything automatic, as for a fresh recording.
 
 **Measures** (`bench/metrics.js`, pure and unit-tested). Everything is compared **in seconds**, through each score's `beatTimes`, so a wrong tempo or downbeat doesn't stop the rest from being scored.
 
@@ -889,7 +891,7 @@ Add a unit test for any pure logic you change.
 
 - **Style:** ES modules, 2-space indentation, single quotes, semicolons. Small pure functions where possible.
 - **Comments** explain *why*, not *what*.
-- **Explain UI in help text.** Every user-facing feature has an item in the Help dialog in `index.html`. Update it with the feature.
+- **Explain UI in help text.** Every user-facing feature has an item in the Help dialog in `index.html`. Update it with the feature. Help is grouped into topics (`<details name="help" class="help-sec">`), one open at a time; add the item to the topic it belongs to, or add a topic.
 - **Escaping:** use `textContent` for anything from a user or a link. If `innerHTML` is needed, escape with the local `esc` helpers.
 - **iOS audio:** call `audioContext()` synchronously in the tap handler before any `await`.
 - **Licence:** AGPL-3.0-only. New contributors accept `CLA.md`.
