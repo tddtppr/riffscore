@@ -1,4 +1,5 @@
-// Standard MIDI File (type 1) export: tempo map, melody track, chord track.
+// Standard MIDI File (type 1) export: tempo map, melody track, chord track,
+// and a track for each added part.
 
 import { QUALITY_BY_ID, INSTRUMENTS, mod12, hasBass } from './theory.js';
 import { playSegments } from './score.js';
@@ -82,6 +83,23 @@ export function toMidi(score, title = 'Untitled riff') {
     }
   }
 
-  const header = [0x4d, 0x54, 0x68, 0x64, 0, 0, 0, 6, 0, 1, 0, 3, (PPQ >> 8) & 255, PPQ & 255];
-  return new Uint8Array([...header, ...track(meta), ...track(mel), ...track(chd)]);
+  // Added parts: one track each, on channels 3, 4… (1 is the melody, 2 the chords).
+  const parts = (score.parts || []).slice(0, 13).map((p, k) => {
+    const ch = 2 + k, pi = INSTRUMENTS[p.instrument] || INSTRUMENTS.piano;
+    const ev = [
+      { tick: 0, order: 0, data: text(0x03, p.label || pi.label) },
+      { tick: 0, order: 0, data: [0xc0 | ch, pi.program] },
+    ];
+    for (const n of unroll(p.notes || [])) {
+      if (n.cont) continue;
+      const t0 = Math.round(n.start * PPQ), t1 = Math.round((n.start + n.dur) * PPQ) - 1;
+      ev.push({ tick: t0, order: 2, data: [0x90 | ch, n.midi, 90] });
+      ev.push({ tick: t1, order: 1, data: [0x80 | ch, n.midi, 0] });
+    }
+    return ev;
+  });
+
+  const n = 3 + parts.length;
+  const header = [0x4d, 0x54, 0x68, 0x64, 0, 0, 0, 6, 0, 1, (n >> 8) & 255, n & 255, (PPQ >> 8) & 255, PPQ & 255];
+  return new Uint8Array([...header, ...track(meta), ...track(mel), ...track(chd), ...parts.flatMap(track)]);
 }

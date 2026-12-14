@@ -1,5 +1,6 @@
 // Minimal SVG lead-sheet renderer: staff, clef, key/time signature,
-// chord symbols, melody notes (or rhythm slashes), rests, ties and barlines.
+// chord symbols, melody notes (or rhythm slashes), rests, ties and barlines,
+// plus a staff for each added part (a melody recorded over a recording).
 
 import { DIV, layoutMeasures } from './score.js';
 import { LETTERS, chordName, keyAlter, spell } from './theory.js';
@@ -18,6 +19,9 @@ const esc = (s) => String(s).replace(/[<>&"]/g, (c) => ({ '<': '&lt;', '>': '&gt
 /**
  * Render a score as SVG. Notes, slashes and chords carry data-s/data-e (beat range)
  * for playback highlighting; .mbox rects carry measure geometry for the playhead.
+ * `score.parts` (optional): [{notes, clef, transpose, label}] added parts, each drawn
+ * on its own staff under the melody (and its tab). Their notes are highlighted
+ * during playback but carry no data-i, so the note editor leaves them alone.
  */
 export function renderScore(score, { width = 800, measuresPerLine, diagrams = false, diagramScale, selected = null, tab = null, ringing = false } = {}) {
   const dk = diagramScale || (width >= 700 ? 1.35 : 1); // chord diagram scale
@@ -26,44 +30,58 @@ export function renderScore(score, { width = 800, measuresPerLine, diagrams = fa
   const measures = layoutMeasures(score);
   const mpl = measuresPerLine || Math.max(1, Math.min(6, Math.floor(width / 160)));
   const fifths = score.key.fifths;
-  const bassClef = score.clef === 'bass';
-  const refBottom = bassClef ? 18 : 30; // diatonic index of bottom staff line (G2 / E4)
-  const keyShift = bassClef ? -14 : 0;
-  const transpose = score.transpose || 0;
   const svg = [];
-  let pendingTie = null;
   const repeats = score.repeats || [];
   const repStart = new Set(repeats.map((r) => r.start));
   const repEnd = new Map(repeats.map((r) => [r.end, r.times]));
   const frets = tab && score.notes.length ? scoreTab(score, tab.strings) : null;
   const nStr = frets ? tab.strings.length : 0;
   const tabH = (nStr - 1) * TS;
-  const bar = (x, cls = 'bar') => `<line class="${cls}" x1="${x}" x2="${x}" y1="__ST__" y2="__SB__"/>`;
+
+  // Staves: the melody first, then any added parts. Each has its own clef, and its own tie in progress.
+  const staff = (clef, transpose) => ({
+    bass: clef === 'bass',
+    refBottom: clef === 'bass' ? 18 : 30, // diatonic index of bottom staff line (G2 / E4)
+    keyShift: clef === 'bass' ? -14 : 0,
+    transpose: transpose || 0,
+    tie: null,
+  });
+  const main = { ...staff(score.clef, score.transpose), main: true, measures };
+  const parts = (score.parts || []).map((p) => ({ ...staff(p.clef, p.transpose), label: p.label || '', measures: layoutMeasures({ ...score, notes: p.notes || [] }) }));
 
   const lines = [];
-  for (let i = 0; i < measures.length; i += mpl) lines.push(measures.slice(i, i + mpl));
+  for (let i = 0; i < measures.length; i += mpl) lines.push(measures.slice(i, i + mpl).map((m) => m.index));
 
-  // Vertical extent of each note relative to the staff top (for spacing chords and systems).
-  const relY = (d) => 4 * SP - ((d - refBottom) * SP) / 2;
-  const noteExtent = (ev) => {
-    const p = spell(ev.midi + transpose, fifths);
+  // Vertical extent of each note relative to its staff top (for spacing chords and systems).
+  const relY = (v, d) => 4 * SP - ((d - v.refBottom) * SP) / 2;
+  const noteExtent = (v, ev) => {
+    const p = spell(ev.midi + v.transpose, fifths);
     const d = 7 * p.octave + LETTERS.indexOf(p.step);
-    const y = relY(d), down = d >= refBottom + 4, stem = ev.type !== 'whole';
+    const y = relY(v, d), down = d >= v.refBottom + 4, stem = ev.type !== 'whole';
     return { top: down || !stem ? y - 5 : y - 3.4 * SP - 2, bottom: down && stem ? y + 3.4 * SP + 2 : y + 5 };
   };
+  /** Highest and lowest point of a staff's notes in these bars, relative to its top. */
+  const extent = (v, idx) => {
+    let top = 0, bottom = 4 * SP;
+    for (const i of idx) {
+      for (const ev of v.measures[i].events) {
+        if (ev.kind !== 'note') continue;
+        const e = noteExtent(v, ev);
+        top = Math.min(top, e.top); bottom = Math.max(bottom, e.bottom);
+      }
+    }
+    return { top, bottom };
+  };
+  const noteCount = (v, i) => v.measures[i].events.filter((e) => e.kind === 'note').length;
 
   let cursorY = 6;
-  lines.forEach((line, li) => {
+  lines.forEach((idx, li) => {
+    const line = idx.map((i) => measures[i]);
     // Pre-pass: where each bar's chord symbol goes, and how tall this system must be.
     const chordRel = [];
     let lineTop = -34, lineBottom = 4 * SP + 20;
     for (const m of line) {
-      let top = 0, bottom = 4 * SP;
-      for (const ev of m.events) {
-        if (ev.kind !== 'note') continue;
-        const e = noteExtent(ev);
-        top = Math.min(top, e.top); bottom = Math.max(bottom, e.bottom);
-      }
+      const { top, bottom } = extent(main, [m.index]);
       const cy = Math.min(-12, top - 8);
       chordRel.push(cy);
       const hasChord = m.chords.some((c) => c.root >= 0);
@@ -71,17 +89,25 @@ export function renderScore(score, { width = 800, measuresPerLine, diagrams = fa
       lineBottom = Math.max(lineBottom, bottom + 14);
     }
     const st = cursorY - lineTop;
+    main.st = st;
     // The tab staff sits under the notation; string 1 (highest) is the top line.
     const tt = frets ? st + lineBottom + 4 : 0;
     if (frets) lineBottom += tabH + 18;
     const tabY = (s) => tt + (nStr - 1 - s) * TS;
+    // Added parts, one staff each, below that.
+    for (const v of parts) {
+      const e = extent(v, idx);
+      v.st = st + lineBottom + 6 - Math.min(-14, e.top);
+      lineBottom = v.st - st + e.bottom + 14;
+    }
+    const staves = [main, ...parts];
+    const lastBottom = parts.length ? parts[parts.length - 1].st + 4 * SP : frets ? tt + tabH : st + 4 * SP;
     cursorY += lineBottom - lineTop + 4;
-    const yOf = (d) => st + relY(d);
     const ksW = Math.abs(fifths) * 8;
     const prefix = 30 + ksW + (li === 0 ? 20 : 0) + 6;
     const x0 = 4;
     // Busy measures get more room; a short last line keeps the normal measure width.
-    const weights = line.map((m) => 6 + m.events.filter((e) => e.kind === 'note').length);
+    const weights = line.map((m) => 6 + Math.max(...staves.map((v) => noteCount(v, m.index))));
     const avgW = weights.reduce((a, b) => a + b, 0) / weights.length;
     const slots = Math.max(line.length, li === lines.length - 1 && li > 0 ? line.length : mpl);
     const totalW = (width - x0 - 6 - prefix) * (line.length / slots);
@@ -89,34 +115,102 @@ export function renderScore(score, { width = 800, measuresPerLine, diagrams = fa
     const mxs = mws.map((_, j) => x0 + prefix + mws.slice(0, j).reduce((a, b) => a + b, 0));
     const xEnd = x0 + prefix + totalW;
 
-    for (let k = 0; k < 5; k++) svg.push(`<line class="staff" x1="${x0}" x2="${xEnd}" y1="${st + k * SP}" y2="${st + k * SP}"/>`);
-    svg.push(`<line class="bar" x1="${x0}" x2="${x0}" y1="${st}" y2="${st + 4 * SP}"/>`);
+    // Staff lines, clef, key and time signature of each staff.
+    for (const v of staves) {
+      const s = v.st;
+      for (let k = 0; k < 5; k++) svg.push(`<line class="staff" x1="${x0}" x2="${xEnd}" y1="${s + k * SP}" y2="${s + k * SP}"/>`);
+      if (v.bass) svg.push(`<text class="clef" x="${x0 + 4}" y="${s + 3 * SP + 1}" font-size="${4 * SP}">𝄢</text>`);
+      else svg.push(`<text class="clef" x="${x0 + 2}" y="${s + 3.5 * SP}" font-size="${5.75 * SP}">𝄞</text>`);
+      if (v.transpose === 12) svg.push(`<text class="clef8" x="${x0 + 12}" y="${s + 4 * SP + 14}">8</text>`);
+      const accs = fifths > 0 ? SHARP_POS.slice(0, fifths) : FLAT_POS.slice(0, -fifths);
+      accs.forEach((d, i) => {
+        svg.push(`<text class="acc" x="${x0 + 30 + i * 8}" y="${s + relY(v, d + v.keyShift) + 4}">${fifths > 0 ? '♯' : '♭'}</text>`);
+      });
+      if (li === 0) {
+        const tx = x0 + 30 + ksW + 8;
+        svg.push(`<text class="timesig" x="${tx}" y="${s + 2 * SP - 1}">${M}</text>`);
+        svg.push(`<text class="timesig" x="${tx}" y="${s + 4 * SP - 1}">4</text>`);
+        if (!v.main && v.label) svg.push(`<text class="part-name" x="${x0}" y="${s - 8}">${esc(v.label)}</text>`);
+      }
+    }
+    // One line joins the staves of a system at the left.
+    svg.push(`<line class="bar" x1="${x0}" x2="${x0}" y1="${st}" y2="${parts.length ? lastBottom : st + 4 * SP}"/>`);
     if (frets) {
       for (let k = 0; k < nStr; k++) svg.push(`<line class="tab-line" x1="${x0}" x2="${xEnd}" y1="${tt + k * TS}" y2="${tt + k * TS}"/>`);
-      svg.push(`<line class="bar" x1="${x0}" x2="${x0}" y1="${tt}" y2="${tt + tabH}"/>`);
+      if (!parts.length) svg.push(`<line class="bar" x1="${x0}" x2="${x0}" y1="${tt}" y2="${tt + tabH}"/>`);
       const lh = nStr > 4 ? 14 : 10, ly = tt + tabH / 2 - 1.5 * lh;
       ['T', 'A', 'B'].forEach((c, k) => svg.push(`<text class="tab-clef" x="${x0 + 12}" y="${ly + k * lh + lh * 0.75}" text-anchor="middle" font-size="${lh}">${c}</text>`));
     }
-
-    // Clef
-    if (bassClef) {
-      svg.push(`<text class="clef" x="${x0 + 4}" y="${st + 3 * SP + 1}" font-size="${4 * SP}">𝄢</text>`);
-    } else {
-      svg.push(`<text class="clef" x="${x0 + 2}" y="${st + 3.5 * SP}" font-size="${5.75 * SP}">𝄞</text>`);
-    }
-    if (transpose === 12) svg.push(`<text class="clef8" x="${x0 + 12}" y="${st + 4 * SP + 14}">8</text>`);
-
-    // Key signature
-    const accs = fifths > 0 ? SHARP_POS.slice(0, fifths) : FLAT_POS.slice(0, -fifths);
-    accs.forEach((d, i) => {
-      svg.push(`<text class="acc" x="${x0 + 30 + i * 8}" y="${yOf(d + keyShift) + 4}">${fifths > 0 ? '♯' : '♭'}</text>`);
-    });
-    if (li === 0) {
-      const tx = x0 + 30 + ksW + 8;
-      svg.push(`<text class="timesig" x="${tx}" y="${st + 2 * SP - 1}">${M}</text>`);
-      svg.push(`<text class="timesig" x="${tx}" y="${st + 4 * SP - 1}">4</text>`);
-    }
     svg.push(`<text class="mnum" x="${x0}" y="${st - 26}">${line[0].index + 1}</text>`);
+
+    /** The notes and rests of one staff in one bar. */
+    const drawVoice = (v, events, { mx, mw, xAt, beat0 }) => {
+      const s = v.st, yOf = (d) => s + relY(v, d);
+      const accState = {};
+      for (const ev of events) {
+        if (ev.kind === 'rest') {
+          const x = ev.measureRest ? mx + mw / 2 : xAt(ev.start);
+          svg.push(drawRest(ev, x, s));
+          continue;
+        }
+        const x = xAt(ev.start);
+        const p = spell(ev.midi + v.transpose, fifths);
+        const d = 7 * p.octave + LETTERS.indexOf(p.step);
+        const y = yOf(d);
+        const stateKey = p.step + p.octave;
+        const cur = stateKey in accState ? accState[stateKey] : keyAlter(p.step, fifths);
+        const accGlyph = !ev.tieStop && cur !== p.alter ? (p.alter === 1 ? '♯' : p.alter === -1 ? '♭' : '♮') : '';
+        accState[stateKey] = p.alter;
+        const span = `data-s="${beat0 + ev.start / DIV}" data-e="${beat0 + (ev.start + ev.dur) / DIV}"`;
+        svg.push(v.main
+          ? `<g class="n${ev.i === selected ? ' sel' : ''}" data-i="${ev.i}" ${span}><rect class="hit" x="${x - 11}" y="${y - 11}" width="22" height="22" rx="6"/>`
+          : `<g class="n pn" ${span}>`);
+
+        if (accGlyph) svg.push(`<text class="acc" x="${x - 14}" y="${y + 4}">${accGlyph}</text>`);
+        // Ledger lines
+        for (let ld = v.refBottom - 2; ld >= d; ld -= 2) svg.push(ledger(x, yOf(ld)));
+        for (let ld = v.refBottom + 10; ld <= d; ld += 2) svg.push(ledger(x, yOf(ld)));
+
+        const filled = ev.dur < 8;
+        const down = d >= v.refBottom + 4;
+        svg.push(`<ellipse class="${filled ? 'head' : 'head hollow'}" cx="${x}" cy="${y}" rx="4.6" ry="3.3" transform="rotate(-20 ${x} ${y})"/>`);
+        if (ev.type !== 'whole') {
+          const sx = down ? x - 4.1 : x + 4.1, sy2 = down ? y + 3.4 * SP : y - 3.4 * SP;
+          svg.push(`<line class="stem" x1="${sx}" y1="${y}" x2="${sx}" y2="${sy2}"/>`);
+          const flags = ev.type === 'eighth' ? 1 : ev.type === '16th' ? 2 : 0;
+          for (let f = 0; f < flags; f++) {
+            const fy = sy2 + (down ? -f * 6 : f * 6);
+            svg.push(down
+              ? `<path class="flag" d="M${sx} ${fy} c 1 -5 9 -6 7 -14"/>`
+              : `<path class="flag" d="M${sx} ${fy} c 1 5 9 6 7 14"/>`);
+          }
+        }
+        for (let k = 0; k < ev.dots; k++) {
+          const dy = (d - v.refBottom) % 2 === 0 ? y - SP / 2 : y;
+          svg.push(`<circle class="dot" cx="${x + 8 + k * 4}" cy="${dy}" r="1.5"/>`);
+        }
+        svg.push('</g>');
+        const fp = v.main && frets && !ev.tieStop && frets.get(ev.i);
+        if (fp) {
+          const ty = tabY(fp.string), label = String(fp.fret), w = label.length * 6 + 3;
+          svg.push(`<g class="n tab-n${ev.i === selected ? ' sel' : ''}" data-i="${ev.i}" ${span}>` +
+            `<rect class="tab-bg" x="${x - w / 2}" y="${ty - 5.5}" width="${w}" height="11"/>` +
+            `<text class="tab-fret" x="${x}" y="${ty + 4}" text-anchor="middle">${label}</text></g>`);
+        }
+        // Ties
+        const tieY = down ? y - 6 : y + 6, bend = down ? -5 : 5;
+        if (ev.tieStop && v.tie) {
+          if (v.tie.line === li) {
+            svg.push(tie(v.tie.x + 5, x - 5, v.tie.y, v.tie.bend));
+          } else {
+            svg.push(tie(v.tie.x + 5, v.tie.xEnd, v.tie.y, v.tie.bend));
+            svg.push(tie(x0 + prefix - 4, x - 5, tieY, bend));
+          }
+          v.tie = null;
+        }
+        if (ev.tieStart) v.tie = { x, y: tieY, bend, line: li, xEnd };
+      }
+    };
 
     let diagramRight = -Infinity;
     line.forEach((m, j) => {
@@ -124,9 +218,8 @@ export function renderScore(score, { width = 800, measuresPerLine, diagrams = fa
       // Repeat signs need a little room inside the bar.
       const padL = repStart.has(m.index) ? 18 : 12, padR = repEnd.has(m.index) ? 14 : 8;
       const xAt = (u) => mx + padL + (u / mu) * (mw - padL - padR);
-      const accState = {};
       const beat0 = m.index * M;
-      svg.push(`<rect class="mbox" data-m="${m.index}" data-x="${mx + padL}" data-w="${mw - padL - padR}" data-top="${st}" data-bottom="${frets ? tt + tabH : st + 4 * SP}" data-line="${li}" x="${mx}" y="${st - 24}" width="${mw}" height="${4 * SP + 40}"/>`);
+      svg.push(`<rect class="mbox" data-m="${m.index}" data-x="${mx + padL}" data-w="${mw - padL - padR}" data-top="${st}" data-bottom="${lastBottom}" data-line="${li}" x="${mx}" y="${st - 24}" width="${mw}" height="${4 * SP + 40}"/>`);
 
       // Chord symbols (with optional guitar diagrams)
       for (const c of m.chords) {
@@ -157,87 +250,33 @@ export function renderScore(score, { width = 800, measuresPerLine, diagrams = fa
           svg.push(`<g class="n" data-s="${beat0 + b}" data-e="${beat0 + b + 1}"><rect class="beat-hit" x="${hx}" y="${st - 4}" width="${hw}" height="${4 * SP + 8}" rx="4"/><line class="slash" x1="${x - 4}" y1="${y + 6}" x2="${x + 4}" y2="${y - 6}"/></g>`);
         }
       } else {
-        for (const ev of m.events) {
-          if (ev.kind === 'rest') {
-            const x = ev.measureRest ? mx + mw / 2 : xAt(ev.start);
-            svg.push(drawRest(ev, x, st));
-            continue;
-          }
-          const x = xAt(ev.start);
-          const p = spell(ev.midi + transpose, fifths);
-          const d = 7 * p.octave + LETTERS.indexOf(p.step);
-          const y = yOf(d);
-          const stateKey = p.step + p.octave;
-          const cur = stateKey in accState ? accState[stateKey] : keyAlter(p.step, fifths);
-          const accGlyph = !ev.tieStop && cur !== p.alter ? (p.alter === 1 ? '♯' : p.alter === -1 ? '♭' : '♮') : '';
-          accState[stateKey] = p.alter;
-          svg.push(`<g class="n${ev.i === selected ? ' sel' : ''}" data-i="${ev.i}" data-s="${beat0 + ev.start / DIV}" data-e="${beat0 + (ev.start + ev.dur) / DIV}">` +
-            `<rect class="hit" x="${x - 11}" y="${y - 11}" width="22" height="22" rx="6"/>`);
-
-          if (accGlyph) svg.push(`<text class="acc" x="${x - 14}" y="${y + 4}">${accGlyph}</text>`);
-          // Ledger lines
-          for (let ld = refBottom - 2; ld >= d; ld -= 2) svg.push(ledger(x, yOf(ld)));
-          for (let ld = refBottom + 10; ld <= d; ld += 2) svg.push(ledger(x, yOf(ld)));
-
-          const filled = ev.dur < 8;
-          const down = d >= refBottom + 4;
-          svg.push(`<ellipse class="${filled ? 'head' : 'head hollow'}" cx="${x}" cy="${y}" rx="4.6" ry="3.3" transform="rotate(-20 ${x} ${y})"/>`);
-          if (ev.type !== 'whole') {
-            const sx = down ? x - 4.1 : x + 4.1, sy2 = down ? y + 3.4 * SP : y - 3.4 * SP;
-            svg.push(`<line class="stem" x1="${sx}" y1="${y}" x2="${sx}" y2="${sy2}"/>`);
-            const flags = ev.type === 'eighth' ? 1 : ev.type === '16th' ? 2 : 0;
-            for (let f = 0; f < flags; f++) {
-              const fy = sy2 + (down ? -f * 6 : f * 6);
-              svg.push(down
-                ? `<path class="flag" d="M${sx} ${fy} c 1 -5 9 -6 7 -14"/>`
-                : `<path class="flag" d="M${sx} ${fy} c 1 5 9 6 7 14"/>`);
-            }
-          }
-          for (let k = 0; k < ev.dots; k++) {
-            const dy = (d - refBottom) % 2 === 0 ? y - SP / 2 : y;
-            svg.push(`<circle class="dot" cx="${x + 8 + k * 4}" cy="${dy}" r="1.5"/>`);
-          }
-          svg.push('</g>');
-          const fp = frets && !ev.tieStop && frets.get(ev.i);
-          if (fp) {
-            const ty = tabY(fp.string), label = String(fp.fret), w = label.length * 6 + 3;
-            svg.push(`<g class="n tab-n${ev.i === selected ? ' sel' : ''}" data-i="${ev.i}" data-s="${beat0 + ev.start / DIV}" data-e="${beat0 + (ev.start + ev.dur) / DIV}">` +
-              `<rect class="tab-bg" x="${x - w / 2}" y="${ty - 5.5}" width="${w}" height="11"/>` +
-              `<text class="tab-fret" x="${x}" y="${ty + 4}" text-anchor="middle">${label}</text></g>`);
-          }
-          // Ties
-          const tieY = down ? y - 6 : y + 6, bend = down ? -5 : 5;
-          if (ev.tieStop && pendingTie) {
-            if (pendingTie.line === li) {
-              svg.push(tie(pendingTie.x + 5, x - 5, pendingTie.y, pendingTie.bend));
-            } else {
-              svg.push(tie(pendingTie.x + 5, pendingTie.xEnd, pendingTie.y, pendingTie.bend));
-              svg.push(tie(x0 + prefix - 4, x - 5, tieY, bend));
-            }
-            pendingTie = null;
-          }
-          if (ev.tieStart) pendingTie = { x, y: tieY, bend, line: li, xEnd };
-        }
+        drawVoice(main, m.events, { mx, mw, xAt, beat0 });
       }
+      for (const v of parts) drawVoice(v, v.measures[m.index].events, { mx, mw, xAt, beat0 });
+
       const last = m.index === measures.length - 1;
       const bx = mx + mw;
       if (frets) {
         svg.push(`<line class="bar" x1="${bx}" x2="${bx}" y1="${tt}" y2="${tt + tabH}"/>`);
         if (last) svg.push(`<line class="bar final" x1="${bx - 1}" x2="${bx - 1}" y1="${tt}" y2="${tt + tabH}"/>`, `<line class="bar" x1="${bx - 4}" x2="${bx - 4}" y1="${tt}" y2="${tt + tabH}"/>`);
       }
-      const fill = (str) => str.replace('__ST__', st).replace('__SB__', st + 4 * SP);
-      const dots = (x) => `<circle class="rep-dot" cx="${x}" cy="${st + 1.5 * SP}" r="1.7"/><circle class="rep-dot" cx="${x}" cy="${st + 2.5 * SP}" r="1.7"/>`;
-      if (repStart.has(m.index)) {
-        svg.push(fill(bar(mx + 1.5, 'bar final')), fill(bar(mx + 5.5)), dots(mx + 10));
-      }
-      if (repEnd.has(m.index)) {
-        const times = repEnd.get(m.index);
-        svg.push(dots(bx - 10), fill(bar(bx - 5.5)), fill(bar(bx - 1.5, 'bar final')));
-        if (times > 2) svg.push(`<text class="rep-times" x="${bx - 2}" y="${st - 5}" text-anchor="end">×${times}</text>`);
-      } else if (last) {
-        svg.push(fill(bar(bx - 4)), fill(bar(bx - 1, 'bar final')));
-      } else if (!(repStart.has(m.index + 1) && j < line.length - 1)) {
-        svg.push(fill(bar(bx)));
+      // Bar lines and repeat signs, on every staff.
+      for (const v of staves) {
+        const s = v.st;
+        const bar = (x, cls = 'bar') => `<line class="${cls}" x1="${x}" x2="${x}" y1="${s}" y2="${s + 4 * SP}"/>`;
+        const dots = (x) => `<circle class="rep-dot" cx="${x}" cy="${s + 1.5 * SP}" r="1.7"/><circle class="rep-dot" cx="${x}" cy="${s + 2.5 * SP}" r="1.7"/>`;
+        if (repStart.has(m.index)) {
+          svg.push(bar(mx + 1.5, 'bar final'), bar(mx + 5.5), dots(mx + 10));
+        }
+        if (repEnd.has(m.index)) {
+          const times = repEnd.get(m.index);
+          svg.push(dots(bx - 10), bar(bx - 5.5), bar(bx - 1.5, 'bar final'));
+          if (times > 2 && v.main) svg.push(`<text class="rep-times" x="${bx - 2}" y="${s - 5}" text-anchor="end">×${times}</text>`);
+        } else if (last) {
+          svg.push(bar(bx - 4), bar(bx - 1, 'bar final'));
+        } else if (!(repStart.has(m.index + 1) && j < line.length - 1)) {
+          svg.push(bar(bx));
+        }
       }
     });
   });

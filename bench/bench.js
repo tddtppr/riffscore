@@ -93,10 +93,35 @@ async function runOverdub(c, t) {
   };
 }
 
+/**
+ * A melody over one of your recordings (experimental Add melody): the chords are
+ * transcribed as usual, and the melody, recorded separately and late, is fitted
+ * to the beats found in them. Its notes are scored on the audio's clock, so a
+ * score that starts a bar early or late isn't held against it.
+ */
+async function runOverlay(c, t) {
+  const rec = await renderCase({ ...c, melody: null });
+  const { score } = analyse(rec, { ...DEFAULT_OPTIONS, instrument: c.recInstrument, melody: false, chordEdits: {} });
+  const audio = await renderCase({ ...c, spec: null }); // the melody alone, on the same clock
+  const inst = INSTRUMENTS[c.instrument];
+  const F = extractFeatures(audio.samples, audio.sampleRate, { minF: inst.minF, maxF: inst.maxF });
+  const shift = alignMelody(F, score.beatTimes);
+  const notes = transcribeMelody(F, { beatTimes: score.beatTimes.map((x) => x + shift), grid: 2 });
+  return {
+    id: c.id, kind: c.kind, instrument: c.instrument,
+    chords: null, notes: noteScores(reference(c).notes, timeline({ ...score, notes, chords: [] }).notes),
+    tempo: tempoVerdict(c.tempo, score.tempo), refTempo: c.tempo, estTempo: score.tempo,
+    meter: score.beatsPerBar === c.beats, refMeter: c.beats, estMeter: score.beatsPerBar,
+    lag: c.lag, estLag: shift, alignOk: Math.abs(shift - c.lag) <= 0.025,
+    ms: Math.round(performance.now() - t),
+  };
+}
+
 /** Score one test song. */
 async function runCase(c) {
   const t = performance.now();
   if (c.kind === 'overdub') return runOverdub(c, t);
+  if (c.kind === 'overlay') return runOverlay(c, t);
   const audio = await renderCase(c);
   const { score } = analyse(audio, { ...DEFAULT_OPTIONS, instrument: c.instrument, chordEdits: {} });
   const ref = reference(c), est = timeline(score);

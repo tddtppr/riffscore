@@ -9,12 +9,15 @@
 //   lead    a melody over soft chords
 //   overdub a melody recorded over a backing track (Add melody): the beat grid
 //           is known, but the recording comes in late by an unknown latency
+//   overlay a melody recorded over one of your recordings (experimental Add
+//           melody): chords alone, then a melody fitted to the beats detected
+//           in them, late by an unknown latency
 
 import { PROGRESSIONS, progressionBars, keyChords, jamScore, COMPOSE_FEELS } from '../js/progressions.js';
 import { FEELS } from '../js/backing.js';
 import { makeKey, chordName, mod12 } from '../js/theory.js';
 
-export const KINDS = ['band', 'chords', 'melody', 'lead', 'overdub'];
+export const KINDS = ['band', 'chords', 'melody', 'lead', 'overdub', 'overlay'];
 
 /** Small seeded generator (mulberry32). */
 export function rng(seed) {
@@ -112,6 +115,14 @@ export function makeCases({ seed = 1, count = 10 } = {}) {
         const notes = melodyLine(rand, { tonic, mode, beats, bars, voice });
         const lag = Math.round(rand() * 150) / 1000; // unknown latency left after the browser's estimate
         out.push({ id, kind, instrument: voice, melody: { voice, notes }, lag, tempo, beats, bars, key: makeKey(tonic, mode).name });
+      } else if (kind === 'overlay') {
+        // A recording of chords (no drums or bass), then a melody played over it in the same key and meter.
+        const spec = progressionSpec(rand, { drums: false, bass: false });
+        const sc = jamScore(spec);
+        const voice = pick(rand, ['piano', 'voice', 'guitar']);
+        const notes = melodyLine(rand, { tonic: sc.key.tonic, mode: sc.key.mode, beats: sc.beatsPerBar, bars: spec.bars, voice });
+        const lag = Math.round(rand() * 150) / 1000;
+        out.push({ id, kind, instrument: voice, recInstrument: instrumentFor(spec), spec, melody: { voice, notes }, lag, tempo: spec.tempo, beats: sc.beatsPerBar, key: sc.key.name });
       } else {
         // lead: chords alone (no drums or bass), with a melody on top in the same key and meter
         const spec = progressionSpec(rand, { drums: false, bass: false });

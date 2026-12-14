@@ -129,6 +129,7 @@ Dependencies flow one way. `app.js` imports everything. The pure modules (`theor
   instrument,       // key of INSTRUMENTS
   slashes,          // true: draw rhythm slashes instead of a melody
   melodyEdited,     // notes came from settings.notes
+  parts?,           // recordings with an added melody (§9.4): [{instrument, label, clef, transpose, notes}], one staff each
   jam?,             // backing tracks only: {progression, feel, lead (s of count-in), patternBars}
   shared?,          // true for shared scores and compositions
 }
@@ -151,7 +152,7 @@ Database `riffscore`, version 1, object store `takes`, keyPath `id`.
   title,
   created, updated,   // ms since epoch
   audio,     // Blob: the recording, the rendered backing-track WAV, or a 1-sample WAV placeholder for shared scores/compositions
-  melodyAudio, // optional Blob (16-bit WAV, 32 kHz mono): a melody recorded over a backing track (§9.3)
+  melodyAudio, // optional Blob (16-bit WAV, 32 kHz mono): a melody recorded over a backing track (§9.3) or a recording (§9.4)
   settings,  // see 3.4
   summary,   // {tempo, key, meter: "4/4", bars} for the Library list
 }
@@ -182,13 +183,14 @@ The kind of a take is decided by its `settings`:
 | `chordRes` | Chord changes per `beat`, `half` bar or `bar`. |
 | `melody` | false = show slashes only. |
 | `key` | `'auto'`, or a key name from `ALL_KEYS`. |
-| `chordEdits` | `{ [beat]: "Am7" }`. A hand-picked chord starts at that beat and lasts until the next change. |
+| `chordEdits` | `{ [beat]: "Am7" }`. A hand-picked chord starts at that beat and lasts until the next change. `""` removes the chord change on that beat (the chord before rings on). |
 | `notes` | A hand-edited melody that replaces the detected one, or null. |
 | `endBar` | 0 = automatic end; otherwise the number of bars to keep. |
 | `startOffset` | Bars added (negative) or skipped (positive) relative to the automatic start. |
 | `repeats` | Repeat signs `[{start, end, times}]`. |
 | `anchor` | true = bar 1 starts on the first note. Takes saved before this existed load with `anchor: false`. |
 | `skip` | Seconds of countdown at the start to ignore. |
+| `overdub` | Optional: a melody added over the recording (experimental, §9.4). Same shape as on a backing track (§9.3). |
 
 ### 3.5 Jam spec (`settings.jam`)
 
@@ -314,6 +316,14 @@ For each frame:
 - The Start ◀ ▶ buttons in the Adjust panel use these values.
 - Trimming in Bars mode on a recording works by changing `startOffset` and `endBar` (§8.3).
 
+**Set bar 1 and Bar lines ◀ ▶** (`app.js` `rebar(t, ref, old)`) make a moment `t` of the recording the first beat of bar 1:
+1. `barShift += beat(t) mod M`, so a bar line falls on `t`;
+2. with `startOffset = 0`, the beat `t` lands on gives `startOffset = round(beat / M)`, so that bar becomes bar 1 (within the clamp above);
+3. a set `endBar` is recomputed so the last bar ends at the same time;
+4. `carryEdits` moves chord edits, edited notes and repeats to the same **times** (via `beatToTime`/`timeToBeat` in `score.js`), so they stay on the same music.
+- **Set bar 1** (Adjust, and the trim banner): `setBarOneMode(true)` shows the whole recording (`startOffset − startExtraBars`, `endBar` 9999, edits carried) without saving; a tap (`follower.beatNear`) calls `rebar` for that beat. Cancel restores the score. Any re-transcription ends the mode.
+- **Bar lines ◀ ▶** are `rebar` at beat −1 / +1 of the current score, so ▶ then ◀ returns exactly where it was. Detected chords can still differ in between, since chord segments follow the bar lines.
+
 ### 5.7 Melody
 
 1. **`extractNotes`**:
@@ -342,7 +352,11 @@ For each frame:
    - a silent segment can only be N.C.
 4. **`decodeChords`:** Viterbi decoding with a **change penalty of 0.08**.
 5. Equal neighbours are merged, and leading and trailing N.C. are stripped (the first chord extends back to beat 0).
-6. **`chordEdits`** are applied last. An edit at beat *b* **splits** whatever chord covers *b*, and the new chord runs until the next chord start. A slash chord's `bass` is kept.
+6. **`chordEdits`** are applied last, by `applyChordEdits(detected, edits, total)` in beat order:
+   - An edit at beat *b* **splits** whatever chord covers *b*, and the new chord runs until the next chord start. A slash chord's `bass` is kept.
+   - Where no chord covers *b* (before the first detected chord, after the last, in a gap; leading and trailing N.C. are dropped from detection), the new chord fills up to the next chord or the end of the score.
+   - `""` removes the chord change starting at *b*: the chord before it is extended over it. A **move** is `""` at the old beat plus the chord at the new one.
+   - Finally, neighbours that came out as the same chord (root, quality, bass) are merged, keeping the first one's marks.
 
 Extended and slash chords (9ths, 13ths, m7♭5, `/bass`) are never detected; they come only from edits (`detect: false`).
 
@@ -398,10 +412,13 @@ Guitar and bass are written an octave above where they sound, as is standard. No
 - Notes, with stems, flags (no beams), accidentals and ties, or rhythm slashes.
 - Repeat signs.
 - An optional **tab staff** (6 or 4 lines) labelled "TAB", with fret numbers from `scoreTab`.
+- One more staff per entry of `score.parts`, under the tab: its own clef (and `8` for transposing instruments), key and time signature, notes, rests, ties, bar lines and repeat signs, and its `label` in italics on the first line. One line at the left joins the staves of a system. Bars are as wide as the busiest staff needs.
 
 **DOM hooks other modules rely on** (keep these if you change the renderer)
 - `.n` (notes) and `.ch` (chords) carry `data-s` and `data-e`, their beat range, for highlighting.
 - Tab fret numbers carry `.n.tab-n` and `data-i`.
+- Notes on added-part staves carry `.n.pn` and `data-s`/`data-e` but **no `data-i`**: they light up in playback, and the note editor ignores them.
+- An `.mbox`'s `data-bottom` is the bottom of the lowest staff (tab or added part), so the playhead and the bar selection span the whole system.
 - `.mbox` rects, one per bar, carry `data-m`, `-x`, `-w`, `-top`, `-bottom` and `-line`, for the playhead, bar taps and selection.
 - In slash bars, `rect.beat-hit` (one per beat) gives a tap target for editing chords on that beat.
 - Chords get the classes `edited` (hand-picked) and `pending` (in an unapplied draft).
@@ -465,6 +482,7 @@ There is one bar for everything: play/pause, seek (in beats), a loop of bars (in
   - Slash chords put the bass note `bassPc` in the left hand.
   - Guitar voice uses the diagram shape, plus the slash bass under it.
 - **N.C.** (root < 0) plays nothing.
+- **Added parts** (`score.parts`) play along with the melody (the Melody switch covers them), each with `MELODY_VOICE` of its own instrument.
 
 ---
 
@@ -485,18 +503,18 @@ There is one bar for everything: play/pause, seek (in beats), a loop of bars (in
 
 The chord button (`chord-edit-btn`) works for every take kind. While it is on, chords and empty beats are tap targets, and the score is redrawn with `ringing` names.
 
-`pickChord({chord, fifths, edited, bar, where, keyChords, resetLabel})` opens the dialog. It contains:
+`pickChord({chord, fifths, edited, bar, where, keyChords, resetLabel, removable})` opens the dialog. It contains:
 - **key-chord chips**, the diatonic chords of the key; a double tap applies one;
 - root and quality;
 - a **Bass** row: Root, or any of the 12 notes, for a slash chord.
 
-It returns `{root, quality, bass?}`, `'reset'` (back to the detected or progression chord) or `null` (cancel).
+It returns `{root, quality, bass?}`, `'reset'` (back to the detected or progression chord), `'remove'` (**Remove change**, offered with `removable`: on recordings, when a chord starts on that beat) or `null` (cancel).
 
 What happens next depends on the take kind:
 
 | Kind | Handler | Effect |
 |---|---|---|
-| Recording | `editRecordingChord` | Writes `settings.chordEdits[beat] = name` and re-transcribes. Splits the detected chord at that beat. |
+| Recording | `editRecordingChord` | Writes `settings.chordEdits[beat] = name` (or `''` for Remove change) and re-transcribes. Splits the detected chord at that beat, or fills a stretch where none was detected. **Drag** a chord name (pointer events on `#score`, body class `rec-chords`) to another beat: `moveRecordingChord(from, to)` writes `''` at `from` and the chord at `to`. The click that ends a drag is ignored (`chordDragged`). |
 | Jam or blank page | `editJamChord` | Adds the edit to the **draft** (`settings.jamDraft`), with no audio re-render. |
 | Shared score or composition | `editCompositionChord` | `bars.setChordAt(score, beat, chord)` on the packed score, then saves. |
 
@@ -563,10 +581,11 @@ The result has no audio. You can edit notes and chords, change the tempo (`withT
 
 **What it is.** On a backing track or blank page, the user records a melody while the track plays, through headphones. The melody is written into the track's score. Only the notes are detected: the chords, tempo, meter and bar lines come from the track's spec, which is why this is much more accurate than a free recording. The benchmark kind `overdub` measures it (seed 1: note F 96 %, latency found in 9 of 10 songs).
 
-**Recording** (`audio.js` `recordOver(trackBlob, {clickBeats, spb, beatsPerBar, onLevel, onCount, onTick})`)
+**Recording** (`audio.js` `recordOver(trackBlob, {clickBeats, spb, beatsPerBar, loop, from, until, onLevel, onCount, onTick})`)
 - The track (decoded into an `AudioBuffer`) plays and the microphone is captured on the **same `AudioContext` clock**.
   - Capture uses the AudioWorklet `riffscore-capture`, which posts `{f: currentFrame, d: samples}`. `MediaRecorder` is not used, because it can't tell when it started. The fallback is a ScriptProcessor using `playbackTime`.
 - If the spec has no count-in, `clickBeats = beatsPerBar` clicks are played before the track; otherwise the track's own count-in bar is used.
+- `from` (default 0) is the track time that plays right after the clicks; `until`, if given, is where the track stops. Track time 0 is then at context time `trackStart = t0 + clicks − from`, so `start`, `end` and `onTick` stay in track time. (§9.4 uses them to start a recording at bar 1.)
 - **Latency** `L = outputLatency + baseLatency + track.getSettings().latency`, clamped to 0–0.5 s.
 - The result's **`start`** is the track time (s) at the recording's first sample: `start = firstFrame/sampleRate − trackStart − L`. So recording time τ corresponds to track time τ + start.
 - `onTick(trackTime)` reports what the user hears now (`currentTime − outputLatency − trackStart`), which drives the playhead.
@@ -613,6 +632,21 @@ The **effective start** is `start − shift + nudge`. The track's `beatTimes` mi
 - Changing the key, chords or groove keeps the recording (`melodyFits`: same tempo, bars, beats and count-in).
 - Changing any of those four keeps the melody as written notes only (`audio: false`; the recording is dropped), after asking.
 - **Bars mode is off** while a melody is attached, because the recording is tied to the track's bars.
+
+### 9.4 Add a melody over a recording (experimental)
+
+**What it is.** The same Add melody, on one of the user's own recordings (say, a chord progression strummed on guitar). The melody goes on a **staff of its own** under the recording's score, in its instrument's clef. The recording itself is **never changed**: the melody's audio is the take's `melodyAudio`, and `settings.overdub` describes it, exactly as on a backing track.
+
+**How it differs from §9.3**
+- The beat grid is the recording's **detected** `score.beatTimes` (on the recording's clock, which plays the part of the track's clock), not a known spec. So the result is only as good as the tempo and bar lines. The benchmark kind `overlay` measures it (seed 1): note F 40 % with everything automatic, because chords-only tempo detection is often wrong (8 of 10 songs); 83 % when the tempo and meter are known, as on a metronome recording (most songs 94–100 %; one is a half-beat out even then).
+- `startMelodyRecording` calls `recordOver` with `clickBeats = M` at the first bar's pace (`(beatTimes[M] − beatTimes[0]) / M`), `from = beatTimes[0]` (bar 1) and `until` = the end of the last bar + 0.3 s. No "keep going round".
+- `withPart(sc)` (from `analyze`, `retranscribe` and `applyMelody`) puts the notes in `sc.parts`, not `sc.notes`. Unless hand-edited (which isn't possible yet), they are **fitted again** to the current grid every time, `transcribeMelody(state.melodyF, {beatTimes: beatTimes − effectiveStart})`, so they follow changes to the tempo, meter, bar lines, start and end. Until `state.melodyF` is ready (it's analysed in the background after a take opens, `loadPartFeatures`), the saved `detected` notes are shown.
+- `runExtraction` queues its jobs, since the one worker answers one request at a time (the take's analysis and the melody's can overlap).
+- Bars mode stays on; a cut in the middle makes a composition, which (like sharing) leaves the added part out.
+
+**UI.** The button `#rec-melody-btn` ("🎤 Add melody", tagged *experimental*) shows only on recordings without one. The dialog is the same one, with the headphones notice, an extra note about the recording staying as it is, and no loop option. The melody card is the same, titled "Your melody (experimental)", with Hear: Both / Recording / Melody and Timing; no Tabs (those belong to the recording's melody). Export → Audio mixes recording and melody (`mixdown`); MIDI and MusicXML include the part.
+
+**Limits for now:** one added part; its notes can't be edited; sharing and compositions drop it.
 - **Share:** a jam payload gains `m: {i: instrument, n: [[midi, start, dur]]}`, which is validated with `unpackScore` against the spec's length. The recording is never shared.
 - **Backup:** `library.json` entries gain `melodyFile` and `melodyType`.
 - **Testing without a microphone:** headless Chromium/Brave with `--use-fake-ui-for-media-stream --use-fake-device-for-media-stream --use-file-for-fake-audio-capture=<wav>` needs `--no-sandbox`; otherwise the sandbox can't read the file and the "microphone" is silent.
@@ -675,9 +709,9 @@ All exports go through one handler in `app.js`, which pings `export`:
 | Format | How |
 |---|---|
 | PDF | `window.print()`. Print CSS hides the UI and leaves the score. |
-| MusicXML | `toMusicXML(score, title, {tab})`. `divisions = DIV`, harmony elements (with `<bass>` for slash chords), ties and repeats. With tab it adds a second TAB staff (`staff-tuning`, `<technical><string><fret>`, `<backup>`). |
-| MIDI | `toMidi(score, title)`: format 1, PPQ 480, tempo/meta track, melody track (instrument GM program), chord track (`chordVoicing`; slash bass added at `36 + bass`). |
-| Audio | The take's own audio (original format for recordings, WAV for backing tracks). For a track with a recorded melody: `mixdown()` renders track and melody together (OfflineAudioContext, 44.1 kHz stereo). The melody starts at its effective start; its gain is set so its RMS (over sound, not gaps) is 0.9 × the track's, clamped to 0.25–8. Then `finish()` levels and limits the mix, and the result is a WAV. Hidden for shared scores, which have no audio. |
+| MusicXML | `toMusicXML(score, title, {tab})`. `divisions = DIV`, harmony elements (with `<bass>` for slash chords), ties and repeats. With tab it adds a second TAB staff (`staff-tuning`, `<technical><string><fret>`, `<backup>`). Each added part (`score.parts`) becomes a part of its own (`P2`…), with its clef and transposition, ties and repeats. |
+| MIDI | `toMidi(score, title)`: format 1, PPQ 480, tempo/meta track, melody track (instrument GM program), chord track (`chordVoicing`; slash bass added at `36 + bass`), and one track per added part on channels 3, 4… |
+| Audio | The take's own audio (original format for recordings, WAV for backing tracks). For a track or recording with a recorded melody: `mixdown()` renders track and melody together (OfflineAudioContext, 44.1 kHz stereo). The melody starts at its effective start; its gain is set so its RMS (over sound, not gaps) is 0.9 × the track's, clamped to 0.25–8. Then `finish()` levels and limits the mix, and the result is a WAV. Hidden for shared scores, which have no audio. |
 
 ---
 
@@ -771,6 +805,7 @@ Open `/bench/` (locally: `http://localhost:8771/bench/`; it is also deployed, bu
 | `melody` | A single line (piano, guitar or choir sample), mostly steps with some leaps and rests. | Notes, tempo, meter, key |
 | `lead` | A melody with soft chords mixed 6 dB lower (RMS). | Chords and notes |
 | `overdub` | A melody recorded over a track (Add melody). The beat grid is known, but the audio comes in 0–150 ms late. | Notes; **Latency found** (within 25 ms) |
+| `overlay` | A melody recorded over one of your recordings (§9.4): chords alone are transcribed as usual, then a melody, 0–150 ms late, is fitted to the beats found in them. Notes are compared in seconds, so a bar offset isn't held against it. | Notes, tempo, meter; **Latency found** |
 
 Songs are rendered with the app's own `renderBacking` and samples, so they sound like Jam along. Transcription runs with `DEFAULT_OPTIONS`: everything automatic, as for a fresh recording.
 
@@ -838,6 +873,7 @@ Add a unit test for any pure logic you change.
 
 **Limitations**
 - **Add melody:** one melody per track for now. It assumes headphones, since nothing removes the track from the microphone signal.
+- **Add melody over a recording** (experimental): one part, not editable, left out of shares and compositions. It relies on the recording's detected beat, which is often wrong for chords alone without the metronome.
 - **Monophonic melody only:** chords played on the same instrument as the melody can confuse pitch tracking.
 - Chord detection covers triads and the common 7ths. 9ths, 13ths, m7♭5 and slash chords must be picked by hand.
 - **Meter:** only 3/4 and 4/4 are detected, and there is no mid-song meter or tempo change. Rubato playing without a metronome can drift.

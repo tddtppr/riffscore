@@ -20,7 +20,34 @@ function harmonyXml(chord, fifths, offset) {
   return x + '</harmony>';
 }
 
-/** `tab` (optional): {strings, names} to add a tablature staff under the melody. */
+/** A part's notes and rests in one measure (no chords, no tab). */
+function eventsXml(events, transpose, fifths) {
+  return events.map((ev) => {
+    if (ev.kind === 'rest') {
+      return `<note><rest${ev.measureRest ? ' measure="yes"' : ''}/><duration>${ev.dur}</duration><voice>1</voice>` +
+        (ev.measureRest ? '' : `<type>${ev.type}</type>${'<dot/>'.repeat(ev.dots)}`) + '</note>';
+    }
+    const p = spell(ev.midi + (transpose || 0), fifths);
+    let x = `<note><pitch><step>${p.step}</step>` + (p.alter ? `<alter>${p.alter}</alter>` : '') +
+      `<octave>${p.octave}</octave></pitch><duration>${ev.dur}</duration>`;
+    if (ev.tieStop) x += '<tie type="stop"/>';
+    if (ev.tieStart) x += '<tie type="start"/>';
+    x += `<voice>1</voice><type>${ev.type}</type>${'<dot/>'.repeat(ev.dots)}`;
+    if (ev.tieStop || ev.tieStart) {
+      x += '<notations>' + (ev.tieStop ? '<tied type="stop"/>' : '') + (ev.tieStart ? '<tied type="start"/>' : '') + '</notations>';
+    }
+    return x + '</note>';
+  }).join('\n');
+}
+
+const scorePart = (id, name, program, channel) => `<score-part id="${id}"><part-name>${esc(name)}</part-name>` +
+  `<score-instrument id="${id}-I1"><instrument-name>${esc(name)}</instrument-name></score-instrument>` +
+  `<midi-instrument id="${id}-I1"><midi-channel>${channel}</midi-channel><midi-program>${program + 1}</midi-program></midi-instrument></score-part>`;
+
+/**
+ * `tab` (optional): {strings, names} to add a tablature staff under the melody.
+ * Added parts (`score.parts`) follow as parts of their own.
+ */
 export function toMusicXML(score, title = 'Untitled riff', { tab = null } = {}) {
   const measures = layoutMeasures(score);
   const frets = tab && score.notes.length ? scoreTab(score, tab.strings) : null;
@@ -38,10 +65,12 @@ export function toMusicXML(score, title = 'Untitled riff', { tab = null } = {}) 
   out.push(`<work><work-title>${esc(title)}</work-title></work>`);
   out.push('<identification><encoding><software>Riff Score</software>' +
     `<encoding-date>${new Date().toISOString().slice(0, 10)}</encoding-date></encoding></identification>`);
-  out.push(`<part-list><score-part id="P1"><part-name>${esc(inst.label)}</part-name>` +
-    `<score-instrument id="P1-I1"><instrument-name>${esc(inst.label)}</instrument-name></score-instrument>` +
-    `<midi-instrument id="P1-I1"><midi-channel>1</midi-channel><midi-program>${inst.program + 1}</midi-program></midi-instrument>` +
-    '</score-part></part-list>');
+  const added = (score.parts || []).slice(0, 14);
+  out.push('<part-list>' + scorePart('P1', inst.label, inst.program, 1) +
+    added.map((p, k) => {
+      const pi = INSTRUMENTS[p.instrument] || INSTRUMENTS.piano;
+      return scorePart(`P${k + 2}`, p.label || pi.label, pi.program, k + 3); // channel 2: chords on playback
+    }).join('') + '</part-list>');
   out.push('<part id="P1">');
 
   for (const m of measures) {
@@ -121,6 +150,30 @@ export function toMusicXML(score, title = 'Untitled riff', { tab = null } = {}) 
     }
     out.push('</measure>');
   }
-  out.push('</part></score-partwise>');
+  out.push('</part>');
+
+  const rep = score.repeats || [];
+  added.forEach((p, k) => {
+    out.push(`<part id="P${k + 2}">`);
+    for (const m of layoutMeasures({ ...score, notes: p.notes || [] })) {
+      out.push(`<measure number="${m.index + 1}">`);
+      if (m.index === 0) {
+        out.push(`<attributes><divisions>${DIV}</divisions>` +
+          `<key><fifths>${fifths}</fifths><mode>${score.key.mode}</mode></key>` +
+          `<time><beats>${score.beatsPerBar}</beats><beat-type>4</beat-type></time>` +
+          `<clef>${p.clef === 'bass' ? '<sign>F</sign><line>4</line>' : '<sign>G</sign><line>2</line>'}</clef>` +
+          (p.transpose ? `<transpose><diatonic>0</diatonic><chromatic>0</chromatic><octave-change>${-Math.round(p.transpose / 12)}</octave-change></transpose>` : '') +
+          '</attributes>');
+      }
+      if (rep.some((r) => r.start === m.index)) out.push('<barline location="left"><bar-style>heavy-light</bar-style><repeat direction="forward"/></barline>');
+      out.push(eventsXml(m.events, p.transpose, fifths));
+      const repEnd = rep.find((r) => r.end === m.index);
+      if (repEnd) out.push(`<barline location="right"><bar-style>light-heavy</bar-style><repeat direction="backward"${repEnd.times > 2 ? ` times="${repEnd.times}"` : ''}/></barline>`);
+      else if (m.index === measures.length - 1) out.push('<barline location="right"><bar-style>light-heavy</bar-style></barline>');
+      out.push('</measure>');
+    }
+    out.push('</part>');
+  });
+  out.push('</score-partwise>');
   return out.join('\n');
 }

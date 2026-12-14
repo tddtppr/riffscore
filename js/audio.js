@@ -228,6 +228,8 @@ async function pcmRecorder(ac, src) {
  * `clickBeats` count-in clicks (every `spb` s) come before the track starts.
  * `loop` {start, end} (s of the track): go round that part until stopped, so a
  * melody can carry on for as many passes as the player likes.
+ * `from` (s of the track) is where it starts playing, right after the clicks (a
+ * recording's bar 1); `until` (s of the track) is where it stops, if given.
  * Resolves (once the track has started playing) to
  *   {stop(): Promise<result|null>, cancel(), ended: Promise, trackStart}
  * where result = {samples, sampleRate, start, end, latency}: `start` is the time
@@ -235,7 +237,7 @@ async function pcmRecorder(ac, src) {
  * `end` is the track time heard when Stop was pressed (counted on through loops).
  * onTick(trackTime) is called every animation frame with what you hear now.
  */
-export async function recordOver(track, { clickBeats = 0, spb = 0.5, beatsPerBar = 4, loop = null, onLevel, onCount, onTick } = {}) {
+export async function recordOver(track, { clickBeats = 0, spb = 0.5, beatsPerBar = 4, loop = null, from = 0, until = 0, onLevel, onCount, onTick } = {}) {
   const ac = audioContext();
   const buf = await ac.decodeAudioData(await track.arrayBuffer());
   const stream = await openMic();
@@ -278,12 +280,15 @@ export async function recordOver(track, { clickBeats = 0, spb = 0.5, beatsPerBar
     click(ac, t0 + i * spb, i % beatsPerBar === 0, out);
     if (onCount) setTimeout(() => onCount(clickBeats - i), Math.max(0, (t0 + i * spb - ac.currentTime) * 1000));
   }
-  const trackStart = t0 + clickBeats * spb;
+  // Context time of track time 0 (earlier than the first click when starting part-way in).
+  const trackStart = t0 + clickBeats * spb - from;
   const player = ac.createBufferSource();
   player.buffer = buf;
   if (loop) { player.loop = true; player.loopStart = loop.start; player.loopEnd = loop.end; }
   player.connect(out);
-  player.start(trackStart);
+  const at = Math.max(0, from); // a start before the recording's first sample: wait for it
+  if (until > at) player.start(trackStart + at, at, until - at);
+  else player.start(trackStart + at, at);
   const ended = new Promise((resolve) => { player.onended = resolve; });
 
   // What you hear lags what's scheduled by the output latency; what the mic
@@ -368,15 +373,16 @@ export async function decodeToMono(blob) {
  * @param {object} score
  * Chords are struck again every bar (so long chords don't fade away), with a
  * bass note on the root underneath unless `bass` is off or the take is a bass part.
+ * Added parts (`score.parts`) play with the melody, each in its own instrument's voice.
  * @param {{melody?:boolean, chords?:boolean, bass?:boolean, sound?:'samples'|'synth', from?:number, to?:number, onEnd?:()=>void, onFallback?:(err)=>void}} o
  */
 export async function playScore(score, { melody = true, chords = true, bass = true, sound = 'samples', from = 0, to = Infinity, onEnd, onFallback } = {}) {
   const ac = audioContext();
   const spb = 60 / score.tempo;
   const end = Math.min(to, score.measures * score.beatsPerBar);
-  const notes = melody
-    ? score.notes.filter((n) => n.start >= from && n.start < end).map((n) => ({ ...n, dur: Math.min(n.dur, end - n.start) }))
-    : [];
+  const inRange = (list) => list.filter((n) => n.start >= from && n.start < end).map((n) => ({ ...n, dur: Math.min(n.dur, end - n.start) }));
+  const notes = melody ? inRange(score.notes) : [];
+  const parts = melody ? (score.parts || []).map((p) => ({ voice: MELODY_VOICE[p.instrument] || 'piano', notes: inRange(p.notes || []) })) : [];
   const chordList = chords
     ? score.chords.filter((c) => c.root >= 0 && c.start + c.dur > from && c.start < end)
       .map((c) => ({ ...c, dur: Math.min(c.start + c.dur, end) - c.start }))
@@ -409,6 +415,7 @@ export async function playScore(score, { melody = true, chords = true, bass = tr
     try {
       await Promise.all([
         loadSamples(ac, melVoice, notes.map((n) => n.midi)),
+        ...parts.map((p) => loadSamples(ac, p.voice, p.notes.map((n) => n.midi))),
         loadSamples(ac, chdVoice, chordNotes.flat()),
         bassNotes.length ? loadSamples(ac, 'bass', bassNotes) : null,
       ]);
@@ -447,11 +454,17 @@ export async function playScore(score, { melody = true, chords = true, bass = tr
     if (useSamples) sample(melVoice, n.midi, n.start * spb, n.dur * spb * 0.95, 0.8);
     else synth(n.midi, n.start * spb, n.dur * spb * 0.95, 'triangle', 0.25);
   }
+  for (const p of parts) {
+    for (const n of p.notes) {
+      if (useSamples) sample(p.voice, n.midi, n.start * spb, n.dur * spb * 0.95, 0.8);
+      else synth(n.midi, n.start * spb, n.dur * spb * 0.95, 'square', 0.12);
+    }
+  }
   strikes.forEach((s, i) => {
     const strum = chdVoice === 'guitar' ? 0.014 : 0; // little downstroke for guitar
     const vn = chordNotes[i];
     // More notes: each softer, so the chord sits under the melody. Later strikes a bit softer.
-    const level = (notes.length ? 0.2 : 0.32) * Math.min(1, 4 / vn.length) * (s.first ? 1 : 0.8);
+    const level = (notes.length || parts.some((p) => p.notes.length) ? 0.2 : 0.32) * Math.min(1, 4 / vn.length) * (s.first ? 1 : 0.8);
     vn.forEach((p, k) => {
       const start = s.start * spb + k * strum, dur = (s.end - s.start) * spb * 0.98 - k * strum;
       if (useSamples) sample(chdVoice, p, start, dur, level);

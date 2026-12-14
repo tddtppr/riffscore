@@ -11,11 +11,12 @@ const QUALITY_LABEL = {
 
 /**
  * Open the picker. Resolves to {root, quality} to apply, 'reset' to restore the
- * detected chord, or null if cancelled.
+ * detected chord, 'remove' to take the chord change off this beat (only offered
+ * with `removable`), or null if cancelled.
  * keyChords: optional [{root, quality, numeral}] offered first, for quick picks.
  * where: label such as "Bar 3" or "Bar 3, beat 2". resetLabel: text of the reset button.
  */
-export function pickChord({ chord, fifths, edited, bar, where = '', keyChords = null, resetLabel = 'Use detected' }) {
+export function pickChord({ chord, fifths, edited, bar, where = '', keyChords = null, resetLabel = 'Use detected', removable = false }) {
   const dlg = $('chord-dlg');
   let root = chord.root >= 0 ? chord.root : 0;
   let quality = chord.root >= 0 ? chord.quality : '';
@@ -49,6 +50,7 @@ export function pickChord({ chord, fifths, edited, bar, where = '', keyChords = 
   nc.onclick = () => { noChord = true; update(); };
   $('cp-reset').hidden = !edited;
   $('cp-reset').textContent = resetLabel;
+  $('cp-remove').hidden = !removable;
   $('cp-bar').textContent = where || `Bar ${bar}`;
   const keyRow = $('cp-key');
   keyRow.innerHTML = '';
@@ -86,6 +88,7 @@ export function pickChord({ chord, fifths, edited, bar, where = '', keyChords = 
       const v = dlg.returnValue;
       if (v === 'ok') resolve(noChord ? { root: -1, quality: '' } : current());
       else if (v === 'reset') resolve('reset');
+      else if (v === 'remove') resolve('remove');
       else resolve(null);
     };
     dlg.returnValue = '';

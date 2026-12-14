@@ -94,3 +94,20 @@ export function playSegments(score) {
   push(pos, total);
   return segs;
 }
+
+/** Time (s in the audio) of beat `b`, from a score's beatTimes; extrapolated outside them. */
+export function beatToTime(bt, b, tempo = 120) {
+  if (!bt || bt.length < 2) return b * (60 / tempo);
+  const i = Math.max(0, Math.min(bt.length - 2, Math.floor(b)));
+  return bt[i] + (b - i) * (bt[i + 1] - bt[i]);
+}
+
+/** Beat at time `t` (s in the audio): the inverse of beatToTime. */
+export function timeToBeat(bt, t, tempo = 120) {
+  if (!bt || bt.length < 2) return t / (60 / tempo);
+  if (t < bt[0]) return (t - bt[0]) / (bt[1] - bt[0]);
+  let lo = 0, hi = bt.length - 1;
+  if (t >= bt[hi]) return hi + (t - bt[hi]) / (bt[hi] - bt[hi - 1]);
+  while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (bt[mid] <= t) lo = mid; else hi = mid; }
+  return lo + (t - bt[lo]) / (bt[lo + 1] - bt[lo]);
+}

@@ -108,6 +108,28 @@ export class ScoreFollower {
     return best ? { box: best, x, y } : null;
   }
 
+  /**
+   * Beat (whole beats) in the bar column under a screen point, taking the
+   * system nearest it vertically (so points above the staff, on the chord
+   * symbols, count too). Null if no bar is under it horizontally.
+   */
+  beatNear(clientX, clientY) {
+    if (!this.svg) return null;
+    const pt = this.svg.createSVGPoint();
+    pt.x = clientX; pt.y = clientY;
+    const { x, y } = pt.matrixTransform(this.svg.getScreenCTM().inverse());
+    let best = null, bestD = Infinity;
+    for (const b of this.boxes) {
+      if (x < b.x - 12 || x > b.x + b.w + 8) continue;
+      const bottom = b.bottom || b.top + 4 * SP;
+      const d = y < b.top - 70 ? b.top - 70 - y : y > bottom ? y - bottom : 0;
+      if (d < bestD) { bestD = d; best = b; }
+    }
+    if (!best || bestD > 60) return null;
+    const frac = Math.max(0, Math.min(0.999, (x - best.x) / best.w));
+    return best.m * this.M + Math.floor(frac * this.M);
+  }
+
   /** Bar index under a pointer event, or null. */
   barAt(evt) {
     const beat = this.beatAt(evt);

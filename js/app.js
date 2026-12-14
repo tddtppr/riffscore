@@ -6,6 +6,7 @@ import { transcribe, transcribeMelody, alignMelody, DEFAULT_OPTIONS } from './tr
 import { resample, median } from './dsp.js';
 import { extractFeatures } from './analysis.js';
 import { renderScore } from './render.js';
+import { beatToTime, timeToBeat } from './score.js';
 import { TAB_TUNINGS } from './tab.js';
 import { toMusicXML } from './musicxml.js';
 import { toMidi } from './midi.js';
@@ -40,7 +41,7 @@ const state = {
   score: null,
   recorder: null,
   view: 'record',
-  melodyBlob: null, // a melody recorded over a backing track (settings.overdub describes it)
+  melodyBlob: null, // a melody recorded over a backing track or (experimental) a recording; settings.overdub describes it
   melodyF: null, // its analysis features, kept for re-aligning
 };
 
@@ -90,7 +91,7 @@ const editor = new NoteEditor({
     if (state.settings.jam) { if (state.settings.overdub) { state.settings.overdub.notes = notes; applyMelody(); } return; }
     state.settings.notes = notes; retranscribe();
   },
-  onSound: (midi) => playNote(midi, { instrument: state.settings.overdub?.instrument || state.settings.instrument, sound: $('play-sound').value }),
+  onSound: (midi) => playNote(midi, { instrument: (state.settings.jam && state.settings.overdub?.instrument) || state.settings.instrument, sound: $('play-sound').value }),
   onChange: updatePalette,
 });
 
@@ -505,6 +506,7 @@ async function makeJam(spec, { keep = false, extend = false } = {}) {
 
 async function openJam(blob, { settings, id = null, created = 0, title = '', save = false, keepLoop = false, melodyBlob = null }) {
   await flushSave();
+  if (barOne) setBarOneMode(false);
   if (!keepLoop) setBarsMode(false); // the same take re-rendered keeps Bars mode on
   transport.halt();
   setEditing(false);
@@ -587,13 +589,18 @@ $('jam-another').addEventListener('click', () => {
   makeJam(spec, { keep: true });
 });
 
-// ---------- Add a melody: record over a backing track ----------
+// ---------- Add a melody: record over a backing track (or, experimental, a recording) ----------
 //
 // settings.overdub = {instrument, audio (a recording is stored as the take's
 // melodyAudio), start (s of track at the recording's first sample, latency
 // included), latency, shift (auto-alignment, s; + = the recording was late),
 // nudge (the user's timing tweak, s; + = melody later), grid, detected (notes
 // in beats), notes (hand-edited notes, or null)}.
+//
+// On a backing track the melody is the score's melody. On a recording (the
+// experimental "added part") it goes on a staff of its own under the recording's
+// score, its notes fitted to the recording's detected beats; the recording
+// itself ("the track" here) is never changed.
 
 const HEAR_KEY = 'riffscore.hear';
 let recOver = null; // the recording in progress
@@ -601,10 +608,14 @@ let recOver = null; // the recording in progress
 /** Track time of the melody recording's first sample, after alignment and the user's tweak. */
 const effStart = (od) => od.start - (od.shift || 0) + (od.nudge || 0);
 
-/** The applied track's beats on the melody recording's clock (count-in included). */
+/** The applied track's (or the recording's detected) beats on the melody recording's clock (count-in included). */
 function melodyGrid(od, extra = effStart(od)) {
-  return jamScore(state.settings.jam).beatTimes.map((t) => t - extra);
+  const bt = state.settings.jam ? jamScore(state.settings.jam).beatTimes : state.score.beatTimes;
+  return bt.map((t) => t - extra);
 }
+
+/** A melody recorded over a recording (not a backing track): the experimental added part. */
+const hasPart = () => !!(state.settings.overdub && !state.settings.jam && !state.settings.shared);
 
 function setMelodyBlob(blob) {
   state.melodyBlob = blob || null;
@@ -614,10 +625,22 @@ function setMelodyBlob(blob) {
 /** Analysis features of the melody recording (cached for re-aligning). */
 async function melodyFeatures(audio = null) {
   if (state.melodyF) return state.melodyF;
-  const od = state.settings.overdub, inst = INSTRUMENTS[od.instrument] || INSTRUMENTS.voice;
-  const a = audio || await decodeToMono(state.melodyBlob);
-  state.melodyF = await runExtraction(a.samples, a.sampleRate, { minF: inst.minF, maxF: inst.maxF });
-  return state.melodyF;
+  const blob = state.melodyBlob, od = state.settings.overdub, inst = INSTRUMENTS[od.instrument] || INSTRUMENTS.voice;
+  const a = audio || await decodeToMono(blob);
+  const F = await runExtraction(a.samples, a.sampleRate, { minF: inst.minF, maxF: inst.maxF });
+  if (state.melodyBlob === blob) state.melodyF = F; // not if another take was opened meanwhile
+  return F;
+}
+
+/** An added part's recording, analysed in the background once its take is open; then its notes are fitted again. */
+async function loadPartFeatures() {
+  const blob = state.melodyBlob, od = state.settings.overdub;
+  if (!blob || !hasPart() || state.melodyF) return;
+  const before = JSON.stringify(od.detected || []);
+  try { await melodyFeatures(); } catch (err) { noteError('melody', err); return; }
+  if (state.melodyBlob !== blob || state.settings.overdub !== od) return;
+  state.score = withPart(state.score);
+  applyMelody({ save: JSON.stringify(od.detected || []) !== before });
 }
 
 /** Find the notes of the recorded melody; `align` also lines its timing up with the beat. */
@@ -638,9 +661,28 @@ function withMelody(sc) {
   return { ...sc, notes, slashes: false, instrument: od.instrument, clef, transpose: inst.transpose, melodyEdited: !!od.notes };
 }
 
+/**
+ * A recording's score with the melody recorded over it on a staff of its own.
+ * Unless hand-edited, its notes are fitted to the score's beats every time, so
+ * they follow changes to the tempo, bar lines, start and end.
+ */
+function withPart(sc) {
+  const { parts, ...base } = sc;
+  if (!hasPart()) return base;
+  const od = state.settings.overdub;
+  if (!od.notes && state.melodyF) {
+    od.detected = transcribeMelody(state.melodyF, { beatTimes: base.beatTimes.map((t) => t - effStart(od)), grid: od.grid || 2 });
+  }
+  const total = base.measures * base.beatsPerBar;
+  const notes = (od.notes || od.detected || []).filter((n) => n.start < total).map((n) => ({ ...n, dur: Math.min(n.dur, total - n.start) }));
+  const inst = INSTRUMENTS[od.instrument] || INSTRUMENTS.voice;
+  const clef = inst.clef !== 'auto' ? inst.clef : notes.length && median(notes.map((n) => n.midi)) < 55 ? 'bass' : 'treble';
+  return { ...base, parts: [{ instrument: od.instrument, label: inst.label, clef, transpose: inst.transpose, notes }] };
+}
+
 /** Show a changed melody: score, playback, the melody panel; and save. */
 function applyMelody({ save = true } = {}) {
-  state.score = draftScore();
+  state.score = state.settings.jam ? draftScore() : withPart(state.score);
   transport.swapScore(state.score);
   drawScore();
   renderMelodyCard();
@@ -648,15 +690,15 @@ function applyMelody({ save = true } = {}) {
 }
 
 function applyHear() {
-  const od = state.settings.jam && state.settings.overdub, hear = localStorage.getItem(HEAR_KEY) || 'both';
+  const od = !state.settings.shared && state.settings.overdub, hear = localStorage.getItem(HEAR_KEY) || 'both';
   const live = od && od.audio && state.melodyBlob;
   transport.setLevels({ main: live && hear === 'melody' ? 0 : 1, companion: hear === 'track' ? 0 : 1 });
   document.querySelectorAll('#melody-hear button').forEach((b) => b.classList.toggle('active', b.dataset.hear === hear));
 }
 
 function renderMelodyCard() {
-  const od = state.settings.jam ? state.settings.overdub : null;
-  const live = !!(od && od.audio && state.melodyBlob);
+  const od = state.settings.shared ? null : state.settings.overdub || null;
+  const live = !!(od && od.audio && state.melodyBlob), part = hasPart();
   $('view-score').classList.toggle('has-melody', !!od);
   $('melody-card').hidden = !od;
   transport.setCompanion(live ? state.melodyBlob : null, live ? effStart(od) : 0);
@@ -665,15 +707,20 @@ function renderMelodyCard() {
   applyHear();
   if (!od) return;
   const n = (od.notes || od.detected || []).length;
-  $('melody-info').textContent = `${INSTRUMENTS[od.instrument]?.label || ''} · ${n} note${n === 1 ? '' : 's'}${od.notes ? ' (edited)' : ''}`;
+  $('melody-title').textContent = part ? 'Your melody (experimental)' : 'Your melody';
+  $('melody-info').textContent = `${INSTRUMENTS[od.instrument]?.label || ''} · ${n} note${n === 1 ? '' : 's'}${od.notes ? ' (edited)' : ''}${part ? ' · on its own staff' : ''}`;
+  $('melody-hear-track').textContent = part ? 'Recording' : 'Track';
   $('melody-hear-wrap').hidden = !live;
   $('melody-timing').hidden = !live;
+  $('melody-tabs-wrap').hidden = part; // Tabs are drawn under the recording's own melody
   const ms = Math.round((od.nudge || 0) * 1000);
   $('melody-offset').textContent = ms ? `${Math.abs(ms)} ms ${ms > 0 ? 'later' : 'earlier'}` : 'auto';
   $('melody-auto').disabled = !ms;
   $('tabs-on-m').checked = $('tabs-on').checked;
-  $('pal-revert').disabled = !od.notes;
-  $('melody-hint').textContent = !live
+  if (!part) $('pal-revert').disabled = !od.notes; // on a recording, the palette edits the recording's own melody
+  $('melody-hint').textContent = part
+    ? 'Experimental: your melody is written on its own staff, fitted to the beat found in your recording, which stays as it was. If the tempo or bar lines are off, fix them in Adjust and the melody follows. If the notes land a little early or late, move them with Timing. Its notes can’t be edited yet.'
+    : !live
     ? 'Written notes only (the recording isn’t here), played with built-in sounds. Press Record again to record over the track.'
     : od.notes ? 'You edited the notes, so Timing now moves only the recording, not the notes.'
       : 'If the notes land a little early or late, move them with Timing. Press ✎ Edit notes to fix wrong notes.';
@@ -717,18 +764,29 @@ function endRecOverUi() {
 }
 
 $('melody-btn').addEventListener('click', () => askMelody());
+$('rec-melody-btn').addEventListener('click', () => askMelody());
 $('melody-again').addEventListener('click', () => askMelody());
 $('melody-dlg-cancel').addEventListener('click', () => $('melody-dlg').close());
 
 function askMelody() {
-  if (!state.settings.jam || recOver) return;
+  if (recOver || !state.score || state.settings.shared) return;
+  const jam = !!state.settings.jam;
   audioContext(); // start audio during the tap (iOS)
   const sel = $('melody-inst');
   if (!sel.options.length) for (const [id, inst] of Object.entries(INSTRUMENTS)) sel.add(new Option(inst.label, id));
   sel.value = state.settings.overdub?.instrument || localStorage.getItem('riffscore.melodyInst') || 'voice';
   $('melody-loop').checked = localStorage.getItem('riffscore.melodyLoop') !== '0';
+  $('melody-loop-wrap').hidden = !jam;
+  $('melody-dlg-title').textContent = jam ? 'Add a melody' : 'Add a melody (experimental)';
+  $('melody-dlg-part').hidden = jam;
+  $('melody-dlg-what').textContent = jam ? 'The track' : 'Your recording';
+  $('melody-dlg-after').textContent = jam
+    ? 'Play or sing one note at a time. Your notes are written into the score over the chords; then you can line them up with the beat, edit them, and play everything together.'
+    : 'Play or sing one note at a time. Then you can line your notes up with the beat, hear the two together or apart, and export them mixed.';
   const spec = state.settings.jam;
-  $('melody-dlg-countin').textContent = `The track starts after a one-bar count-in${spec.countIn ? '' : ' of clicks'}. Recording stops when you press Stop (or at the end of the track, if it doesn't keep going round).`
+  $('melody-dlg-countin').textContent = (jam
+    ? `The track starts after a one-bar count-in${spec.countIn ? '' : ' of clicks'}. Recording stops when you press Stop (or at the end of the track, if it doesn't keep going round).`
+    : 'After a one-bar count-in of clicks, your recording plays from bar 1 while you play along. Recording stops at the end of the score, or when you press Stop.')
     + (state.settings.overdub ? ' This replaces the melody you recorded before.' : '')
     + (state.jamDraft ? ' (Chord changes you haven’t applied yet aren’t in the track.)' : '');
   $('melody-dlg').showModal();
@@ -740,7 +798,7 @@ $('melody-dlg-go').addEventListener('click', (e) => {
   const inst = $('melody-inst').value;
   localStorage.setItem('riffscore.melodyInst', inst);
   localStorage.setItem('riffscore.melodyLoop', $('melody-loop').checked ? '1' : '0');
-  startMelodyRecording(inst, $('melody-loop').checked);
+  startMelodyRecording(inst, !!state.settings.jam && $('melody-loop').checked);
 });
 
 const MAX_BARS = 128; // as for any backing track
@@ -761,7 +819,13 @@ async function startMelodyRecording(instrument, looping = false) {
   setChordEditing(false);
   setEditing(false);
   setBarsMode(false);
-  const spec = state.settings.jam, sc = jamScore(spec), spb = 60 / spec.tempo, M = sc.beatsPerBar;
+  const spec = state.settings.jam || null;
+  // A recording plays from bar 1 (the clicks count in at its first bar's pace) to the end of the score.
+  const sc = spec ? jamScore(spec) : state.score, M = sc.beatsPerBar, bt = sc.beatTimes;
+  const spb = spec ? 60 / spec.tempo : (bt[M] - bt[0]) / M;
+  const where = spec
+    ? { clickBeats: spec.countIn ? 0 : M, loop: looping ? { start: sc.jam.lead, end: sc.jam.lead + sc.measures * M * spb } : null }
+    : { clickBeats: M, from: bt[0], until: bt[bt.length - 1] + 0.3 };
   $('rec-over-text').textContent = 'Get ready…';
   $('rec-over').hidden = false;
   document.body.classList.add('recording-over');
@@ -770,14 +834,12 @@ async function startMelodyRecording(instrument, looping = false) {
   let rec;
   try {
     rec = await recordOver(state.blob, {
-      clickBeats: spec.countIn ? 0 : M, spb, beatsPerBar: M,
-      // Going round: the count-in plays once, then the bars loop.
-      loop: looping ? { start: sc.jam.lead, end: sc.jam.lead + sc.measures * M * spb } : null,
+      ...where, spb, beatsPerBar: M, // going round: the count-in plays once, then the bars loop
       onLevel: drawRecLevel,
       onCount: (n) => { $('rec-over-text').textContent = `Count-in: ${n}`; },
       onTick: (t) => {
         const b = beatAt(t);
-        if (b < 0) { if (t >= 0) $('rec-over-text').textContent = 'Count-in…'; return; }
+        if (b < 0) { if (t >= 0 && spec) $('rec-over-text').textContent = 'Count-in…'; return; } // the track's own count-in bar
         const T = sc.measures * M, pass = Math.floor(b / T);
         if (!looping && b >= T) return;
         if (looping && (pass + 1) * sc.measures > MAX_BARS) { finishMelodyRecording(); return; }
@@ -817,7 +879,7 @@ async function finishMelodyRecording() {
   const samples = r.sampleRate === RATE ? r.samples : resample(r.samples, r.sampleRate, RATE);
   setMelodyBlob(encodeWav(samples, RATE));
   state.settings.overdub = { instrument, audio: true, start: r.start, latency: r.latency, shift: 0, nudge: 0, grid: 2, detected: [], notes: null, recorded: Date.now() };
-  const passes = looping ? passesPlayed(spec, r.end) : 1;
+  const passes = looping && spec ? passesPlayed(spec, r.end) : 1;
   if (passes > 1) {
     // The melody went on for more passes: make the track that long, so it all fits.
     await makeJam(repeatSpec(spec, passes), { keep: true, extend: true });
@@ -833,7 +895,8 @@ async function finishMelodyRecording() {
   applyMelody();
   const n = state.settings.overdub.detected.length;
   toast(!n ? 'No clear notes found. Try again a little louder, one note at a time.'
-    : `Melody added: ${n} note${n === 1 ? '' : 's'}${passes > 1 ? `, over ${passes} passes (the track is now ${state.score.measures} bars)` : ''}. Press ▶ to hear it with the track.`, 4500);
+    : !spec ? `Melody added on its own staff: ${n} note${n === 1 ? '' : 's'}. Press ▶ to hear it with your recording.`
+      : `Melody added: ${n} note${n === 1 ? '' : 's'}${passes > 1 ? `, over ${passes} passes (the track is now ${state.score.measures} bars)` : ''}. Press ▶ to hear it with the track.`, 4500);
   ping('transcribe');
 }
 
@@ -860,7 +923,7 @@ $('melody-hear').addEventListener('click', (e) => {
 });
 $('tabs-on-m').addEventListener('change', () => { $('tabs-on').checked = $('tabs-on-m').checked; $('tabs-on').dispatchEvent(new Event('change')); });
 $('melody-remove').addEventListener('click', () => {
-  if (!confirm('Remove your melody from this track?')) return;
+  if (!confirm(state.settings.jam ? 'Remove your melody from this track?' : 'Remove the melody you added? Your recording stays as it is.')) return;
   transport.halt();
   setEditing(false);
   delete state.settings.overdub;
@@ -870,13 +933,14 @@ $('melody-remove').addEventListener('click', () => {
 
 async function loadBlob(blob, { metronome = null, title = '', settings = null, id = null, created = 0, skip = 0, melodyBlob = null } = {}) {
   await flushSave();
+  if (barOne) setBarOneMode(false);
   if (settings && settings.jam) { openJam(blob, { title, settings, id, created, melodyBlob }); return; }
   if (settings && settings.shared) { openSharedScore({ title, settings, id, created }); return; }
   setBarsMode(false);
   setJamMode(false);
   setSharedMode(false);
   setChordEditing(false);
-  setMelodyBlob(null);
+  setMelodyBlob(settings && settings.overdub?.audio ? melodyBlob : null); // a melody added over the recording
   state.jamDraft = null;
   renderPending();
   transport.halt();
@@ -915,7 +979,14 @@ async function loadBlob(blob, { metronome = null, title = '', settings = null, i
 }
 
 let worker = null;
+let extracting = Promise.resolve();
+/** Analysis features, off the main thread. One at a time: the worker answers in order. */
 function runExtraction(samples, sampleRate, range) {
+  const p = extracting.then(() => extractNow(samples, sampleRate, range));
+  extracting = p.catch(() => {});
+  return p;
+}
+function extractNow(samples, sampleRate, range) {
   try {
     worker = worker || new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
   } catch {
@@ -930,6 +1001,7 @@ function runExtraction(samples, sampleRate, range) {
 }
 
 async function analyze({ save = true } = {}) {
+  if (barOne) { barOne = null; setBarOneMode(false); }
   const inst = INSTRUMENTS[state.settings.instrument] || INSTRUMENTS.piano;
   busy(true, 'Listening for notes and chords…');
   try {
@@ -940,13 +1012,15 @@ async function analyze({ save = true } = {}) {
     return;
   }
   busy(false);
-  state.score = transcribe(state.features, state.settings);
+  state.score = withPart(transcribe(state.features, state.settings));
   showView('score'); // draws the score
   syncControls();
   transport.setScore(state.score);
+  renderMelodyCard();
   showTrimNote(save);
   if (save) { scheduleSave(); ping('transcribe'); }
   else $('save-status').textContent = 'Saved in Library';
+  loadPartFeatures();
 }
 
 // ---------- Transcription & controls ----------
@@ -954,7 +1028,8 @@ async function analyze({ save = true } = {}) {
 /** Re-run transcription after a settings change. */
 function retranscribe() {
   if (!state.features) return;
-  state.score = transcribe(state.features, state.settings);
+  if (barOne) { barOne = null; setBarOneMode(false); } // a settings change ends choosing bar 1
+  state.score = withPart(transcribe(state.features, state.settings));
   syncControls();
   drawScore();
   transport.setScore(state.score);
@@ -1000,7 +1075,7 @@ function drawScore() {
   if (!sc || state.view !== 'score') return;
   $('sheet-meta').textContent = sc.jam
     ? `♩ = ${sc.tempo} · ${sc.beatsPerBar}/4 · ${sc.key.name} · ${FEEL_LABELS[sc.jam.feel] || 'backing track'} · ${sc.measures} bars`
-    : `♩ = ${sc.tempo} · ${sc.beatsPerBar}/4 · ${sc.key.name} · ${INSTRUMENTS[sc.instrument].label} · ${sc.measures} bars`;
+    : `♩ = ${sc.tempo} · ${sc.beatsPerBar}/4 · ${sc.key.name} · ${INSTRUMENTS[sc.instrument].label}${(sc.parts || []).map((p) => ` + ${p.label}`).join('')} · ${sc.measures} bars`;
   const width = printing ? 760 : Math.max(320, Math.min(940, $('sheet').clientWidth - 16));
   $('score').innerHTML = renderScore(sc, {
     width, measuresPerLine: printing ? 4 : undefined, diagrams: $('diagrams-on').checked, diagramScale: printing ? 1.2 : undefined,
@@ -1039,8 +1114,10 @@ $('melody-on').addEventListener('change', () => {
   if (!state.settings.melody) setEditing(false);
   retranscribe();
 });
-$('shift-left').addEventListener('click', () => { state.settings.barShift -= 1; state.settings.chordEdits = {}; state.settings.endBar = 0; state.settings.startOffset = 0; retranscribe(); });
-$('shift-right').addEventListener('click', () => { state.settings.barShift += 1; state.settings.chordEdits = {}; state.settings.endBar = 0; state.settings.startOffset = 0; retranscribe(); });
+// Bar lines ◀ ▶: bar 1 starts one beat earlier or later; everything else stays on the same music.
+const shiftBarLines = (d) => { const sc = state.score; if (state.features) rebar(beatToTime(sc.beatTimes, d, sc.tempo), sc, sc); };
+$('shift-left').addEventListener('click', () => shiftBarLines(-1));
+$('shift-right').addEventListener('click', () => shiftBarLines(1));
 $('instrument-adj').addEventListener('change', () => {
   state.settings.instrument = $('instrument-adj').value;
   $('instrument').value = state.settings.instrument;
@@ -1163,6 +1240,8 @@ $('adjust-btn').addEventListener('click', () => {
 
 // Score taps: chord → picker, anywhere else on a bar → play / set loop.
 $('score').addEventListener('click', async (e) => {
+  if (chordDragged) { chordDragged = false; return; } // the end of a chord drag, not a tap
+  if (barOne) { const beat = follower.beatNear(e.clientX, e.clientY); if (beat != null) setBarOneAt(beat); return; }
   if (barsMode) { const bar = follower.barAt(e); if (bar != null) tapBar(bar); return; }
   const el = e.target.closest('.chord');
   if (!el && editor.active) return; // the editor handles taps on the staff
@@ -1184,14 +1263,7 @@ $('score').addEventListener('click', async (e) => {
   if (!chord) return;
   if (state.settings.jam) { editJamChord(start); return; }
   if (state.settings.shared) { editCompositionChord(start); return; }
-  const fifths = state.score.key.fifths;
-  const res = await pickChord({ chord, fifths, edited: !!chord.edited, bar: Math.floor(start / state.score.beatsPerBar) + 1 });
-  if (res === null) return;
-  const edits = { ...state.settings.chordEdits };
-  if (res === 'reset') delete edits[start];
-  else edits[start] = chordName(res, fifths);
-  state.settings.chordEdits = edits;
-  retranscribe();
+  editRecordingChord(start);
 });
 
 /** Edit chords on a recording: the picked chord starts on `beat` (splitting the one there). */
@@ -1202,14 +1274,152 @@ async function editRecordingChord(beat) {
   const res = await pickChord({
     chord: sounding, fifths, edited: beat in edits,
     where: `Bar ${Math.floor(beat / M) + 1}, beat ${Math.floor(beat % M) + 1}`, keyChords: keyChords(sc.key),
-    resetLabel: 'Use detected',
+    resetLabel: 'Use detected', removable: sounding.start === beat,
   });
   if (res === null) return;
   if (res === 'reset') delete edits[beat];
+  else if (res === 'remove') edits[beat] = ''; // no change here: the chord before rings on
   else edits[beat] = chordName(res, fifths);
   state.settings.chordEdits = edits;
   retranscribe();
 }
+
+// Edit chords on a recording: drag a chord name to another beat to move it.
+let chordDrag = null, chordDragged = false;
+$('score').addEventListener('pointerdown', (e) => {
+  if (!chordEditing || state.settings.jam || state.settings.shared || e.button > 0) return;
+  const el = e.target.closest('.chord');
+  if (!el || el.classList.contains('ringing')) return;
+  chordDrag = { id: e.pointerId, from: Number(el.dataset.start), x0: e.clientX, y0: e.clientY, g: el.closest('.ch') || el, moved: false, to: null };
+  $('score').setPointerCapture(e.pointerId);
+});
+$('score').addEventListener('pointermove', (e) => {
+  const d = chordDrag;
+  if (!d || e.pointerId !== d.id) return;
+  if (!d.moved && Math.hypot(e.clientX - d.x0, e.clientY - d.y0) < 6) return;
+  d.moved = true;
+  const k = d.g.ownerSVGElement.getScreenCTM().a || 1; // screen px per SVG unit
+  d.g.setAttribute('transform', `translate(${(e.clientX - d.x0) / k} ${(e.clientY - d.y0) / k})`);
+  d.g.classList.add('dragging');
+  d.to = follower.beatNear(e.clientX, e.clientY);
+  const M = state.score.beatsPerBar;
+  $('score-tip').textContent = d.to == null ? 'Drop it on a beat of the score' : `Move to bar ${Math.floor(d.to / M) + 1}, beat ${(d.to % M) + 1}`;
+});
+function endChordDrag(e, drop) {
+  const d = chordDrag;
+  if (!d || e.pointerId !== d.id) return;
+  chordDrag = null;
+  if (!d.moved) return; // a tap: the click handler opens the picker
+  chordDragged = true;
+  setTimeout(() => { chordDragged = false; }, 300);
+  setChordEditing(true); // puts the tip back
+  if (drop && d.to != null && d.to !== d.from) moveRecordingChord(d.from, d.to);
+  else drawScore();
+}
+$('score').addEventListener('pointerup', (e) => endChordDrag(e, true));
+$('score').addEventListener('pointercancel', (e) => endChordDrag(e, false));
+
+/** Move the chord that starts on beat `from` of a recording to beat `to`. */
+function moveRecordingChord(from, to) {
+  const sc = state.score, M = sc.beatsPerBar;
+  const c = sc.chords.find((x) => x.start === from);
+  if (!c || to < 0 || to >= sc.measures * M) { drawScore(); return; }
+  const name = chordName(c, sc.key.fifths);
+  state.settings.chordEdits = { ...state.settings.chordEdits, [from]: '', [to]: name };
+  retranscribe();
+  toast(`${name} moved to bar ${Math.floor(to / M) + 1}, beat ${(to % M) + 1}.`);
+}
+
+// ---------- Bar lines: keep hand edits on the same music; set where bar 1 starts ----------
+
+/**
+ * Settings `next`, with the hand edits of `s` (made against `old`) moved to the
+ * same moments of the recording in `sc`: chords, notes, repeats.
+ */
+function carryEdits(old, s, sc, next) {
+  const M = old.beatsPerBar;
+  const at = (b) => beatToTime(old.beatTimes, b, old.tempo), to = (t) => timeToBeat(sc.beatTimes, t, sc.tempo);
+  next.chordEdits = {};
+  for (const [b, name] of Object.entries(s.chordEdits || {})) {
+    const nb = Math.round(to(at(Number(b))));
+    if (nb >= 0) next.chordEdits[nb] = name;
+  }
+  if (Array.isArray(s.notes)) {
+    const g = s.grid || 2;
+    next.notes = s.notes.map((n) => ({ ...n, start: Math.round(to(at(n.start)) * g) / g })).filter((n) => n.start >= 0);
+  }
+  next.repeats = (s.repeats || []).map((r) => ({
+    ...r, start: Math.round(to(at(r.start * M)) / M), end: Math.round(to(at((r.end + 1) * M)) / M) - 1,
+  })).filter((r) => r.start >= 0 && r.end >= r.start);
+  return next;
+}
+
+/** The score `settings` give, without hand edits (they don't move beats). */
+const bareScore = (settings) => transcribe(state.features, { ...settings, chordEdits: {}, notes: null, repeats: [] });
+
+/**
+ * Make the moment `t` (s in the recording) the first beat of bar 1: the bar
+ * lines move so a bar starts there, and that bar becomes bar 1. A set last bar
+ * and every hand edit (made against `old`) stay on the same music. `ref` is a
+ * score with the current bar lines that has `t` on one of its beats.
+ * Returns the beat `t` ended up on (0 unless the recording doesn't allow it).
+ */
+function rebar(t, ref, old) {
+  const s = state.settings, M = old.beatsPerBar;
+  const beat = Math.round(timeToBeat(ref.beatTimes, t, ref.tempo));
+  const endT = s.endBar ? beatToTime(old.beatTimes, old.measures * M, old.tempo) : null;
+  const next = { ...s, barShift: (s.barShift || 0) + (((beat % M) + M) % M), startOffset: 0, endBar: 0 };
+  let sc = bareScore(next);
+  next.startOffset = Math.round(timeToBeat(sc.beatTimes, t, sc.tempo) / M);
+  sc = bareScore(next);
+  if (endT != null) next.endBar = Math.max(1, Math.round(timeToBeat(sc.beatTimes, endT, sc.tempo) / M));
+  state.settings = carryEdits(old, s, sc, next);
+  $('trim-note').hidden = true;
+  retranscribe();
+  return timeToBeat(state.score.beatTimes, t, state.score.tempo);
+}
+
+// Set bar 1: the whole recording is shown, and a tap on a beat makes it the first downbeat.
+let barOne = null; // {saved: the score before} while choosing
+
+function setBarOneMode(on) {
+  if (!on) {
+    if (barOne && state.score !== barOne.saved) { state.score = barOne.saved; drawScore(); transport.setScore(state.score); }
+    barOne = null;
+  } else if (!barOne && state.features && !state.settings.jam && !state.settings.shared) {
+    transport.halt();
+    setEditing(false); setChordEditing(false); setBarsMode(false);
+    const s = state.settings, old = state.score;
+    // Everything the recording holds, from its first bar to its last.
+    const next = { ...s, startOffset: (s.startOffset || 0) - old.startExtraBars, endBar: 9999 };
+    barOne = { saved: old };
+    state.score = transcribe(state.features, carryEdits(old, s, bareScore(next), next)); // (no added staff while choosing)
+    drawScore();
+    transport.setScore(state.score);
+    $('trim-note').hidden = true;
+  }
+  const active = !!barOne;
+  document.body.classList.toggle('bar1-mode', active);
+  $('bar1-btn').setAttribute('aria-pressed', active);
+  $('bar1-btn').textContent = active ? 'Cancel' : '⌖ Set bar 1…';
+  $('score-tip').textContent = active
+    ? 'Tap the beat where the song really starts (its first downbeat). The whole recording is shown. Press Cancel to keep things as they are.'
+    : 'Tap a bar to play from there · tap a chord to change it';
+  if (active) $('score').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+/** Make beat `beat` of the full view the first beat of bar 1. */
+function setBarOneAt(beat) {
+  const view = state.score, saved = barOne.saved;
+  barOne = null;
+  setBarOneMode(false);
+  const off = rebar(beatToTime(view.beatTimes, beat, view.tempo), view, saved);
+  toast(Math.abs(off) < 0.5 ? 'Bar 1 now starts there. Your chords and edits moved with it.'
+    : 'Bar 1 moved as close to there as the recording allows.', 3500);
+}
+
+$('bar1-btn').addEventListener('click', (e) => { e.preventDefault(); setBarOneMode(!barOne); });
+$('trim-bar1').addEventListener('click', () => setBarOneMode(true));
 
 // ---------- Chord chart (backing tracks and blank pages) ----------
 
@@ -1300,6 +1510,8 @@ function renderPending() {
 
 function setChordEditing(on) {
   if (on && barsMode) setBarsMode(false);
+  if (on && barOne) setBarOneMode(false);
+  document.body.classList.toggle('rec-chords', !!state.settings && !state.settings.jam && !state.settings.shared);
   chordEditing = on;
   $('chord-edit-btn').setAttribute('aria-pressed', on);
   $('chord-edit-btn').classList.toggle('primary', on);
@@ -1343,6 +1555,7 @@ function setSharedMode(on) {
 
 async function openSharedScore({ title = '', settings, id = null, created = 0, save = false }) {
   await flushSave();
+  if (barOne) setBarOneMode(false);
   setBarsMode(false);
   transport.halt();
   setEditing(false);
@@ -1414,7 +1627,7 @@ let barSel = null; // {a, z, anchor, ranged}: selected bars (0-based, inclusive)
 /** What bar editing a take allows: 'recording' (trim only), 'edit' (anything), or null. */
 function barsKind() {
   if (!state.score) return null;
-  if (state.settings.overdub) return null; // a recorded melody is tied to the track's bars
+  if (state.settings.jam && state.settings.overdub) return null; // a recorded melody is tied to the track's bars
   if (state.settings.shared || (state.settings.jam && isCompose(state.settings.jam))) return 'edit';
   if (state.settings.jam) return null; // standard progressions: bars are set with Change…
   return 'recording';
@@ -1422,6 +1635,7 @@ function barsKind() {
 
 function setBarsMode(on) {
   on = on && !!barsKind();
+  if (on && barOne) setBarOneMode(false);
   if (on) { setEditing(false); setChordEditing(false); if (transport.loop.on) transport.toggleLoop(); }
   barsMode = on;
   barSel = null;
@@ -1606,6 +1820,7 @@ openShareLink();
 
 function setEditing(on) {
   if (on && barsMode) setBarsMode(false);
+  if (on && barOne) setBarOneMode(false);
   if (on && chordEditing) setChordEditing(false);
   if (on === editor.active) return;
   if (on) {
@@ -1770,9 +1985,9 @@ function exportAs(fmt) {
 
 const AUDIO_EXT = (type) => (/wav/.test(type) ? 'wav' : /mp4|m4a|aac/.test(type) ? 'm4a' : /ogg/.test(type) ? 'ogg' : /mpeg|mp3/.test(type) ? 'mp3' : 'webm');
 
-/** The take's audio; for a track with a recorded melody, the two mixed into one WAV file. */
+/** The take's audio; with a melody recorded over it, the two mixed into one WAV file. */
 async function exportAudio(name) {
-  const od = state.settings.jam && state.settings.overdub;
+  const od = !state.settings.shared && state.settings.overdub;
   if (!(od && od.audio && state.melodyBlob)) {
     deliver(`${name}.${AUDIO_EXT(state.blob.type)}`, state.blob, state.blob.type || 'audio/webm');
     return;
@@ -1821,8 +2036,10 @@ function setMenu(open) {
 }
 $('export-btn').addEventListener('click', (e) => {
   e.stopPropagation();
-  const od = state.settings.jam && state.settings.overdub;
-  $('export-audio-what').textContent = !state.settings.jam ? 'the recording' : od && od.audio && state.melodyBlob ? 'track and melody mixed' : 'the backing track';
+  const od = !state.settings.shared && state.settings.overdub, mixed = !!(od && od.audio && state.melodyBlob);
+  $('export-audio-what').textContent = state.settings.jam
+    ? (mixed ? 'track and melody mixed' : 'the backing track')
+    : (mixed ? 'recording and melody mixed' : 'the recording');
   setMenu($('export-menu').hidden);
 });
 $('export-menu').addEventListener('click', (e) => {
@@ -1863,7 +2080,7 @@ async function saveNow() {
       created: state.created,
       updated: now,
       audio: state.blob,
-      ...(state.settings.jam && state.melodyBlob ? { melodyAudio: state.melodyBlob } : {}),
+      ...(state.melodyBlob && state.settings.overdub?.audio ? { melodyAudio: state.melodyBlob } : {}),
       settings: state.settings,
       summary: { tempo: state.score.tempo, key: state.score.key.name, meter: `${state.score.beatsPerBar}/4`, bars: state.score.measures },
     });

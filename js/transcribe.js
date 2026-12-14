@@ -350,6 +350,59 @@ export const DEFAULT_OPTIONS = {
   skip: 0, // seconds at the start to ignore when looking for the first note (the countdown)
 };
 
+const sameChord = (a, b) => {
+  const bass = (c) => (c.bass != null && c.bass !== c.root ? c.bass : null);
+  return a.root === b.root && (a.root < 0 || (a.quality === b.quality && bass(a) === bass(b)));
+};
+
+/**
+ * Hand-picked chords over the detected ones. `edits` = {[beat]: name}: the
+ * picked chord starts on that beat and lasts until the next change. One that
+ * falls inside a chord splits it; one where nothing was detected (before the
+ * first chord, after the last, in a gap) fills up to the next chord or the end.
+ * The name '' removes the chord change on that beat, so the chord before it
+ * rings on (that's how a chord is moved: removed here, picked there).
+ * Neighbours that end up the same chord are merged into one.
+ */
+export function applyChordEdits(detected, edits, total) {
+  const chords = detected.map((c) => ({ ...c }));
+  const at = (beat) => chords.findIndex((c) => beat >= c.start - 1e-6 && beat < c.start + c.dur - 1e-6);
+  for (const [k, edit] of Object.entries(edits || {}).sort((a, b) => Number(a[0]) - Number(b[0]))) {
+    const beat = Number(k);
+    if (!Number.isFinite(beat) || beat < 0 || beat >= total - 1e-6) continue;
+    const i = at(beat);
+    if (edit === '') {
+      if (i < 0 || Math.abs(chords[i].start - beat) > 1e-6) continue; // no change starts here
+      const prev = chords[i - 1];
+      if (prev && Math.abs(prev.start + prev.dur - beat) < 1e-6) prev.dur += chords[i].dur;
+      chords.splice(i, 1);
+      continue;
+    }
+    const p = parseChord(edit);
+    if (!p) continue;
+    const picked = { root: p.root, quality: p.quality, ...(p.bass != null ? { bass: p.bass } : {}), edited: true };
+    if (i < 0) {
+      const next = chords.find((c) => c.start > beat);
+      chords.push({ start: beat, dur: (next ? next.start : total) - beat, ...picked });
+      chords.sort((a, b) => a.start - b.start);
+      continue;
+    }
+    const c = chords[i];
+    if (Math.abs(c.start - beat) < 1e-6) { delete c.bass; Object.assign(c, picked); }
+    else {
+      chords.splice(i + 1, 0, { start: beat, dur: c.start + c.dur - beat, ...picked });
+      c.dur = beat - c.start;
+    }
+  }
+  const out = [];
+  for (const c of chords) {
+    const last = out[out.length - 1];
+    if (last && Math.abs(last.start + last.dur - c.start) < 1e-6 && sameChord(last, c)) last.dur += c.dur;
+    else out.push(c);
+  }
+  return out;
+}
+
 /** Keep repeats inside the score, sorted and non-overlapping. */
 export function cleanRepeats(list, measures) {
   const out = [];
@@ -498,29 +551,16 @@ export function transcribe(F, options = {}) {
     segs.push({ chroma: ch, bass: bs, silent: !cnt || en / cnt < gate });
   }
   const labels = decodeChords(segs);
-  const chords = [];
+  const detected = [];
   labels.forEach((lab, s) => {
-    const last = chords[chords.length - 1];
+    const last = detected[detected.length - 1];
     if (last && last.root === lab.root && last.quality === lab.quality) last.dur += L;
-    else chords.push({ start: s * L, dur: L, root: lab.root, quality: lab.quality });
+    else detected.push({ start: s * L, dur: L, root: lab.root, quality: lab.quality });
   });
-  while (chords.length > 1 && chords[chords.length - 1].root < 0) chords.pop();
-  while (chords.length > 1 && chords[0].root < 0) chords.shift();
-  // Hand-picked chords, by beat. One that falls inside a detected chord splits it:
-  // the detected chord stops there and the picked one lasts until the next change.
-  for (const [k, edit] of Object.entries(opts.chordEdits || {}).sort((a, b) => a[0] - b[0])) {
-    const beat = Number(k), p = parseChord(edit);
-    if (!p || !Number.isFinite(beat)) continue;
-    const i = chords.findIndex((c) => beat >= c.start - 1e-6 && beat < c.start + c.dur - 1e-6);
-    if (i < 0) continue;
-    const c = chords[i];
-    const picked = { root: p.root, quality: p.quality, ...(p.bass != null ? { bass: p.bass } : {}), edited: true };
-    if (Math.abs(c.start - beat) < 1e-6) { delete c.bass; Object.assign(c, picked); }
-    else {
-      chords.splice(i + 1, 0, { start: beat, dur: c.start + c.dur - beat, ...picked });
-      c.dur = beat - c.start;
-    }
-  }
+  while (detected.length > 1 && detected[detected.length - 1].root < 0) detected.pop();
+  while (detected.length > 1 && detected[0].root < 0) detected.shift();
+  // Hand-picked chords, by beat (see applyChordEdits).
+  const chords = applyChordEdits(detected, opts.chordEdits, measures * M);
 
   // --- Key
   let key = opts.key !== 'auto' ? keyFromName(opts.key) : null;

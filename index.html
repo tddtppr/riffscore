@@ -147,6 +147,7 @@
         <label class="check" data-jam-hide><input type="checkbox" id="melody-on" checked> Melody</label>
         <label class="check" data-shared-show><input type="checkbox" id="tabs-on-s"> Tabs</label>
         <div class="jam-tools" data-jam-show><button class="btn" id="jam-change">Change…</button><button class="btn" id="jam-another" title="Another progression in the same style">🎲 Another</button><button class="btn" id="melody-btn" title="Play or sing a melody over this track: it's written into the score">🎤 Add melody</button></div>
+        <button class="btn" id="rec-melody-btn" title="Experimental: play or sing a melody over this recording, through headphones. It's written on a staff of its own; your recording isn't changed.">🎤 Add melody <span class="tag">experimental</span></button>
         <button class="btn" id="chord-edit-btn" aria-pressed="false" title="Tap any beat on the score to put a chord there">✎ Edit chords</button>
         <span class="spacer"></span>
         <button class="btn" id="bars-btn" aria-pressed="false" title="Select bars to delete, keep or add">▦ Bars</button>
@@ -174,6 +175,9 @@
           </label>
           <label class="field">Chords every
             <select id="chord-sel"><option value="beat">Beat</option><option value="half">Half bar</option><option value="bar">Bar</option></select>
+          </label>
+          <label class="field">Bar 1
+            <span class="inline"><button class="btn small" id="bar1-btn" aria-pressed="false" title="Tap the beat where the song really starts: the bar lines move to match">⌖ Set bar 1…</button></span>
           </label>
           <label class="field">Bar lines
             <span class="inline"><button class="btn small" id="shift-left" aria-label="Shift bar lines earlier">◀</button><button class="btn small" id="shift-right" aria-label="Shift bar lines later">▶</button></span>
@@ -228,11 +232,11 @@
       </div>
 
       <div class="card melody-card no-print" id="melody-card" hidden>
-        <div class="melody-head"><b>Your melody</b> <span class="hint" id="melody-info"></span></div>
+        <div class="melody-head"><b id="melody-title">Your melody</b> <span class="hint" id="melody-info"></span></div>
         <div class="melody-row">
           <span class="melody-group" id="melody-hear-wrap"><span class="field-label">Hear</span>
           <span class="seg" id="melody-hear" role="group" aria-label="Hear">
-            <button data-hear="both">Both</button><button data-hear="track">Track</button><button data-hear="melody">Melody</button>
+            <button data-hear="both">Both</button><button data-hear="track" id="melody-hear-track">Track</button><button data-hear="melody">Melody</button>
           </span></span>
           <span class="melody-group" id="melody-timing"><span class="field-label">Timing</span>
             <button class="btn small" id="melody-earlier" aria-label="Move the melody 10 milliseconds earlier">◀</button>
@@ -240,7 +244,7 @@
             <button class="btn small" id="melody-later" aria-label="Move the melody 10 milliseconds later">▶</button>
             <button class="btn small" id="melody-auto" title="Line the melody up with the beat automatically">Auto</button>
           </span>
-          <label class="check"><input type="checkbox" id="tabs-on-m"> Tabs</label>
+          <label class="check" id="melody-tabs-wrap"><input type="checkbox" id="tabs-on-m"> Tabs</label>
           <span class="spacer"></span>
           <button class="btn small" id="melody-again">🎤 Record again</button>
           <button class="btn small" id="melody-remove">Remove</button>
@@ -258,7 +262,7 @@
 
       <div class="trim-note no-print" id="trim-note" role="status" hidden>
         <span id="trim-text"></span>
-        <span class="trim-actions"><button class="btn small" id="trim-keep">Keep everything</button><button class="btn small primary" id="trim-ok">OK</button></span>
+        <span class="trim-actions"><button class="btn small" id="trim-bar1" title="Tap the beat where the song really starts">⌖ Set bar 1</button><button class="btn small" id="trim-keep">Keep everything</button><button class="btn small primary" id="trim-ok">OK</button></span>
       </div>
 
       <div class="sheet" id="sheet">
@@ -359,6 +363,7 @@
       <div class="chips"><button type="button" class="chip" id="cp-nc">No chord</button></div>
       <div class="dlg-actions">
         <button value="reset" class="btn small" id="cp-reset">Use detected</button>
+        <button value="remove" class="btn small" id="cp-remove" title="No chord change on this beat: the chord before it rings on" hidden>Remove change</button>
         <span class="spacer"></span>
         <button value="cancel" class="btn">Cancel</button>
         <button value="ok" class="btn primary">Apply</button>
@@ -378,12 +383,13 @@
         <li>After you tap <b>Record</b>, a short <b>countdown</b> (3, 2, 1) gives you time to get ready; start playing when it says <b>Play!</b> Bar 1 starts on your first note. Set the countdown under the Record button, or use the metronome's count-in.</li>
         <li>The score starts at the bar of your first note or chord and ends at the bar of your last, so the pauses around them are left out. Change it with <b>Adjust → Start</b> and <b>Last bar</b>, or press <b>▦ Bars</b>, tap a bar (tap a second one for a range) and choose <b>✂ Delete</b> or <b>Keep only these</b>.</li>
         <li><b>Make it a composition:</b> <b>Adjust → Make an editable copy</b> turns a transcription into a score you can change freely: delete or insert bars anywhere with <b>▦ Bars</b> (<b>＋ Before</b> / <b>＋ After</b> add empty bars), edit notes, put chords on any beat with <b>✎ Edit chords</b>, and change the tempo. The recording stays in your Library as it was. Deleting bars from the middle of a recording offers this too.</li>
-        <li><b>✎ Edit chords</b> (any take): tap any beat on the score to put a chord there; the chord before it stops at that point. A chord name is only written where the chord starts, so a bar can look empty while the previous chord rings on; in this mode those carried-over chords are shown in grey.</li>
+        <li><b>✎ Edit chords</b> (any take): tap any beat on the score to put a chord there, including bars where no chord was found; the chord before it stops at that point. A chord name is only written where the chord starts, so a bar can look empty while the previous chord rings on; in this mode those carried-over chords are shown in grey. On a recording you can also <b>drag a chord name</b> to another beat to move it, and <b>Remove change</b> in the chord picker takes a chord off its beat so the one before it rings on.</li>
         <li><b>Chords:</b> besides the usual types you can pick 9th and 13th chords (9, maj9, m9, 13, maj13, m13) and a <b>Bass note</b> for slash chords such as F/A; the bass line, MIDI and MusicXML follow it. These are set by hand: transcription doesn't guess them.</li>
         <li><b>⟲ Loop</b> repeats a bar while you practise: tap bars or type them, or loop the <b>Whole piece</b>. <b>Add repeat</b> puts repeat signs around the looped bars in the score; set how many times in <b>Adjust → Repeats</b>.</li>
         <li><b>Jam along:</b> <b>Make a backing track</b> picks a standard progression (pop, rock, blues, jazz, funk, latin, country) in any key, tempo and length, with drums, bass and chords, and suggests scales to solo with. It loops until you stop it. Press <b>✎ Edit chords</b> and tap any beat on the score to put a different chord there (a bar can hold several), then <b>Update backing track</b> once you're done; <b>Chords only</b> lets you hear your changes before that. It's saved in your Library like a recording.</li>
         <li><b>Blank page:</b> <b>Start from scratch</b> gives you empty bars in the key, time (4/4 or 3/4), groove and tempo you choose. Tap a beat on the score (or in the <b>Chords</b> chart) and pick a chord: the ones that belong to the key come first. Press <b>Update backing track</b> to hear them with the band. Each chord lasts until the next one, and the backing track follows.</li>
         <li><b>Add a melody:</b> on a backing track or blank page, press <b>🎤 Add melody</b> and play or sing over it. <b>Use headphones</b>: through speakers the microphone hears the track too. After a one-bar count-in the track plays while you record; your notes are written into the score over its chords. With <b>Keep going round</b> on, the track loops for as long as you play, and every extra pass is added to the song when you press Stop (a pass you'd only just started doesn't count). <b>Hear</b> plays both together, the track alone or your melody alone. If the notes sit a little early or late (Bluetooth headphones add a delay), move them with <b>Timing</b> ◀ ▶; <b>Auto</b> lines them up with the beat again. Fix wrong notes with <b>✎ Edit notes</b>, and turn on <b>Tabs</b> for guitar or bass. Changing the key, chords or groove keeps your melody; changing the tempo, length, meter or count-in keeps it as written notes only. Sharing sends your melody as notes, never the recording. <b>Export → Audio</b> gives you the track and your melody mixed into one WAV file.</li>
+        <li><b>Add a melody over a recording (experimental):</b> on one of your recordings (a chord progression on guitar, say), press <b>🎤 Add melody</b>, choose what you'll play, and <b>use headphones</b> so the microphone hears only you. After a one-bar count-in, your recording plays from bar 1 while you play the melody over it. The melody gets a staff of its own under the score, in its instrument's clef. Your original recording is never changed: the melody is saved alongside it. Its notes follow the beat found in your recording, so this works best on recordings made with the metronome on. Otherwise check the tempo and bar lines (Adjust): when you change them, the melody is fitted again. <b>Hear</b>, <b>Timing</b> and <b>Export → Audio</b> work as they do on a backing track, and MIDI and MusicXML exports include the new staff. For now its notes can't be edited, and sharing or making an editable copy leaves it out.</li>
         <li><b>Share:</b> <b>Share</b> gives you a link to the score (chords, melody, title) or, for a backing track, the recipe for the same track. Everything is inside the link, so nothing is uploaded. Whoever opens it gets a copy in their Library; a shared transcription plays with built-in sounds because the recording stays with you.</li>
         <li><b>Tabs:</b> under <b>Adjust</b>, tick <b>Tabs under the melody</b> to add guitar tablature (bass tab for bass takes). Frets are chosen to keep your hand in one place; tabs print and go into the MusicXML export.</li>
         <li>Open the <b>Tuner</b> under the Record button to tune up first. It only listens while it's open.</li>
@@ -397,7 +403,7 @@
       <ul>
         <li>Play close to the mic in a quiet room. Watch for the “too quiet / too loud” hints while recording.</li>
         <li>Melody detection follows one note at a time: single-note lines work best.</li>
-        <li>If bar lines land in the wrong place, use <b>Adjust → Bar lines ◀ ▶</b>.</li>
+        <li>If bar lines land in the wrong place (say, half a bar out), press <b>Adjust → ⌖ Set bar 1</b> and tap the beat where the song really starts: the whole recording is shown while you choose, and the bar lines, your chords and your note edits all move to match. <b>Bar lines ◀ ▶</b> moves them one beat at a time.</li>
       </ul>
       <h3>Troubleshooting</h3>
       <ul>
@@ -496,11 +502,12 @@
   <dialog id="melody-dlg" class="dlg" aria-labelledby="melody-dlg-title">
     <form method="dialog">
       <h2 id="melody-dlg-title">Add a melody</h2>
-      <p class="headphones"><b>🎧 Use headphones.</b> The track plays while the microphone records you. Through speakers, the microphone would pick up the track as well, and your melody would come out wrong.</p>
+      <p class="headphones"><b>🎧 Use headphones.</b> <span id="melody-dlg-what">The track</span> plays while the microphone records you. Through speakers, the microphone would pick it up as well, and your melody would come out wrong.</p>
       <p class="hint" id="melody-dlg-countin"></p>
+      <p class="hint" id="melody-dlg-part" hidden><b>Experimental.</b> Your recording isn't changed: the melody is kept alongside it and written on a staff of its own, under the score. Its notes are fitted to the beat found in your recording. That works best when you recorded with the metronome on; otherwise check the tempo and bar lines match what you played (Adjust) before you start. If you fix them afterwards, the melody follows.</p>
       <label class="field">What are you playing? <select id="melody-inst"></select></label>
-      <label class="check"><input type="checkbox" id="melody-loop"> Keep going round until I press Stop: each extra pass is added to the song</label>
-      <p class="hint">Play or sing one note at a time. Your notes are written into the score over the chords; then you can line them up with the beat, edit them, and play everything together.</p>
+      <label class="check" id="melody-loop-wrap"><input type="checkbox" id="melody-loop"> Keep going round until I press Stop: each extra pass is added to the song</label>
+      <p class="hint" id="melody-dlg-after">Play or sing one note at a time. Your notes are written into the score over the chords; then you can line them up with the beat, edit them, and play everything together.</p>
       <div class="dlg-actions">
         <button type="button" class="btn" id="melody-dlg-cancel">Cancel</button>
         <span class="spacer"></span>
