@@ -181,7 +181,11 @@ button.btn.small, a.btn.small { padding: 5px 9px; font-size: 0.85rem; }
 #view-score.jam #rec-melody-btn, #view-score.shared #rec-melody-btn, #view-score.has-melody #rec-melody-btn { display: none; }
 .tag { display: inline-block; font-size: 0.7em; font-weight: 600; text-transform: uppercase; letter-spacing: 0.03em; padding: 1px 5px; margin-left: 4px; border-radius: 4px; background: #fff3d6; color: #8a5a00; vertical-align: middle; }
 .score-svg .part-name { font: italic 600 11px Georgia, serif; fill: #555; }
-#view-score.shared #export-audio { display: none; }
+#view-score.shared #export-audio, #view-score.shared #export-mp3 { display: none; }
+.mp3-options { display: grid; gap: 8px; margin: 10px 0; }
+.mp3-opt { align-items: flex-start; padding: 8px 10px; border: 1px solid #e4e0d8; border-radius: 8px; }
+.mp3-opt:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
+.mp3-opt small { display: block; color: var(--muted, #666); font-size: 0.85em; }
 body.recording-over .toolbar, body.recording-over #melody-card, body.recording-over #chord-grid { opacity: 0.4; pointer-events: none; }
 body.recording-over #transport { opacity: 0.4; pointer-events: none; }
 .cg-beat.pending { color: var(--accent); font-style: italic; }
@@ -490,7 +494,7 @@ footer.about a { color: inherit; }
 /* Compositions and shared scores: notes, chords on beats and tempo can be edited. */
 #view-score.shared #edit-btn, #view-score.shared #tempo-field { display: revert !important; }
 #view-score.shared .jam-tools { display: flex !important; }
-#view-score.shared #jam-change, #view-score.shared #jam-another, #view-score.shared #tempo-auto { display: none !important; }
+#view-score.shared #jam-change, #view-score.shared #jam-another, #view-score.shared #melody-btn, #view-score.shared #tempo-auto { display: none !important; }
 .score-svg .bar-sel { fill: rgb(36 87 179 / 0.1); stroke: #2457b3; stroke-width: 1.5; }
 .bars-mode .score-svg .mbox { cursor: pointer; }
 .bar-actions { position: sticky; top: 62px; z-index: 4; display: flex; align-items: center; flex-wrap: wrap; gap: 6px; background: #f2f6fd; border: 1px solid #c4d3ef; border-radius: var(--radius); padding: 8px 12px; margin-bottom: 14px; box-shadow: 0 4px 14px rgb(0 0 0 / 0.06); font-size: 0.9rem; }

@@ -128,7 +128,7 @@
           <div><h2>Transcribe a recording</h2><p>Chord symbols with guitar chord diagrams, the melody in standard notation, and guitar or bass tabs. Fix any note or chord by tapping it.</p></div>
           <div><h2>Jam along</h2><p>Backing tracks with drums, bass and chords for standard progressions (12-bar blues, ii–V–I, I–V–vi–IV and more) in any key and tempo, with the scales to solo over them.</p></div>
           <div><h2>Write your own changes</h2><p>Start from a blank page in 4/4 or 3/4, tap beats to place chords, and hear them with a band.</p></div>
-          <div><h2>Export and keep</h2><p>MusicXML for MuseScore, Finale, Sibelius or Dorico, MIDI for your DAW, PDF and JSON. Works offline, and your recordings stay on your device.</p></div>
+          <div><h2>Export and keep</h2><p>MusicXML for MuseScore, Finale, Sibelius or Dorico, MIDI for your DAW, PDF, JSON, and audio as WAV or MP3. Works offline, and your recordings stay on your device.</p></div>
         </div>
       </section>
     </section>
@@ -162,6 +162,7 @@
             <button role="menuitem" data-export="midi">MIDI</button>
             <button role="menuitem" data-export="json">JSON</button>
             <button role="menuitem" data-export="audio" id="export-audio">Audio (WAV) <small id="export-audio-what">the recording</small></button>
+            <button role="menuitem" data-export="mp3" id="export-mp3">Audio (MP3) <small>choose the quality</small></button>
           </div>
         </div>
       </div>
@@ -346,6 +347,21 @@
     </div>
   </div>
 
+  <!-- MP3 export -->
+  <dialog id="mp3-dlg" class="dlg" aria-labelledby="mp3-dlg-title">
+    <form method="dialog">
+      <h2 id="mp3-dlg-title">Export as MP3</h2>
+      <p class="hint" id="mp3-what"></p>
+      <div id="mp3-options" class="mp3-options" role="radiogroup" aria-label="Quality"></div>
+      <p class="hint">Made on this device: nothing is uploaded. Higher quality means a bigger file.</p>
+      <div class="dlg-actions">
+        <button type="button" class="btn" id="mp3-cancel">Cancel</button>
+        <span class="spacer"></span>
+        <button type="submit" class="btn primary" id="mp3-go">Export MP3</button>
+      </div>
+    </form>
+  </dialog>
+
   <!-- Chord picker -->
   <dialog id="chord-dlg" class="dlg">
     <form method="dialog">
@@ -388,16 +404,16 @@
         <li><b>⟲ Loop</b> repeats a bar while you practise: tap bars or type them, or loop the <b>Whole piece</b>. <b>Add repeat</b> puts repeat signs around the looped bars in the score; set how many times in <b>Adjust → Repeats</b>.</li>
         <li><b>Jam along:</b> <b>Make a backing track</b> picks a standard progression (pop, rock, blues, jazz, funk, latin, country) in any key, tempo and length, with drums, bass and chords, and suggests scales to solo with. It loops until you stop it. Press <b>✎ Edit chords</b> and tap any beat on the score to put a different chord there (a bar can hold several), then <b>Update backing track</b> once you're done; <b>Chords only</b> lets you hear your changes before that. It's saved in your Library like a recording.</li>
         <li><b>Blank page:</b> <b>Start from scratch</b> gives you empty bars in the key, time (4/4 or 3/4), groove and tempo you choose. Tap a beat on the score (or in the <b>Chords</b> chart) and pick a chord: the ones that belong to the key come first. Press <b>Update backing track</b> to hear them with the band. Each chord lasts until the next one, and the backing track follows.</li>
-        <li><b>Add a melody:</b> on a backing track or blank page, press <b>🎤 Add melody</b> and play or sing over it. <b>Use headphones</b>: through speakers the microphone hears the track too. After a one-bar count-in the track plays while you record; your notes are written into the score over its chords. With <b>Keep going round</b> on, the track loops for as long as you play, and every extra pass is added to the song when you press Stop (a pass you'd only just started doesn't count). <b>Hear</b> plays both together, the track alone or your melody alone. If the notes sit a little early or late (Bluetooth headphones add a delay), move them with <b>Timing</b> ◀ ▶; <b>Auto</b> lines them up with the beat again. Fix wrong notes with <b>✎ Edit notes</b>, and turn on <b>Tabs</b> for guitar or bass. Changing the key, chords or groove keeps your melody; changing the tempo, length, meter or count-in keeps it as written notes only. Sharing sends your melody as notes, never the recording. <b>Export → Audio</b> gives you the track and your melody mixed into one WAV file.</li>
-        <li><b>Add a melody over a recording (experimental):</b> on one of your recordings (a chord progression on guitar, say), press <b>🎤 Add melody</b>, choose what you'll play, and <b>use headphones</b> so the microphone hears only you. After a one-bar count-in, your recording plays from bar 1 while you play the melody over it. The melody gets a staff of its own under the score, in its instrument's clef. Your original recording is never changed: the melody is saved alongside it. Its notes follow the beat found in your recording, so this works best on recordings made with the metronome on. Otherwise check the tempo and bar lines (Adjust): when you change them, the melody is fitted again. <b>Hear</b>, <b>Timing</b> and <b>Export → Audio</b> work as they do on a backing track, and MIDI and MusicXML exports include the new staff. For now its notes can't be edited, and sharing or making an editable copy leaves it out.</li>
-        <li><b>Share:</b> <b>Share</b> gives you a link to the score (chords, melody, title) or, for a backing track, the recipe for the same track. Everything is inside the link, so nothing is uploaded. Whoever opens it gets a copy in their Library; a shared transcription plays with built-in sounds because the recording stays with you.</li>
+        <li><b>Add a melody:</b> on a backing track or blank page, press <b>🎤 Add melody</b> and play or sing over it. <b>Use headphones</b>: through speakers the microphone hears the track too. After a one-bar count-in the track plays while you record; your notes are written into the score over its chords. With <b>Keep going round</b> on, the track loops for as long as you play, and every extra pass is added to the song when you press Stop (a pass you'd only just started doesn't count). <b>Hear</b> plays both together, the track alone or your melody alone. If the notes sit a little early or late (Bluetooth headphones add a delay), move them with <b>Timing</b> ◀ ▶; <b>Auto</b> lines them up with the beat again. Fix wrong notes with <b>✎ Edit notes</b>, and turn on <b>Tabs</b> for guitar or bass. Changing the key, chords or groove keeps your melody; changing the tempo, length, meter or count-in keeps it as written notes only. Sharing sends your melody as notes, never the recording. <b>Export → Audio</b> (WAV) or <b>Audio (MP3)</b> gives you the track and your melody mixed into one file.</li>
+        <li><b>Add a melody over a recording (experimental):</b> on one of your recordings (a chord progression on guitar, say), press <b>🎤 Add melody</b>, choose what you'll play, and <b>use headphones</b> so the microphone hears only you. After a one-bar count-in, your recording plays from bar 1 while you play the melody over it. The melody gets a staff of its own under the score, in its instrument's clef. Your original recording is never changed: the melody is saved alongside it. Its notes follow the beat found in your recording, so this works best on recordings made with the metronome on. Otherwise check the tempo and bar lines (Adjust): when you change them, the melody is fitted again. <b>Hear</b>, <b>Timing</b> and <b>Export → Audio</b> work as they do on a backing track, and MIDI and MusicXML exports include the new staff. For now its notes can't be edited. Sharing or making an editable copy keeps it as written notes, played with built-in sounds; your recording of it stays on your device.</li>
+        <li><b>Share:</b> <b>Share</b> gives you a link to the score (chords, melody, any melody you added on its own staff, title) or, for a backing track, the recipe for the same track. Everything is inside the link, so nothing is uploaded. Whoever opens it gets a copy in their Library; a shared transcription plays with built-in sounds because the recording stays with you.</li>
         <li><b>Tabs:</b> under <b>Adjust</b>, tick <b>Tabs under the melody</b> to add guitar tablature (bass tab for bass takes). Frets are chosen to keep your hand in one place; tabs print and go into the MusicXML export.</li>
         <li>Open the <b>Tuner</b> under the Record button to tune up first. It only listens while it's open.</li>
         <li>Press <b>✎ Edit notes</b> to fix the melody: drag a note up/down or sideways, drag a note length from the palette onto the staff (or tap the staff) to add one, and use ♯ ♭, dot, delete and undo.</li>
         <li>Found a bug, or have an idea? Use <b>Send feedback</b> (below, or at the bottom of the page). For a bad transcription, attach the take so it can be checked.</li>
         <li>Curious how many people use Riff Score? The <a href="stats.html">public statistics</a> show anonymous daily totals. You can switch counting off there.</li>
         <li><b>Back up</b> your library from the Library tab (one .zip file), and restore it on another device.</li>
-        <li><b>Export</b> as PDF, MusicXML (MuseScore, Sibelius, Finale, Dorico, Guitar Pro), MIDI, JSON or <b>Audio</b> (the recording; a backing track with your melody mixed into one WAV). Everything is saved to your <b>Library</b> automatically.</li>
+        <li><b>Export</b> as PDF, MusicXML (MuseScore, Sibelius, Finale, Dorico, Guitar Pro), MIDI, JSON or <b>Audio</b>: WAV, or <b>MP3</b> at Standard (128 kbps), High (192) or Best (320) quality. A recording or backing track with your melody comes out mixed into one file. MP3s are made on your device. Everything is saved to your <b>Library</b> automatically: there's no Save button. A share link is a snapshot, so share again after making changes.</li>
       </ol>
       <h3>Tips</h3>
       <ul>

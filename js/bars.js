@@ -19,17 +19,26 @@ function tidy(chords) {
   return out;
 }
 
+/** The same change to the melody and to every added part's notes. */
+const eachLine = (score, fn) => ({
+  notes: fn(score.notes),
+  ...(score.parts ? { parts: score.parts.map((p) => ({ ...p, notes: fn(p.notes || []) })) } : {}),
+});
+
 /** Remove bars a..z (inclusive, 0-based). Later music moves up to close the gap. */
 export function deleteBars(score, a, z) {
   const M = score.beatsPerBar, k = z - a + 1;
   if (a < 0 || z >= score.measures || k < 1 || k >= score.measures) return score;
   const s0 = a * M, e0 = (z + 1) * M, n = k * M;
-  const notes = [];
-  for (const nt of score.notes) {
-    const end = nt.start + nt.dur;
-    if (nt.start < s0 - EPS) notes.push({ ...nt, dur: Math.min(end, s0) - nt.start });
-    else if (nt.start >= e0 - EPS) notes.push({ ...nt, start: nt.start - n });
-  }
+  const lines = eachLine(score, (list) => {
+    const notes = [];
+    for (const nt of list) {
+      const end = nt.start + nt.dur;
+      if (nt.start < s0 - EPS) notes.push({ ...nt, dur: Math.min(end, s0) - nt.start });
+      else if (nt.start >= e0 - EPS) notes.push({ ...nt, start: nt.start - n });
+    }
+    return notes;
+  });
   const chords = [];
   for (const c of score.chords) {
     const end = c.start + c.dur;
@@ -41,13 +50,13 @@ export function deleteBars(score, a, z) {
   const repeats = (score.repeats || [])
     .filter((r) => r.end < a || r.start > z)
     .map((r) => (r.start > z ? { ...r, start: r.start - k, end: r.end - k } : r));
-  return withBars({ ...score, notes, chords: tidy(chords), repeats }, score.measures - k);
+  return withBars({ ...score, ...lines, chords: tidy(chords), repeats }, score.measures - k);
 }
 
 /** Insert `count` empty bars before bar `at` (at = measures appends at the end). */
 export function insertBars(score, at, count = 1) {
   const M = score.beatsPerBar, s0 = at * M, n = count * M;
-  const notes = score.notes.map((nt) => (nt.start >= s0 - EPS ? { ...nt, start: nt.start + n } : { ...nt }));
+  const lines = eachLine(score, (list) => list.map((nt) => (nt.start >= s0 - EPS ? { ...nt, start: nt.start + n } : { ...nt })));
   let chords = score.chords.map((c) => ({ ...c }));
   // The chord sounding just before the new bars rings on through them.
   const ringing = chords.find((c) => c.start < s0 - EPS && c.start + c.dur >= s0 - EPS);
@@ -57,7 +66,7 @@ export function insertBars(score, at, count = 1) {
   chords = tidy(chords);
   const repeats = (score.repeats || []).map((r) => (r.start >= at ? { ...r, start: r.start + count, end: r.end + count }
     : r.end >= at ? { ...r, end: r.end + count } : r));
-  return withBars({ ...score, notes, chords, repeats }, score.measures + count);
+  return withBars({ ...score, ...lines, chords, repeats }, score.measures + count);
 }
 
 /** Keep only bars a..z. */
@@ -94,7 +103,7 @@ function withBars(score, measures) {
     ...score,
     measures, autoMeasures: measures, audioMeasures: measures,
     beatTimes: Array.from({ length: total + 1 }, (_, i) => i * spb),
-    notes: score.notes.filter((n) => n.start < total - EPS).map((n) => ({ ...n, dur: Math.min(n.dur, total - n.start) })),
+    ...eachLine(score, (list) => list.filter((n) => n.start < total - EPS).map((n) => ({ ...n, dur: Math.min(n.dur, total - n.start) }))),
     chords: score.chords.filter((c) => c.start < total - EPS).map((c) => ({ ...c, dur: Math.min(c.dur, total - c.start) })),
   };
 }

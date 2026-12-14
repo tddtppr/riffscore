@@ -92,3 +92,20 @@ test('a melody played over a strummed recording is fitted to its detected beats'
   const notes = transcribeMelody(F, { beatTimes: grid0.map((t) => t + shift), grid: 2 });
   assert.deepEqual(notes.map((n) => [n.start, n.midi]), melody.map(([b, , m]) => [b, m]));
 });
+
+test('share links carry an added part; bar edits move it with the melody', async () => {
+  const { packScore, unpackScore } = await import('../js/share.js');
+  const { deleteBars, insertBars, withTempo } = await import('../js/bars.js');
+  const sc = score({ measures: 3, parts: [{ ...part, instrument: 'bass', label: 'Bass', clef: 'bass', transpose: 12, notes: [{ start: 1, dur: 1, midi: 40 }, { start: 9, dur: 2, midi: 43 }] }] });
+  const back = unpackScore(JSON.parse(JSON.stringify(packScore(sc))));
+  assert.equal(back.parts.length, 1);
+  assert.deepEqual(back.parts[0], { instrument: 'bass', label: 'Bass', clef: 'bass', transpose: 12, notes: [{ midi: 40, start: 1, dur: 1 }, { midi: 43, start: 9, dur: 2 }] });
+  assert.ok(!('parts' in unpackScore(packScore(score()))), 'no parts, no key');
+  // Hostile input: unknown instruments and bad notes are dropped.
+  assert.ok(!('parts' in unpackScore({ ...packScore(sc), p: [{ i: '__proto__', n: [[40, 0, 1]] }, { i: 'voice', n: [[999, 0, 1]] }, 'x'] })));
+  // Deleting bar 1 moves the part's later note up a bar; inserting a bar moves it back.
+  const del = deleteBars(back, 0, 0);
+  assert.deepEqual(del.parts[0].notes, [{ midi: 43, start: 5, dur: 2 }]);
+  assert.deepEqual(insertBars(del, 0).parts[0].notes, [{ midi: 43, start: 9, dur: 2 }]);
+  assert.equal(withTempo(back, 90).parts[0].notes.length, 2);
+});

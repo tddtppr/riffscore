@@ -32,7 +32,16 @@ export function packScore(sc) {
     r: (sc.repeats || []).map((r) => [r.start, r.end, r.times]),
     ch: sc.chords.map((c) => (c.bass != null && c.bass !== c.root ? [r3(c.start), r3(c.dur), c.root, c.quality, c.bass] : [r3(c.start), r3(c.dur), c.root, c.quality])),
     n: sc.notes.map((n) => [n.midi, r3(n.start), r3(n.dur)]),
+    // Added parts (a melody recorded over a recording): instrument and notes each.
+    ...(sc.parts && sc.parts.length ? { p: sc.parts.map((pt) => ({ i: pt.instrument, n: (pt.notes || []).map((n) => [n.midi, r3(n.start), r3(n.dur)]) })) } : {}),
   };
+}
+
+/** Clef for a part: the instrument's, or (voice, other) by where its notes sit. */
+function partClef(inst, notes) {
+  if (inst.clef !== 'auto') return inst.clef;
+  const m = notes.map((n) => n.midi).sort((a, b) => a - b);
+  return m.length && m[Math.floor(m.length / 2)] < 55 ? 'bass' : 'treble';
 }
 
 /** A playable, printable score from packScore() output, with an even beat grid. */
@@ -41,7 +50,12 @@ export function unpackScore(p) {
   const M = [2, 3, 4, 5, 6, 7].includes(p.b) ? p.b : 4, bars = Math.max(1, Math.min(512, p.m | 0)), tempo = Math.max(20, Math.min(400, Number(p.tp) || 100));
   const spb = 60 / tempo, total = bars * M;
   const list = (a) => (Array.isArray(a) ? a.slice(0, 20000) : []);
-  const notes = list(p.n).filter((n) => Array.isArray(n) && num(n[0], 0, 127) && num(n[1], 0, total) && num(n[2], 0.01, total)).map(([midi, start, dur]) => ({ midi, start, dur }));
+  const noteList = (a) => list(a).filter((n) => Array.isArray(n) && num(n[0], 0, 127) && num(n[1], 0, total) && num(n[2], 0.01, total)).map(([midi, start, dur]) => ({ midi, start, dur }));
+  const notes = noteList(p.n);
+  const parts = list(p.p).slice(0, 4).filter((pt) => pt && typeof pt.i === 'string' && Object.hasOwn(INSTRUMENTS, pt.i)).map((pt) => {
+    const inst = INSTRUMENTS[pt.i], pn = noteList(pt.n);
+    return { instrument: pt.i, label: inst.label, clef: partClef(inst, pn), transpose: inst.transpose || 0, notes: pn };
+  }).filter((pt) => pt.notes.length);
   const chords = list(p.ch).filter((c) => Array.isArray(c) && num(c[0], 0, total) && num(c[1], 0.01, total) && num(c[2], -1, 11) && Object.hasOwn(QUALITY_BY_ID, c[3] || ''))
     .map(([start, dur, root, quality, bass]) => ({ start, dur, root, quality: quality || '', ...(num(bass, 0, 11) && root >= 0 ? { bass } : {}) }));
   const repeats = list(p.r).filter((r) => Array.isArray(r) && num(r[0], 0, bars - 1) && num(r[1], r[0], bars - 1) && num(r[2], 2, 8)).map(([start, end, times]) => ({ start, end, times }));
@@ -66,6 +80,7 @@ export function unpackScore(p) {
     slashes: !notes.length,
     melodyEdited: false,
     shared: true,
+    ...(parts.length ? { parts } : {}),
   };
 }
 

@@ -18,6 +18,7 @@ Riff Score is a browser app with four main flows:
 ### Design rules (do not break these)
 
 - **No dependencies and no build step.** Plain HTML, CSS and native ES modules. `node` is only for the dev server and tests. Don't add npm packages, bundlers or frameworks.
+  - **The one exception is `vendor/`**: third-party files copied in unchanged, each with its licence, source, version and SHA-256 in a README. They are served as they are, with no package manager. At present that is only lamejs (MP3 encoding, LGPL-3.0, §12); `test/mp3.test.js` checks the hash.
 - **Everything stays on the device.** Audio analysis runs in the browser. Takes live in IndexedDB. The only network calls are:
   - optional feedback;
   - anonymous counters (`/ping`);
@@ -55,6 +56,7 @@ worker/               Cloudflare Worker: src/index.js (feedback), src/stats.js, 
 test/                 node --test suites
 tools/serve.js        Zero-dependency static dev server (PORT env, default 8000)
 bench/                Transcription benchmark page (§16.1); not part of the app
+vendor/lamejs/        lame.min.js 1.2.1, unchanged (LGPL-3.0; licence texts and README with its SHA-256)
 docs/                 This manual and README screenshots
 LICENSE (AGPL-3.0-only), CLA.md, CONTRIBUTING.md, README.md
 ```
@@ -85,6 +87,8 @@ LICENSE (AGPL-3.0-only), CLA.md, CONTRIBUTING.md, README.md
 | `guitar.js` | Guitar chord shapes and diagrams | `guitarShape`, `diagramSvg`, `TUNING` |
 | `tab.js` | Melody to tablature | `TAB_TUNINGS`, `positions`, `tabulate`, `scoreTab` |
 | `musicxml.js`, `midi.js` | Exporters | `toMusicXML`, `toMidi`, `chordVoicing` |
+| `mp3.js` | MP3 export: decode and resample to 44.1 kHz, encode in a worker | `MP3_RATE`, `MP3_QUALITIES`, `mp3Size`, `audioChannels`, `encodeMp3` |
+| `mp3worker.js` | Classic worker: `importScripts` lamejs, encodes 16-bit PCM, reports progress | none |
 | `share.js` | Share-link encode and decode | `packScore`, `unpackScore`, `shareUrl`, `readShare`, `shareId` |
 | `storage.js` | IndexedDB library | `saveTake`, `getTake`, `deleteTake`, `listTakes`, `deleteLibrary` |
 | `backup.js` | Library export and import (.zip) | `exportLibrary`, `importLibrary`, `zip`, `unzip` |
@@ -227,6 +231,7 @@ These are UI preferences only, never user content:
 - `riffscore.instrument`, `.metro`, `.bpm`, `.countdown`, `.diagrams`, `.tabs`, `.sound`, `.source`, `.chordchart`
 - `riffscore.jam` and `riffscore.compose`: the last dialog choices.
 - `riffscore.hear` (Both/Track/Melody), `riffscore.melodyInst` and `riffscore.melodyLoop`: Add melody choices.
+- `riffscore.mp3`: the last MP3 quality (kbps).
 - `riffscore.stats`: `'off'` means opted out of the counters.
 
 ---
@@ -642,11 +647,11 @@ The **effective start** is `start − shift + nudge`. The track's `beatTimes` mi
 - `startMelodyRecording` calls `recordOver` with `clickBeats = M` at the first bar's pace (`(beatTimes[M] − beatTimes[0]) / M`), `from = beatTimes[0]` (bar 1) and `until` = the end of the last bar + 0.3 s. No "keep going round".
 - `withPart(sc)` (from `analyze`, `retranscribe` and `applyMelody`) puts the notes in `sc.parts`, not `sc.notes`. Unless hand-edited (which isn't possible yet), they are **fitted again** to the current grid every time, `transcribeMelody(state.melodyF, {beatTimes: beatTimes − effectiveStart})`, so they follow changes to the tempo, meter, bar lines, start and end. Until `state.melodyF` is ready (it's analysed in the background after a take opens, `loadPartFeatures`), the saved `detected` notes are shown.
 - `runExtraction` queues its jobs, since the one worker answers one request at a time (the take's analysis and the melody's can overlap).
-- Bars mode stays on; a cut in the middle makes a composition, which (like sharing) leaves the added part out.
+- Bars mode stays on; a cut in the middle makes a composition. Compositions and share links keep the added part as notes (`packScore` writes `p`, §10.1); its audio stays on the device.
 
-**UI.** The button `#rec-melody-btn` ("🎤 Add melody", tagged *experimental*) shows only on recordings without one. The dialog is the same one, with the headphones notice, an extra note about the recording staying as it is, and no loop option. The melody card is the same, titled "Your melody (experimental)", with Hear: Both / Recording / Melody and Timing; no Tabs (those belong to the recording's melody). Export → Audio mixes recording and melody (`mixdown`); MIDI and MusicXML include the part.
+**UI.** The button `#rec-melody-btn` ("🎤 Add melody", tagged *experimental*) shows only on recordings without one. The dialog is the same one, with the headphones notice, an extra note about the recording staying as it is, and no loop option. The melody card is the same, titled "Your melody (experimental)", with Hear: Both / Recording / Melody and Timing; no Tabs (those belong to the recording's melody). Export → Audio (WAV) and Audio (MP3) mix recording and melody (`mixdown`); MIDI and MusicXML include the part.
 
-**Limits for now:** one added part; its notes can't be edited; sharing and compositions drop it.
+**Limits for now:** one added part; its notes can't be edited. In a share link or composition it is written notes only, played with built-in sounds.
 - **Share:** a jam payload gains `m: {i: instrument, n: [[midi, start, dur]]}`, which is validated with `unpackScore` against the spec's length. The recording is never shared.
 - **Backup:** `library.json` entries gain `melodyFile` and `melodyType`.
 - **Testing without a microphone:** headless Chromium/Brave with `--use-fake-ui-for-media-stream --use-fake-device-for-media-stream --use-file-for-fake-audio-capture=<wav>` needs `--no-sandbox`; otherwise the sandbox can't read the file and the "microphone" is silent.
@@ -663,7 +668,9 @@ JSON = {v: 1, k: 'jam',   t: title, spec: <jam spec>, m?: {i, n}}   (m: an added
      | {v: 1, k: 'score', t: title, s: <packed score>}
 ```
 
-A packed score is `{tp, b, kt, km, m, n: [[midi,start,dur]], ch: [[start,dur,root,quality,bass?]], r: [[start,end,times]], c, x, i}`. Numbers are rounded to 3 decimal places.
+A packed score is `{tp, b, kt, km, m, n: [[midi,start,dur]], ch: [[start,dur,root,quality,bass?]], r: [[start,end,times]], c, x, i, p?}`. Numbers are rounded to 3 decimal places.
+
+`p` holds added parts (§9.4): `[{i: instrument, n: [[midi,start,dur]]}]`. `unpackScore` keeps at most 4. Each `i` must be a key of `INSTRUMENTS` (`Object.hasOwn`), and its notes are checked like `n`. The clef and transposition come from the instrument, not from the link. Parts with no valid notes are dropped, and `parts` is only set when one is left.
 
 ### 10.2 Security
 
@@ -711,7 +718,10 @@ All exports go through one handler in `app.js`, which pings `export`:
 | PDF | `window.print()`. Print CSS hides the UI and leaves the score. |
 | MusicXML | `toMusicXML(score, title, {tab})`. `divisions = DIV`, harmony elements (with `<bass>` for slash chords), ties and repeats. With tab it adds a second TAB staff (`staff-tuning`, `<technical><string><fret>`, `<backup>`). Each added part (`score.parts`) becomes a part of its own (`P2`…), with its clef and transposition, ties and repeats. |
 | MIDI | `toMidi(score, title)`: format 1, PPQ 480, tempo/meta track, melody track (instrument GM program), chord track (`chordVoicing`; slash bass added at `36 + bass`), and one track per added part on channels 3, 4… |
-| Audio | The take's own audio (original format for recordings, WAV for backing tracks). For a track or recording with a recorded melody: `mixdown()` renders track and melody together (OfflineAudioContext, 44.1 kHz stereo). The melody starts at its effective start; its gain is set so its RMS (over sound, not gaps) is 0.9 × the track's, clamped to 0.25–8. Then `finish()` levels and limits the mix, and the result is a WAV. Hidden for shared scores, which have no audio. |
+| Audio (WAV) | The take's own audio (original format for recordings, WAV for backing tracks). For a track or recording with a recorded melody: `mixdown()` renders track and melody together (OfflineAudioContext, 44.1 kHz stereo). The melody starts at its effective start; its gain is set so its RMS (over sound, not gaps) is 0.9 × the track's, clamped to 0.25–8. Then `finish()` levels and limits the mix. `mixdown` returns `{channels, sampleRate}`; this row encodes it with `encodeWav`. Hidden for shared scores, which have no audio. |
+| Audio (MP3) | Dialog `#mp3-dlg` offers 128 kbps (Standard), 192 (High) and 320 (Best), with a size estimate each (`mp3Size`, from the transport's duration). The choice is remembered in localStorage `riffscore.mp3` (default 192). The source is `mixdown()` when there is a recorded melody, otherwise `audioChannels(blob)`: decoded, at most 2 channels, resampled to 44.1 kHz (`OfflineAudioContext`). `encodeMp3` sends the channels to `mp3worker.js`, which uses lamejs (CBR, MPEG-1 Layer III, blocks of 1152 × 32 samples) and posts `{progress}` (shown in the busy text), then `{mp3}` or `{error}`. Hidden for shared scores. |
+
+**lamejs** is vendored in `vendor/lamejs/` (§1 design rules). It is LGPL-3.0, which allows it alongside the AGPL app: it is a separate, unmodified file that users can replace, with its licence texts next to it. Upgrading it means replacing `lame.min.js`, updating the README's version and SHA-256, and running `test/mp3.test.js`.
 
 ---
 
@@ -787,6 +797,9 @@ PORT=8771 npm start # dev server for manual/browser checks
 | `progressions.test.js` | `jamScore` (edits per beat, blank pages, 3/4), key chords, slash and extended chords |
 | `bars.test.js` | Delete, insert and keep bars; `setChordAt`; spec bar edits |
 | `share.test.js` | Round trips, validation, hostile input (prototype keys, out-of-range values) |
+| `parts.test.js` | Added parts: rendering, MIDI/MusicXML, alignment on a detected grid, share-link round trip and hostile parts, bar edits moving part notes |
+| `edits.test.js` | `applyChordEdits` (gap, remove, move, merge), `beatToTime`/`timeToBeat`, Set bar 1 |
+| `mp3.test.js` | Runs `mp3worker.js` in a VM with an `importScripts` shim. Checks the vendored file's SHA-256 against its README, and that mono and stereo at 128/192/320 give valid MPEG-1 Layer III frames of the right rate, bitrate and size |
 | `tab.test.js` | Positions, range folding, Viterbi choices |
 | `stats.test.js`, `worker.test.js` | Worker logic with fake D1, KV and R2 |
 | `bench.test.js` | Benchmark measures (chord/note/key scoring) and test-song generation |
@@ -873,7 +886,7 @@ Add a unit test for any pure logic you change.
 
 **Limitations**
 - **Add melody:** one melody per track for now. It assumes headphones, since nothing removes the track from the microphone signal.
-- **Add melody over a recording** (experimental): one part, not editable, left out of shares and compositions. It relies on the recording's detected beat, which is often wrong for chords alone without the metronome.
+- **Add melody over a recording** (experimental): one part, not editable; shares and compositions carry it as notes only. It relies on the recording's detected beat, which is often wrong for chords alone without the metronome.
 - **Monophonic melody only:** chords played on the same instrument as the melody can confuse pitch tracking.
 - Chord detection covers triads and the common 7ths. 9ths, 13ths, m7♭5 and slash chords must be picked by hand.
 - **Meter:** only 3/4 and 4/4 are detected, and there is no mid-song meter or tempo change. Rubato playing without a metronome can drift.

@@ -1,6 +1,6 @@
 # Contributing to Riff Score
 
-Thanks for helping! Riff Score is deliberately small: plain HTML, CSS and JavaScript modules, no dependencies and no build step. Please keep it that way.
+Thanks for helping! Riff Score is deliberately small: plain HTML, CSS and JavaScript modules, no dependencies and no build step. Please keep it that way. The one exception is `vendor/`: third-party files copied in unchanged, with their licence, version and SHA-256 (at present only lamejs, for MP3 export). Please ask in an issue before adding to it.
 
 ## Running it
 
@@ -27,7 +27,7 @@ The microphone only works on `localhost` or over `https://`. To try it on your p
 | `js/progressions.js`, `js/backing.js` | Chord progressions and blank pages; backing-track renderer |
 | `js/theory.js`, `js/guitar.js`, `js/tab.js` | Spelling, chords, keys; chord diagrams; melody → tablature |
 | `js/audio.js`, `js/sampler.js`, `js/sound.js` | Microphone, decoding, playback, samples, voicings |
-| `js/musicxml.js`, `js/midi.js` | Exporters |
+| `js/musicxml.js`, `js/midi.js`, `js/mp3.js`, `js/mp3worker.js` | Exporters (MP3 uses the vendored lamejs in `vendor/`) |
 | `js/share.js` | Share links (score/recipe compressed into the URL fragment) |
 | `js/storage.js`, `js/backup.js` | IndexedDB library; zip backup |
 | `js/tuner.js`, `js/feedback.js`, `js/diagnostics.js`, `js/stats.js`, `js/config.js` | Tuner; feedback form; error capture; anonymous counters; settings |

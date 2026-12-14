@@ -10,6 +10,7 @@ import { beatToTime, timeToBeat } from './score.js';
 import { TAB_TUNINGS } from './tab.js';
 import { toMusicXML } from './musicxml.js';
 import { toMidi } from './midi.js';
+import { MP3_QUALITIES, MP3_RATE, mp3Size, audioChannels, encodeMp3 } from './mp3.js';
 import { INSTRUMENTS, ALL_KEYS, chordName, parseChord, spell } from './theory.js';
 import { saveTake, listTakes, getTake, deleteTake, deleteLibrary } from './storage.js';
 import { exportLibrary, importLibrary } from './backup.js';
@@ -1795,7 +1796,8 @@ $('share-btn').addEventListener('click', async () => {
     }
   } else {
     payload = { k: 'score', t: title(), s: packScore(sc) };
-    what = `The chords${sc.notes.length ? ' and the melody' : ''}, ready to play, print or export. Your recording stays on this device.`;
+    const added = (sc.parts || []).filter((p) => p.notes.length).map((p) => p.label.toLowerCase());
+    what = `The chords${sc.notes.length ? ' and the melody' : ''}${added.length ? `${sc.notes.length ? ',' : ''} and the ${added.join(', ')} melody you added (as notes, on its own staff)` : ''}, ready to play, print or export. Your recordings stay on this device.`;
   }
   const url = await shareUrl(payload);
   $('share-url').value = url;
@@ -1977,6 +1979,8 @@ function exportAs(fmt) {
     deliver(`${name}.mid`, toMidi(sc, title()), 'audio/midi');
   } else if (fmt === 'audio') {
     exportAudio(name);
+  } else if (fmt === 'mp3') {
+    askMp3(name);
   } else if (fmt === 'json') {
     const out = { format: 'riffscore', version: 1, title: title(), ...sc, chords: sc.chords.map((c) => ({ ...c, name: chordName(c, sc.key.fifths) })) };
     deliver(`${name}.json`, JSON.stringify(out, null, 2), 'application/json');
@@ -1994,7 +1998,8 @@ async function exportAudio(name) {
   }
   busy(true, 'Mixing…');
   try {
-    deliver(`${name}.wav`, await mixdown(state.blob, state.melodyBlob, effStart(od)), 'audio/wav');
+    const mix = await mixdown(state.blob, state.melodyBlob, effStart(od));
+    deliver(`${name}.wav`, encodeWav(mix.channels, mix.sampleRate), 'audio/wav');
   } catch (err) {
     toast(`Could not mix the audio: ${err.message || err}`, 4000);
   } finally {
@@ -2002,11 +2007,55 @@ async function exportAudio(name) {
   }
 }
 
-/** Track + melody (which starts at track time `start`) as a stereo WAV, the melody brought to the track's level. */
+/** What Export → Audio gives: the take's audio, or with a recorded melody, the two mixed. */
+const mixedMelody = () => {
+  const od = !state.settings.shared && state.settings.overdub;
+  return od && od.audio && state.melodyBlob ? od : null;
+};
+
+const MP3_KEY = 'riffscore.mp3';
+
+/** Export → MP3: pick a quality, then encode (in a worker) and deliver. */
+function askMp3(name) {
+  const dlg = $('mp3-dlg'), seconds = transport.buffer ? transport.buffer.duration : 0;
+  const od = mixedMelody(), last = Number(localStorage.getItem(MP3_KEY)) || 192;
+  $('mp3-what').textContent = od ? (state.settings.jam ? 'The backing track and your melody, mixed.' : 'Your recording and the melody you added, mixed.')
+    : state.settings.jam ? 'The backing track.' : 'Your recording.';
+  const mb = (k) => (seconds ? ` · about ${(mp3Size(seconds, k) / 1e6).toFixed(1)} MB` : '');
+  $('mp3-options').innerHTML = MP3_QUALITIES.map((q) => `<label class="check mp3-opt"><input type="radio" name="mp3q" value="${q.kbps}"${q.kbps === last ? ' checked' : ''}> <span><b>${q.label}</b> · ${q.kbps} kbps<small>${q.hint}${mb(q.kbps)}</small></span></label>`).join('');
+  $('mp3-go').onclick = (e) => {
+    e.preventDefault();
+    const kbps = Number(dlg.querySelector('input[name="mp3q"]:checked')?.value) || 192;
+    localStorage.setItem(MP3_KEY, String(kbps));
+    dlg.close();
+    exportMp3(name, kbps);
+  };
+  $('mp3-cancel').onclick = () => dlg.close();
+  dlg.showModal();
+}
+
+async function exportMp3(name, kbps) {
+  const od = mixedMelody();
+  busy(true, od ? 'Mixing…' : 'Making the MP3…');
+  try {
+    const { channels, sampleRate } = od ? await mixdown(state.blob, state.melodyBlob, effStart(od)) : await audioChannels(state.blob);
+    $('busy-text').textContent = 'Making the MP3…';
+    const blob = await encodeMp3(channels, sampleRate, kbps, (p) => { $('busy-text').textContent = `Making the MP3… ${Math.round(p * 100)}%`; });
+    busy(false);
+    await deliver(`${name}.mp3`, blob, 'audio/mpeg');
+  } catch (err) {
+    noteError('mp3', err);
+    toast(`Could not make the MP3: ${err.message || err}`, 4500);
+  } finally {
+    busy(false);
+  }
+}
+
+/** Track + melody (which starts at track time `start`) as stereo channels at 44.1 kHz, the melody brought to the track's level. */
 async function mixdown(trackBlob, melodyBlob, start) {
   const ac = audioContext();
   const [track, melody] = await Promise.all([trackBlob, melodyBlob].map(async (b) => ac.decodeAudioData(await b.arrayBuffer())));
-  const RATE = 44100;
+  const RATE = MP3_RATE;
   const rms = (buf) => {
     let e = 0, n = 0;
     for (let c = 0; c < buf.numberOfChannels; c++) {
@@ -2027,7 +2076,7 @@ async function mixdown(trackBlob, melodyBlob, start) {
   const out = await oc.startRendering();
   const chans = [out.getChannelData(0), out.getChannelData(1)];
   finishMix(chans);
-  return encodeWav(chans, RATE);
+  return { channels: chans, sampleRate: RATE };
 }
 
 function setMenu(open) {
