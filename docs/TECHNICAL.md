@@ -49,15 +49,16 @@ manifest.webmanifest  PWA install metadata
 sw.js                 Service worker (offline cache)
 robots.txt, sitemap.xml, CNAME
 css/style.css         All styles (light/dark via prefers-color-scheme)
-icons/                logo.svg (adaptive), logo-ink.svg (fixed), icon.svg, PNG icons, og.png
+icons/                logo.svg (adaptive), logo-ink.svg (fixed), icon.svg, PNG icons, og.png (all from tools/brand.mjs)
 sounds/               Sparse FluidR3 GM samples: piano/ guitar/ bass/ voice/ (<midi>.mp3)
 js/                   App modules (below)
 worker/               Cloudflare Worker: src/index.js (feedback), src/stats.js, schema.sql, wrangler.toml
 test/                 node --test suites
 tools/serve.js        Zero-dependency static dev server (PORT env, default 8000)
+tools/brand.mjs       Draws the icon and logo SVGs (§15); brand-glyphs.json holds the logo's letter outlines
 bench/                Transcription benchmark page (§16.1); not part of the app
 vendor/lamejs/        lame.min.js 1.2.1, unchanged (LGPL-3.0; licence texts and README with its SHA-256)
-docs/                 This manual and README screenshots
+docs/                 This manual, README screenshots, and brand-archive/ (earlier icons and logos)
 LICENSE (AGPL-3.0-only), CLA.md, CONTRIBUTING.md, README.md
 ```
 
@@ -781,6 +782,8 @@ All exports go through one handler in `app.js`, which pings `export`:
 - `index.html` has a canonical link, Open Graph and Twitter tags (`icons/og.png`, 1200×630) and JSON-LD `WebApplication`, plus a crawlable intro section (h1/h2).
 - `robots.txt` and `sitemap.xml` list the public pages. `privacy.html` and `stats.html` have canonical tags.
 - Search Console and Bing Webmaster verification are done by the maintainer outside the repo.
+
+**Icon and logo.** The mark is a guitar-neck R whose leg is a strip of piano keys, running into an S drawn as a five-line staff (cream and coral on ink `#1d1b19`). `node tools/brand.mjs [dir]` writes `icons/icon.svg`, `logo.svg` (switches to cream in dark mode, for the README on GitHub) and `logo-ink.svg` (the fixed version the pages' headers use). It also writes the sources for the PNGs into `dir`: `icon-full.svg` (no rounded corners, for `icon-180/192/512.png`, since iOS and Android round them), `icon-maskable.svg` (mark at 62%, inside Android's safe circle) and `logo-light.svg`. Render each PNG at its exact size in a headless browser (`--screenshot --window-size=N,N`). `og.png` is the same at 1200×630: `logo-ink.svg`, the tagline and the icon on `#f6f4ef`. The words "iff" and "core" are outlines from Fraunces SemiBold (SIL Open Font License), kept in `tools/brand-glyphs.json`, so no font is loaded. After changing any of them, bump `CACHE` in `sw.js`. Earlier versions are kept in `docs/brand-archive/` (not used by the app).
 
 ---
 
