@@ -71,6 +71,24 @@ export function t(s, vars) {
   return fill(typeof v === 'string' ? v : s, vars);
 }
 
+const others = new Map();
+/**
+ * An English string in another language, without switching to it: the Language
+ * dialog's Apply button speaks the language you picked. English if that
+ * language's file can't be had.
+ */
+export async function tIn(code, s) {
+  if (code === lang) return t(s);
+  if (!CODES.has(code) || code === 'en') return s;
+  if (!others.has(code)) {
+    others.set(code, fetch(new URL(`../locales/${code}.json`, import.meta.url))
+      .then((res) => { if (!res.ok) throw new Error(res.status); return res.json(); })
+      .catch(() => { others.delete(code); return {}; }));
+  }
+  const v = (await others.get(code))[hash(s)];
+  return typeof v === 'string' ? v : s;
+}
+
 /** A number in the current language's style. */
 export const num = (n) => Number(n).toLocaleString(lang);
 

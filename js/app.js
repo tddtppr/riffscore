@@ -32,7 +32,7 @@ import { packScore, unpackScore, shareUrl, readShare, shareId } from './share.js
 import { deleteBars, insertBars, keepBars, setChordAt, moveChord, withTempo, deleteSpecBars, insertSpecBars, repeatSpec } from './bars.js';
 import { cutSettings, spliceChannels } from './splice.js';
 import { SLICE_FROM, defaultSection, clampSection, fmtTime, parseTime, peaks, sectionChannels } from './slice.js';
-import { t, tn, N_, num, currentLang, LANGS, LANG_KEY, pickLang, loadLanguage, translatePage, squash } from './i18n.js';
+import { t, tn, N_, num, currentLang, LANGS, LANG_KEY, pickLang, tIn, loadLanguage, translatePage, squash } from './i18n.js';
 import { chordLabel, chordText, chordsText, keyLabel, noteLabel, NOTE_STYLES, NOTES_KEY, setNoteStyle, noteStyle, defaultNoteStyle } from './names.js';
 
 const $ = (id) => document.getElementById(id);
@@ -157,7 +157,7 @@ function busy(on, text = t('Analyzing…')) {
   $('rec-btn').disabled = on;
 }
 
-// The ⋯ menu in the header: Help, feedback, About, Privacy, statistics.
+// The ⋯ menu in the header: Help, feedback, About, Privacy, statistics, Language.
 function setAppMenu(open) {
   $('app-menu').hidden = !open;
   $('app-menu-btn').setAttribute('aria-expanded', open);
@@ -193,7 +193,18 @@ $('lang-btn').addEventListener('click', () => {
   $('notes-sel').innerHTML = Object.entries(NOTE_STYLES).map(([id, label]) => `<option value="${id}">${t(label)}</option>`).join('');
   $('notes-sel').value = noteStyle();
   // A new language brings its usual note names, unless you chose your own.
-  $('lang-sel').onchange = () => { if (!stored(NOTES_KEY)) $('notes-sel').value = defaultNoteStyle($('lang-sel').value); };
+  // Apply speaks the language you picked; Cancel stays in the one you have.
+  const showApply = async () => {
+    const code = $('lang-sel').value, text = await tIn(code, 'Apply');
+    if ($('lang-sel').value !== code) return; // picked another meanwhile
+    $('lang-ok').textContent = text;
+    $('lang-ok').lang = code;
+  };
+  $('lang-sel').onchange = () => {
+    if (!stored(NOTES_KEY)) $('notes-sel').value = defaultNoteStyle($('lang-sel').value);
+    showApply();
+  };
+  showApply();
   $('lang-dlg').showModal();
 });
 $('lang-dlg').addEventListener('close', async () => {
