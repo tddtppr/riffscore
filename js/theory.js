@@ -1,5 +1,7 @@
 // Music theory helpers: note spelling, chords, keys, instruments.
 
+import { N_ } from './i18n.js';
+
 export const PC_SHARP = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 export const PC_FLAT = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B'];
 const PC_NEUTRAL = ['C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B'];
@@ -168,9 +170,9 @@ export function keyFromName(name) {
 
 // Instrument settings: pitch-tracking range, notation clef, written transposition (semitones).
 export const INSTRUMENTS = {
-  piano: { label: 'Piano / keys', minF: 50, maxF: 2000, clef: 'auto', transpose: 0, program: 0 },
-  guitar: { label: 'Guitar', minF: 75, maxF: 1400, clef: 'treble', transpose: 12, program: 25 },
-  bass: { label: 'Bass', minF: 38, maxF: 450, clef: 'bass', transpose: 12, program: 33 },
-  voice: { label: 'Voice / whistle', minF: 70, maxF: 1500, clef: 'auto', transpose: 0, program: 52 },
-  other: { label: 'Other', minF: 50, maxF: 2000, clef: 'auto', transpose: 0, program: 0 },
+  piano: { label: N_('Piano / keys'), minF: 50, maxF: 2000, clef: 'auto', transpose: 0, program: 0 },
+  guitar: { label: N_('Guitar'), minF: 75, maxF: 1400, clef: 'treble', transpose: 12, program: 25 },
+  bass: { label: N_('Bass'), minF: 38, maxF: 450, clef: 'bass', transpose: 12, program: 33 },
+  voice: { label: N_('Voice / whistle'), minF: 70, maxF: 1500, clef: 'auto', transpose: 0, program: 52 },
+  other: { label: N_('Other'), minF: 50, maxF: 2000, clef: 'auto', transpose: 0, program: 0 },
 };

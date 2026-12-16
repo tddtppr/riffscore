@@ -2,6 +2,7 @@
 // 'export'): no ID, no cookie, nothing stored on the device except the user's
 // own opt-out choice. Totals are public (stats.html). See privacy.html §5.
 import { STATS_URL } from './config.js';
+import { t, tn } from './i18n.js';
 
 const OPT_KEY = 'riffscore.stats';
 
@@ -34,10 +35,12 @@ export async function fetchStats() {
   } catch { return null; }
 }
 
-const fmt = (n) => n.toLocaleString();
-
 /** "This week: 214 musicians recorded 630 riffs · 95 exports" */
 export function weekLine(s) {
   const w = s.week;
-  return `This week: ${fmt(w.visitors)} ${w.visitors === 1 ? 'musician' : 'musicians'} recorded ${fmt(w.transcribe)} ${w.transcribe === 1 ? 'riff' : 'riffs'} · ${fmt(w.export)} ${w.export === 1 ? 'export' : 'exports'}`;
+  return t('This week: {musicians} recorded {riffs} · {exports}', {
+    musicians: tn(w.visitors, '{n} musician', '{n} musicians'),
+    riffs: tn(w.transcribe, '{n} riff', '{n} riffs'),
+    exports: tn(w.export, '{n} export', '{n} exports'),
+  });
 }

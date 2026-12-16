@@ -11,7 +11,7 @@ import { TAB_TUNINGS } from './tab.js';
 import { toMusicXML } from './musicxml.js';
 import { toMidi } from './midi.js';
 import { MP3_QUALITIES, MP3_RATE, mp3Size, audioChannels, encodeMp3 } from './mp3.js';
-import { INSTRUMENTS, ALL_KEYS, chordName, parseChord, spell } from './theory.js';
+import { INSTRUMENTS, ALL_KEYS, chordName, parseChord, spell, keyFromName } from './theory.js';
 import { saveTake, listTakes, getTake, deleteTake, deleteLibrary } from './storage.js';
 import { exportLibrary, importLibrary } from './backup.js';
 import { initFeedback, openFeedback } from './feedback.js';
@@ -32,8 +32,22 @@ import { packScore, unpackScore, shareUrl, readShare, shareId } from './share.js
 import { deleteBars, insertBars, keepBars, setChordAt, moveChord, withTempo, deleteSpecBars, insertSpecBars, repeatSpec } from './bars.js';
 import { cutSettings, spliceChannels } from './splice.js';
 import { SLICE_FROM, defaultSection, clampSection, fmtTime, parseTime, peaks, sectionChannels } from './slice.js';
+import { t, tn, N_, num, currentLang, LANGS, LANG_KEY, pickLang, loadLanguage, translatePage, squash } from './i18n.js';
+import { chordLabel, chordText, chordsText, keyLabel, noteLabel, NOTE_STYLES, NOTES_KEY, setNoteStyle, noteStyle, defaultNoteStyle } from './names.js';
 
 const $ = (id) => document.getElementById(id);
+
+// ---------- Language (before anything is shown) ----------
+
+const stored = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
+{
+  const lang = await loadLanguage(pickLang(navigator.languages || [navigator.language], stored(LANG_KEY)));
+  setNoteStyle(stored(NOTES_KEY) || defaultNoteStyle(lang));
+  document.documentElement.lang = lang;
+  document.title = t(squash(document.title));
+  translatePage();
+  document.documentElement.classList.remove('i18n-wait');
+}
 
 const state = {
   id: null,
@@ -52,7 +66,7 @@ const state = {
 // ---------- Setup ----------
 
 for (const sel of [$('instrument'), $('instrument-adj')]) {
-  for (const [id, inst] of Object.entries(INSTRUMENTS)) sel.add(new Option(inst.label, id));
+  for (const [id, inst] of Object.entries(INSTRUMENTS)) sel.add(new Option(t(inst.label), id));
 }
 $('instrument').value = localStorage.getItem('riffscore.instrument') || 'piano';
 $('metro-on').checked = localStorage.getItem('riffscore.metro') === '1';
@@ -60,8 +74,8 @@ $('metro-bpm').value = localStorage.getItem('riffscore.bpm') || 100;
 $('metro-opts').hidden = !$('metro-on').checked;
 $('countdown').value = localStorage.getItem('riffscore.countdown') ?? '3';
 $('countdown-field').hidden = $('metro-on').checked; // the metronome has its own count-in
-$('key-sel').add(new Option('Auto', 'auto'));
-for (const k of ALL_KEYS) $('key-sel').add(new Option(k.name, k.name));
+$('key-sel').add(new Option(t('Auto'), 'auto'));
+for (const k of ALL_KEYS) $('key-sel').add(new Option(keyLabel(k), k.name));
 $('diagrams-on').checked = localStorage.getItem('riffscore.diagrams') !== '0';
 $('tabs-on').checked = localStorage.getItem('riffscore.tabs') === '1';
 $('play-sound').value = localStorage.getItem('riffscore.sound') || 'samples';
@@ -137,7 +151,7 @@ function toast(msg, ms = 2600) {
   toastTimer = setTimeout(() => (t.hidden = true), ms);
 }
 
-function busy(on, text = 'Analyzing…') {
+function busy(on, text = t('Analyzing…')) {
   $('busy').hidden = !on;
   $('busy-text').textContent = text;
   $('rec-btn').disabled = on;
@@ -171,6 +185,28 @@ $('help-dlg').addEventListener('toggle', (e) => {
   $('help-dlg').querySelectorAll('details').forEach((o) => { if (o !== d) o.open = false; });
   $('help-dlg').scrollTop = d.offsetTop - $('help-dlg').querySelector('.help-head').offsetHeight;
 }, true);
+
+// Language and note names: saved on this device; the page reloads in the new language.
+$('lang-btn').addEventListener('click', () => {
+  $('lang-sel').innerHTML = LANGS.map((l) => `<option value="${l.code}" lang="${l.code}">${l.name}</option>`).join('');
+  $('lang-sel').value = currentLang();
+  $('notes-sel').innerHTML = Object.entries(NOTE_STYLES).map(([id, label]) => `<option value="${id}">${t(label)}</option>`).join('');
+  $('notes-sel').value = noteStyle();
+  // A new language brings its usual note names, unless you chose your own.
+  $('lang-sel').onchange = () => { if (!stored(NOTES_KEY)) $('notes-sel').value = defaultNoteStyle($('lang-sel').value); };
+  $('lang-dlg').showModal();
+});
+$('lang-dlg').addEventListener('close', async () => {
+  if ($('lang-dlg').returnValue !== 'ok') return;
+  const code = $('lang-sel').value, notes = $('notes-sel').value;
+  if (code === currentLang() && notes === noteStyle()) return;
+  localStorage.setItem(LANG_KEY, code);
+  if (notes === defaultNoteStyle(code)) localStorage.removeItem(NOTES_KEY); else localStorage.setItem(NOTES_KEY, notes);
+  await flushSave();
+  if (state.id && state.score) sessionStorage.setItem(REOPEN_KEY, state.id);
+  location.reload();
+});
+const REOPEN_KEY = 'riffscore.reopen';
 
 $('about-link').addEventListener('click', () => {
   $('about').open = true;
@@ -236,8 +272,8 @@ function onLevel(v) {
   if (now - recStart > 2000) {
     const max = Math.max(...levels.map((l) => l.v));
     const clips = levels.filter((l) => l.t > now - 1000 && l.v >= 0.98).length;
-    if (clips >= 3) warn = 'Too loud: it’s distorting. Move back a little or play softer.';
-    else if (max < 0.03) warn = 'Very quiet: move closer to the mic or play louder.';
+    if (clips >= 3) warn = t('Too loud: it’s distorting. Move back a little or play softer.');
+    else if (max < 0.03) warn = t('Very quiet: move closer to the mic or play louder.');
   }
   $('rec-warn').hidden = !warn;
   $('rec-warn').textContent = warn;
@@ -249,13 +285,13 @@ function resetRecorderUI() {
   const btn = $('rec-btn');
   clearInterval(timerId);
   if (countdown) { clearInterval(countdown.timer); countdown = null; }
-  btn.setAttribute('aria-label', 'Start recording');
+  btn.setAttribute('aria-label', t('Start recording'));
   $('rec-time').textContent = '0:00';
   recStart = 0;
   levels.length = 0;
   btn.disabled = false;
   btn.classList.remove('counting', 'recording');
-  btn.textContent = 'Record';
+  btn.textContent = t('Record');
   $('rec-warn').hidden = true;
   onLevel(0);
 }
@@ -290,9 +326,9 @@ $('rec-btn').addEventListener('click', async () => {
     if (countdown) { clearInterval(countdown.timer); countdown = null; }
     btn.classList.remove('counting');
     btn.classList.add('recording');
-    btn.textContent = seconds ? 'Play!' : 'Stop';
-    if (seconds) setTimeout(() => { if (btn.classList.contains('recording')) btn.textContent = 'Stop'; }, 700);
-    btn.setAttribute('aria-label', 'Stop recording');
+    btn.textContent = seconds ? t('Play!') : t('Stop');
+    if (seconds) setTimeout(() => { if (btn.classList.contains('recording')) btn.textContent = t('Stop'); }, 700);
+    btn.setAttribute('aria-label', t('Stop recording'));
     btn.disabled = false;
     recStart = performance.now();
     // The mic has been running through the countdown; ignore that part (a little
@@ -307,7 +343,7 @@ $('rec-btn').addEventListener('click', async () => {
   const showCount = (n) => {
     btn.classList.add('counting');
     btn.textContent = String(n);
-    $('rec-time').textContent = 'Get ready…';
+    $('rec-time').textContent = t('Get ready…');
   };
   try {
     btn.disabled = true;
@@ -315,14 +351,14 @@ $('rec-btn').addEventListener('click', async () => {
     rec = await startRecording({
       metronome,
       onLevel,
-      onCount: (n) => { showCount(n); btn.setAttribute('aria-label', `Count-in ${n}`); },
+      onCount: (n) => { showCount(n); btn.setAttribute('aria-label', t('Count-in {n}', { n })); },
       onStart: () => {
         startedAt = performance.now();
         if (!seconds) { goLive(); return; }
         // Countdown: the mic is already recording, so the first note can't be clipped.
         let left = seconds;
         btn.disabled = false;
-        btn.setAttribute('aria-label', 'Cancel countdown');
+        btn.setAttribute('aria-label', t('Cancel countdown'));
         showCount(left); cue(left === 1);
         countdown = {
           timer: setInterval(() => {
@@ -339,7 +375,7 @@ $('rec-btn').addEventListener('click', async () => {
   } catch (err) {
     resetRecorderUI();
     noteError('record', err);
-    toast(err && err.name === 'NotAllowedError' ? 'Microphone permission was denied.' : `Could not start recording: ${err.message || err}`, 4000);
+    toast(err && err.name === 'NotAllowedError' ? t('Microphone permission was denied.') : t('Could not start recording: {error}', { error: err.message || err }), 4000);
   }
 });
 
@@ -348,15 +384,15 @@ $('file-in').addEventListener('change', async (e) => {
   e.target.value = '';
   if (!f) return;
   const title = f.name.replace(/\.[^.]+$/, '');
-  busy(true, 'Opening the file…');
+  busy(true, t('Opening the file…'));
   let buf;
   try {
     buf = await audioContext().decodeAudioData(await f.arrayBuffer());
   } catch {
     busy(false);
     toast(/\.(ogg|oga|opus)$/i.test(f.name)
-      ? 'Could not decode that file. This browser may not play Ogg files: try WAV, MP3 or M4A.'
-      : 'Could not decode that audio file.', 5000);
+      ? t('Could not decode that file. This browser may not play Ogg files: try WAV, MP3 or M4A.')
+      : t('Could not decode that audio file.'), 5000);
     return;
   }
   busy(false);
@@ -378,7 +414,7 @@ function chooseSection(buf, name) {
   const dlg = $('slice-dlg'), cv = $('slice-canvas'), dur = buf.duration;
   const chans = Array.from({ length: Math.min(2, buf.numberOfChannels) }, (_, c) => buf.getChannelData(c));
   let sel = defaultSection(dur), wave = null, play = null, drag = null;
-  $('slice-file').textContent = `${name} · ${fmtTime(dur)}. Pick the part to transcribe.`;
+  $('slice-file').textContent = t('{file} · {length}. Pick the part to transcribe.', { file: name, length: fmtTime(dur) });
 
   const draw = () => {
     const dpr = window.devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight;
@@ -421,7 +457,7 @@ function chooseSection(buf, name) {
     try { play.src.stop(); } catch { /* already ended */ }
     cancelAnimationFrame(play.raf);
     play = null;
-    $('slice-play').textContent = '▶ Play section';
+    $('slice-play').textContent = t('▶ Play section');
     draw();
   };
   const set = (start, end, moved) => { stop(); sel = clampSection(start, end, dur, moved); show(); };
@@ -438,7 +474,7 @@ function chooseSection(buf, name) {
     src.start(0, sel.start, sel.end - sel.start);
     play = { src, at: ac.currentTime, raf: 0 };
     src.onended = () => { if (play && play.src === src) stop(); };
-    $('slice-play').textContent = '■ Stop';
+    $('slice-play').textContent = t('■ Stop');
     const tick = () => { if (!play) return; draw(); play.raf = requestAnimationFrame(tick); };
     tick();
   };
@@ -499,20 +535,21 @@ function setJamMode(on) {
     transport.setLevels({ main: 1, companion: 1 });
   }
   const [rec, syn] = document.querySelectorAll('#tp-source button');
-  rec.textContent = on ? 'Backing track' : 'Recording';
-  syn.textContent = on ? 'Chords only' : 'Transcription';
+  rec.textContent = on ? t('Backing track') : t('Recording');
+  syn.textContent = on ? t('Chords only') : t('Transcription');
 }
 
 function jamTitle(spec) {
-  if (isCompose(spec)) return `New song in ${jamScore(spec).key.name}`;
+  const key = keyLabel(jamScore(spec).key);
+  if (isCompose(spec)) return t('New song in {key}', { key });
   const p = PROGRESSION_BY_ID[spec.progression];
-  const spice = canSpice(spec) && spec.spice ? ` (${SPICE_LABELS[spec.spice].toLowerCase()})` : '';
-  return `${p.name}${spice} in ${jamScore(spec).key.name}`;
+  const spice = canSpice(spec) && spec.spice ? ` (${t(SPICE_LABELS[spec.spice]).toLocaleLowerCase(currentLang())})` : '';
+  return t('{progression} in {key}', { progression: t(p.name) + spice, key });
 }
 
 /** Fill a "Chords played by" menu. */
 function voiceOptions(sel, value) {
-  sel.innerHTML = Object.entries(VOICE_LABELS).map(([id, label]) => `<option value="${id}">${label}</option>`).join('');
+  sel.innerHTML = Object.entries(VOICE_LABELS).map(([id, label]) => `<option value="${id}">${t(label)}</option>`).join('');
   sel.value = Object.hasOwn(VOICE_LABELS, value) ? value : 'auto';
 }
 
@@ -520,7 +557,7 @@ const COMPOSE_KEY = 'riffscore.compose';
 const composeLast = () => { try { return JSON.parse(localStorage.getItem(COMPOSE_KEY)) || {}; } catch { return {}; } };
 
 /** The blank-page dialog. Resolves to a spec without a progression, or null if cancelled. */
-function askCompose(start = {}, { heading = 'Start from scratch', action = '' } = {}) {
+function askCompose(start = {}, { heading = t('Start from scratch'), action = '' } = {}) {
   const dlg = $('compose-dlg');
   $('compose-title').textContent = heading;
   const last = { ...composeLast(), ...start };
@@ -529,12 +566,12 @@ function askCompose(start = {}, { heading = 'Start from scratch', action = '' } 
   const names = () => {
     // Spell each key the usual way for the chosen mode.
     [...tonicSel.options].forEach((o) => {
-      o.textContent = jamScore({ tonic: Number(o.value), mode: modeSel.value, tempo: 100, bars: 1 }).key.name.replace(/ (major|minor)$/, '');
+      o.textContent = noteLabel(jamScore({ tonic: Number(o.value), mode: modeSel.value, tempo: 100, bars: 1 }).key.name.replace(/ (major|minor)$/, ''));
     });
   };
   const feels = (want) => {
     const list = COMPOSE_FEELS[beatsSel.value] || COMPOSE_FEELS[4];
-    feelSel.innerHTML = list.map((f) => `<option value="${f}">${FEEL_LABELS[f] || f}</option>`).join('');
+    feelSel.innerHTML = list.map((f) => `<option value="${f}">${FEEL_LABELS[f] ? t(FEEL_LABELS[f]) : f}</option>`).join('');
     feelSel.value = list.includes(want) ? want : list[0];
   };
   modeSel.onchange = names;
@@ -550,7 +587,7 @@ function askCompose(start = {}, { heading = 'Start from scratch', action = '' } 
   $('cmp-bars').value = last.bars || 8;
   for (const k of ['drums', 'bass', 'chords']) $(`cmp-${k}`).checked = last[k] !== false;
   $('cmp-countin').checked = last.countIn !== false;
-  $('cmp-make').textContent = action || (start.feel ? 'Apply' : 'Start');
+  $('cmp-make').textContent = action || (start.feel ? t('Apply') : t('Start'));
 
   return new Promise((resolve) => {
     const done = (spec) => { dlg.close(); $('compose-form').onsubmit = null; $('cmp-cancel').onclick = null; resolve(spec); };
@@ -575,7 +612,7 @@ function askCompose(start = {}, { heading = 'Start from scratch', action = '' } 
         seed: start.seed ?? Math.floor(Math.random() * 1e9),
         edits: {},
       };
-      if (!spec.drums && !spec.bass && !spec.chords) { toast('Pick at least one of drums, bass or chords.'); return; }
+      if (!spec.drums && !spec.bass && !spec.chords) { toast(t('Pick at least one of drums, bass or chords.')); return; }
       localStorage.setItem(COMPOSE_KEY, JSON.stringify({ ...spec, edits: undefined, seed: undefined }));
       done(spec);
     };
@@ -599,10 +636,10 @@ function askJam(start = {}) {
   const dlg = $('jam-dlg');
   const last = { ...jamLast(), ...start };
   const styleSel = $('jam-style'), progSel = $('jam-prog'), keySel = $('jam-key');
-  styleSel.innerHTML = Object.entries(STYLES).map(([id, st]) => `<option value="${id}">${st.label}</option>`).join('');
+  styleSel.innerHTML = Object.entries(STYLES).map(([id, st]) => `<option value="${id}">${t(st.label)}</option>`).join('');
   keySel.innerHTML = Array.from({ length: 12 }, (_, pc) => `<option value="${pc}"></option>`).join('');
   const fill = (style, progId) => {
-    progSel.innerHTML = PROGRESSIONS.filter((p) => p.style === style).map((p) => `<option value="${p.id}">${p.name}</option>`).join('');
+    progSel.innerHTML = PROGRESSIONS.filter((p) => p.style === style).map((p) => `<option value="${p.id}">${t(p.name)}</option>`).join('');
     if (progId && PROGRESSION_BY_ID[progId]?.style === style) progSel.value = progId;
   };
   const spiceShown = () => {
@@ -615,9 +652,9 @@ function askJam(start = {}) {
     spiceShown();
     const p = PROGRESSION_BY_ID[progSel.value], tonic = Number(keySel.value);
     // Key names follow the progression's mode (A major / A minor), spelled the usual way.
-    [...keySel.options].forEach((o) => { o.textContent = jamScore({ progression: p.id, tonic: Number(o.value), tempo: 100, bars: 1 }).key.name; });
+    [...keySel.options].forEach((o) => { o.textContent = keyLabel(jamScore({ progression: p.id, tonic: Number(o.value), tempo: 100, bars: 1 }).key); });
     const n = progSel.value ? progressionInKey(p, tonic).split('|').length : 0;
-    $('jam-pattern').textContent = `${progressionInKey(p, tonic)}  ·  ${n} bar${n === 1 ? '' : 's'} per pass`;
+    $('jam-pattern').textContent = `${chordsText(progressionInKey(p, tonic))}  ·  ${tn(n, '{n} bar per pass', '{n} bars per pass')}`;
   };
   const progChanged = () => {
     const p = PROGRESSION_BY_ID[progSel.value];
@@ -666,7 +703,7 @@ function askJam(start = {}) {
         seed: start.seed ?? Math.floor(Math.random() * 1e9),
         edits: {},
       };
-      if (!spec.drums && !spec.bass && !spec.chords) { toast('Pick at least one of drums, bass or chords.'); return; }
+      if (!spec.drums && !spec.bass && !spec.chords) { toast(t('Pick at least one of drums, bass or chords.')); return; }
       localStorage.setItem(JAM_KEY, JSON.stringify({ ...spec, edits: undefined, seed: undefined }));
       done(spec);
     };
@@ -677,16 +714,16 @@ function askJam(start = {}) {
 /** Render a backing track and open it. keep: same take (chord edit), else a new one. */
 async function makeJam(spec, { keep = false, extend = false, title: newTitle = '' } = {}) {
   if (keep && !extend && !melodyFits(spec) && state.settings.overdub?.audio
-    && !confirm('Your melody recording only fits this track at the same tempo, length, meter and count-in. Change it anyway? Your melody stays as written notes (played with built-in sounds); the recording itself is removed.')) return;
+    && !confirm(t('Your melody recording only fits this track at the same tempo, length, meter and count-in. Change it anyway? Your melody stays as written notes (played with built-in sounds); the recording itself is removed.'))) return;
   transport.halt();
-  busy(true, 'Making the backing track…');
+  busy(true, t('Making the backing track…'));
   let blob;
   try {
     blob = await renderBacking(jamScore(spec), spec);
   } catch (err) {
     busy(false);
     noteError('jam', err);
-    toast(`Could not make the backing track: ${err.message || err}`, 4000);
+    toast(t('Could not make the backing track: {error}', { error: err.message || err }), 4000);
     return;
   }
   busy(false);
@@ -741,14 +778,24 @@ async function openJam(blob, { settings, id = null, created = 0, title = '', sav
   else transport.setLoop(0, state.score.measures - 1);
   renderMelodyCard();
   if (save) scheduleSave();
-  else $('save-status').textContent = 'Saved in Library';
+  else $('save-status').textContent = t('Saved in Library');
 }
 
 function renderJamInfo() {
   const spec = state.settings.jam, p = specProgression(spec);
   const esc = (t) => String(t).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
-  const scales = soloScales(p, spec.tonic).map((x) => `<li><b>${esc(x.name)}</b> <span class="notes">${esc(x.notes)}</span></li>`).join('');
-  $('jam-info').innerHTML = `<div><b>Solo with</b></div><ul>${scales}</ul>`;
+  const scales = soloScales(p, spec.tonic).map((x) => `<li><b>${esc(scaleTitle(x))}</b> <span class="notes">${esc(scaleNotes(x))}</span></li>`).join('');
+  $('jam-info').innerHTML = `<div><b>${esc(t('Solo with'))}</b></div><ul>${scales}</ul>`;
+}
+
+/** A scale suggestion's heading, "A minor pentatonic", in the chosen language and note names. */
+function scaleTitle(x) {
+  if (!x.scale) return t(x.name);
+  const vars = { root: noteLabel(x.root), scale: t(x.scale) };
+  return x.fromV ? t('{root} {scale} (over the V chord)', vars) : t('{root} {scale}', vars);
+}
+function scaleNotes(x) {
+  return x.scale ? x.notes.split(' ').map((n) => noteLabel(n)).join(' ') : t(x.notes);
 }
 
 $('jam-btn').addEventListener('click', async () => {
@@ -902,27 +949,28 @@ function renderMelodyCard() {
   $('melody-card').hidden = !od;
   transport.setCompanion(live ? state.melodyBlob : null, live ? effStart(od) : 0);
   const [, syn] = document.querySelectorAll('#tp-source button');
-  if (state.settings.jam) syn.textContent = od ? 'Built-in sounds' : 'Chords only';
+  if (state.settings.jam) syn.textContent = od ? t('Built-in sounds') : t('Chords only');
   applyHear();
   if (!od) return;
   const n = (od.notes || od.detected || []).length;
-  $('melody-title').textContent = part ? 'Your melody (experimental)' : 'Your melody';
-  $('melody-info').textContent = `${INSTRUMENTS[od.instrument]?.label || ''} · ${n} note${n === 1 ? '' : 's'}${od.notes ? ' (edited)' : ''}${part ? ' · on its own staff' : ''}`;
-  $('melody-hear-track').textContent = part ? 'Recording' : 'Track';
+  $('melody-title').textContent = part ? t('Your melody (experimental)') : t('Your melody');
+  const instName = INSTRUMENTS[od.instrument] ? t(INSTRUMENTS[od.instrument].label) : '';
+  $('melody-info').textContent = `${instName} · ${tn(n, '{n} note', '{n} notes')}${od.notes ? ` ${t('(edited)')}` : ''}${part ? ` · ${t('on its own staff')}` : ''}`;
+  $('melody-hear-track').textContent = part ? t('Recording') : t('Track');
   $('melody-hear-wrap').hidden = !live;
   $('melody-timing').hidden = !live;
   $('melody-tabs-wrap').hidden = part; // Tabs are drawn under the recording's own melody
   const ms = Math.round((od.nudge || 0) * 1000);
-  $('melody-offset').textContent = ms ? `${Math.abs(ms)} ms ${ms > 0 ? 'later' : 'earlier'}` : 'auto';
+  $('melody-offset').textContent = ms ? (ms > 0 ? t('{ms} ms later', { ms: Math.abs(ms) }) : t('{ms} ms earlier', { ms: Math.abs(ms) })) : t('auto');
   $('melody-auto').disabled = !ms;
   $('tabs-on-m').checked = $('tabs-on').checked;
   if (!part) $('pal-revert').disabled = !od.notes; // on a recording, the palette edits the recording's own melody
   $('melody-hint').textContent = part
-    ? 'Experimental: your melody is written on its own staff, fitted to the beat found in your recording, which stays as it was. If the tempo or bar lines are off, fix them in Adjust and the melody follows. If the notes land a little early or late, move them with Timing. Its notes can’t be edited yet.'
+    ? t('Experimental: your melody is written on its own staff, fitted to the beat found in your recording, which stays as it was. If the tempo or bar lines are off, fix them in Adjust and the melody follows. If the notes land a little early or late, move them with Timing. Its notes can’t be edited yet.')
     : !live
-    ? 'Written notes only (the recording isn’t here), played with built-in sounds. Press Record again to record over the track.'
-    : od.notes ? 'You edited the notes, so Timing now moves only the recording, not the notes.'
-      : 'If the notes land a little early or late, move them with Timing. Press ✎ Edit notes to fix wrong notes.';
+    ? t('Written notes only (the recording isn’t here), played with built-in sounds. Press Record again to record over the track.')
+    : od.notes ? t('You edited the notes, so Timing now moves only the recording, not the notes.')
+      : t('If the notes land a little early or late, move them with Timing. Press ✎ Edit notes to fix wrong notes.');
 }
 
 /** Does a recorded melody still fit a changed track? (Same timing: key, chords and groove may change.) */
@@ -972,22 +1020,24 @@ function askMelody() {
   const jam = !!state.settings.jam;
   audioContext(); // start audio during the tap (iOS)
   const sel = $('melody-inst');
-  if (!sel.options.length) for (const [id, inst] of Object.entries(INSTRUMENTS)) sel.add(new Option(inst.label, id));
+  if (!sel.options.length) for (const [id, inst] of Object.entries(INSTRUMENTS)) sel.add(new Option(t(inst.label), id));
   sel.value = state.settings.overdub?.instrument || localStorage.getItem('riffscore.melodyInst') || 'voice';
   $('melody-loop').checked = localStorage.getItem('riffscore.melodyLoop') !== '0';
   $('melody-loop-wrap').hidden = !jam;
-  $('melody-dlg-title').textContent = jam ? 'Add a melody' : 'Add a melody (experimental)';
+  $('melody-dlg-title').textContent = jam ? t('Add a melody') : t('Add a melody (experimental)');
   $('melody-dlg-part').hidden = jam;
-  $('melody-dlg-what').textContent = jam ? 'The track' : 'Your recording';
+  $('melody-dlg-what').textContent = jam ? t('The track') : t('Your recording');
   $('melody-dlg-after').textContent = jam
-    ? 'Play or sing one note at a time. Your notes are written into the score over the chords; then you can line them up with the beat, edit them, and play everything together.'
-    : 'Play or sing one note at a time. Then you can line your notes up with the beat, hear the two together or apart, and export them mixed.';
+    ? t('Play or sing one note at a time. Your notes are written into the score over the chords; then you can line them up with the beat, edit them, and play everything together.')
+    : t('Play or sing one note at a time. Then you can line your notes up with the beat, hear the two together or apart, and export them mixed.');
   const spec = state.settings.jam;
-  $('melody-dlg-countin').textContent = (jam
-    ? `The track starts after a one-bar count-in${spec.countIn ? '' : ' of clicks'}. Recording stops when you press Stop (or at the end of the track, if it doesn't keep going round).`
-    : 'After a one-bar count-in of clicks, your recording plays from bar 1 while you play along. Recording stops at the end of the score, or when you press Stop.')
-    + (state.settings.overdub ? ' This replaces the melody you recorded before.' : '')
-    + (state.jamDraft ? ' (Chord changes you haven’t applied yet aren’t in the track.)' : '');
+  $('melody-dlg-countin').textContent = [
+    !jam ? t('After a one-bar count-in of clicks, your recording plays from bar 1 while you play along. Recording stops at the end of the score, or when you press Stop.')
+      : spec.countIn ? t('The track starts after a one-bar count-in. Recording stops when you press Stop (or at the end of the track, if it doesn’t keep going round).')
+      : t('The track starts after a one-bar count-in of clicks. Recording stops when you press Stop (or at the end of the track, if it doesn’t keep going round).'),
+    state.settings.overdub ? t('This replaces the melody you recorded before.') : '',
+    state.jamDraft ? t('(Chord changes you haven’t applied yet aren’t in the track.)') : '',
+  ].filter(Boolean).join(' ');
   $('melody-dlg').showModal();
 }
 
@@ -1025,7 +1075,7 @@ async function startMelodyRecording(instrument, looping = false) {
   const where = spec
     ? { clickBeats: spec.countIn ? 0 : M, loop: looping ? { start: sc.jam.lead, end: sc.jam.lead + sc.measures * M * spb } : null }
     : { clickBeats: M, from: bt[0], until: bt[bt.length - 1] + 0.3 };
-  $('rec-over-text').textContent = 'Get ready…';
+  $('rec-over-text').textContent = t('Get ready…');
   $('rec-over').hidden = false;
   document.body.classList.add('recording-over');
   transport.setScore(state.score); // its beat times are the track's: used to follow along
@@ -1035,21 +1085,22 @@ async function startMelodyRecording(instrument, looping = false) {
     rec = await recordOver(state.blob, {
       ...where, spb, beatsPerBar: M, // going round: the count-in plays once, then the bars loop
       onLevel: drawRecLevel,
-      onCount: (n) => { $('rec-over-text').textContent = `Count-in: ${n}`; },
-      onTick: (t) => {
-        const b = beatAt(t);
-        if (b < 0) { if (t >= 0 && spec) $('rec-over-text').textContent = 'Count-in…'; return; } // the track's own count-in bar
+      onCount: (n) => { $('rec-over-text').textContent = t('Count-in: {n}', { n }); },
+      onTick: (time) => {
+        const b = beatAt(time);
+        if (b < 0) { if (time >= 0 && spec) $('rec-over-text').textContent = t('Count-in…'); return; } // the track's own count-in bar
         const T = sc.measures * M, pass = Math.floor(b / T);
         if (!looping && b >= T) return;
         if (looping && (pass + 1) * sc.measures > MAX_BARS) { finishMelodyRecording(); return; }
         follower.update(b - pass * T);
-        $('rec-over-text').textContent = `Recording · ${looping ? `pass ${pass + 1} · ` : ''}bar ${Math.floor((b - pass * T) / M) + 1} of ${sc.measures}`;
+        const vars = { pass: pass + 1, bar: Math.floor((b - pass * T) / M) + 1, bars: sc.measures };
+        $('rec-over-text').textContent = looping ? t('Recording · pass {pass} · bar {bar} of {bars}', vars) : t('Recording · bar {bar} of {bars}', vars);
       },
     });
   } catch (err) {
     endRecOverUi();
     noteError('record-melody', err);
-    toast(err && err.name === 'NotAllowedError' ? 'Microphone permission was denied.' : `Could not start recording: ${err.message || err}`, 4000);
+    toast(err && err.name === 'NotAllowedError' ? t('Microphone permission was denied.') : t('Could not start recording: {error}', { error: err.message || err }), 4000);
     return;
   }
   recOver = { rec, instrument, looping, spec };
@@ -1073,7 +1124,7 @@ async function finishMelodyRecording() {
   if (!r) return;
   let peak = 0;
   for (let i = 0; i < r.samples.length; i++) peak = Math.max(peak, Math.abs(r.samples[i]));
-  if (peak < 0.01) { toast('The microphone didn’t pick anything up. Check it’s allowed and not muted, then try again.', 4500); return; }
+  if (peak < 0.01) { toast(t('The microphone didn’t pick anything up. Check it’s allowed and not muted, then try again.'), 4500); return; }
   const RATE = 32000;
   const samples = r.sampleRate === RATE ? r.samples : resample(r.samples, r.sampleRate, RATE);
   setMelodyBlob(encodeWav(samples, RATE));
@@ -1083,19 +1134,20 @@ async function finishMelodyRecording() {
     // The melody went on for more passes: make the track that long, so it all fits.
     await makeJam(repeatSpec(spec, passes), { keep: true, extend: true });
   }
-  busy(true, 'Listening to your melody…');
+  busy(true, t('Listening to your melody…'));
   try {
     await detectMelody({ align: true, audio: { samples, sampleRate: RATE } });
   } catch (err) {
     noteError('melody', err);
-    toast(`Could not analyse the melody: ${err.message || err}`, 4000);
+    toast(t('Could not analyse the melody: {error}', { error: err.message || err }), 4000);
   }
   busy(false);
   applyMelody();
   const n = state.settings.overdub.detected.length;
-  toast(!n ? 'No clear notes found. Try again a little louder, one note at a time.'
-    : !spec ? `Melody added on its own staff: ${n} note${n === 1 ? '' : 's'}. Press ▶ to hear it with your recording.`
-      : `Melody added: ${n} note${n === 1 ? '' : 's'}${passes > 1 ? `, over ${passes} passes (the track is now ${state.score.measures} bars)` : ''}. Press ▶ to hear it with the track.`, 4500);
+  toast(!n ? t('No clear notes found. Try again a little louder, one note at a time.')
+    : !spec ? tn(n, 'Melody added on its own staff: {n} note. Press ▶ to hear it with your recording.', 'Melody added on its own staff: {n} notes. Press ▶ to hear it with your recording.')
+      : passes > 1 ? tn(n, 'Melody added: {n} note, over {passes} passes (the track is now {bars} bars). Press ▶ to hear it with the track.', 'Melody added: {n} notes, over {passes} passes (the track is now {bars} bars). Press ▶ to hear it with the track.', { passes, bars: state.score.measures })
+      : tn(n, 'Melody added: {n} note. Press ▶ to hear it with the track.', 'Melody added: {n} notes. Press ▶ to hear it with the track.'), 4500);
   ping('transcribe');
 }
 
@@ -1122,7 +1174,7 @@ $('melody-hear').addEventListener('click', (e) => {
 });
 $('tabs-on-m').addEventListener('change', () => { $('tabs-on').checked = $('tabs-on-m').checked; $('tabs-on').dispatchEvent(new Event('change')); });
 $('melody-remove').addEventListener('click', () => {
-  if (!confirm(state.settings.jam ? 'Remove your melody from this track?' : 'Remove the melody you added? Your recording stays as it is.')) return;
+  if (!confirm(state.settings.jam ? t('Remove your melody from this track?') : t('Remove the melody you added? Your recording stays as it is.'))) return;
   transport.halt();
   setEditing(false);
   delete state.settings.overdub;
@@ -1163,15 +1215,15 @@ async function loadBlob(blob, { metronome = null, title = '', settings = null, i
       rigid: !!metronome,
       beatsPerBar: metronome ? metronome.beatsPerBar : 0,
     };
-  $('title').value = title || `Riff ${new Date(state.created).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}`;
+  $('title').value = title || t('Riff {date}', { date: new Date(state.created).toLocaleString(currentLang(), { dateStyle: 'medium', timeStyle: 'short' }) });
   transport.setAudio(blob);
   if (state.view !== 'record') showView('record');
-  busy(true, 'Decoding audio…');
+  busy(true, t('Decoding audio…'));
   try {
     state.audio = await decodeToMono(blob);
   } catch {
     busy(false);
-    toast('Could not decode that audio file.', 4000);
+    toast(t('Could not decode that audio file.'), 4000);
     return;
   }
   await analyze({ save: !id });
@@ -1202,12 +1254,12 @@ function extractNow(samples, sampleRate, range) {
 async function analyze({ save = true } = {}) {
   if (barOne) { barOne = null; setBarOneMode(false); }
   const inst = INSTRUMENTS[state.settings.instrument] || INSTRUMENTS.piano;
-  busy(true, 'Listening for notes and chords…');
+  busy(true, t('Listening for notes and chords…'));
   try {
     state.features = await runExtraction(state.audio.samples, state.audio.sampleRate, { minF: inst.minF, maxF: inst.maxF });
   } catch (err) {
     busy(false);
-    toast(`Analysis failed: ${err.message || err}`, 4000);
+    toast(t('Analysis failed: {error}', { error: err.message || err }), 4000);
     return;
   }
   busy(false);
@@ -1218,7 +1270,7 @@ async function analyze({ save = true } = {}) {
   renderMelodyCard();
   showTrimNote(save);
   if (save) { scheduleSave(); ping('transcribe'); }
-  else $('save-status').textContent = 'Saved in Library';
+  else $('save-status').textContent = t('Saved in Library');
   loadPartFeatures();
 }
 
@@ -1240,9 +1292,9 @@ function syncControls() {
   $('tempo').value = sc.tempo;
   $('tempo-auto').disabled = !s.tempo;
   $('meter-sel').value = String(s.beatsPerBar || 0);
-  $('meter-sel').options[0].text = s.beatsPerBar ? 'Auto' : `Auto (${sc.beatsPerBar}/4)`;
+  $('meter-sel').options[0].text = s.beatsPerBar ? t('Auto') : `${t('Auto')} (${sc.beatsPerBar}/4)`;
   $('key-sel').value = s.key;
-  $('key-sel').options[0].text = s.key === 'auto' ? `Auto (${sc.key.name})` : 'Auto';
+  $('key-sel').options[0].text = s.key === 'auto' ? `${t('Auto')} (${keyLabel(sc.key)})` : t('Auto');
   $('grid-sel').value = String(s.grid);
   $('chord-sel').value = s.chordRes;
   $('melody-on').checked = s.melody;
@@ -1259,7 +1311,7 @@ function syncControls() {
   $('end-auto').disabled = !s.endBar;
   $('end-auto').classList.toggle('primary', !s.endBar);
   const chords = sc.chords.filter((c) => c.root >= 0).length;
-  $('detected').textContent = `${sc.notes.length} notes${sc.melodyEdited ? ' (edited)' : ''} · ${chords} chord symbols` + (s.tempo ? '' : ' · tempo detected automatically');
+  $('detected').textContent = [tn(sc.notes.length, '{n} note', '{n} notes') + (sc.melodyEdited ? ` ${t('(edited)')}` : ''), tn(chords, '{n} chord symbol', '{n} chord symbols'), s.tempo ? '' : t('tempo detected automatically')].filter(Boolean).join(' · ');
 }
 
 /** The tab tuning to draw under the melody, or null. */
@@ -1273,8 +1325,8 @@ function drawScore() {
   const sc = state.score;
   if (!sc || state.view !== 'score') return;
   $('sheet-meta').textContent = sc.jam
-    ? `♩ = ${sc.tempo} · ${sc.beatsPerBar}/4 · ${sc.key.name} · ${FEEL_LABELS[sc.jam.feel] || 'backing track'}${state.settings.jam && canSpice(state.settings.jam) && state.settings.jam.spice ? ` · ${SPICE_LABELS[state.settings.jam.spice]}` : ''} · ${sc.measures} bars`
-    : `♩ = ${sc.tempo} · ${sc.beatsPerBar}/4 · ${sc.key.name} · ${INSTRUMENTS[sc.instrument].label}${(sc.parts || []).map((p) => ` + ${p.label}`).join('')} · ${sc.measures} bars`;
+    ? `♩ = ${sc.tempo} · ${sc.beatsPerBar}/4 · ${keyLabel(sc.key)} · ${FEEL_LABELS[sc.jam.feel] ? t(FEEL_LABELS[sc.jam.feel]) : t('backing track')}${state.settings.jam && canSpice(state.settings.jam) && state.settings.jam.spice ? ` · ${t(SPICE_LABELS[state.settings.jam.spice])}` : ''} · ${tn(sc.measures, '{n} bar', '{n} bars')}`
+    : `♩ = ${sc.tempo} · ${sc.beatsPerBar}/4 · ${keyLabel(sc.key)} · ${t(INSTRUMENTS[sc.instrument].label)}${(sc.parts || []).map((p) => ` + ${t(p.label)}`).join('')} · ${tn(sc.measures, '{n} bar', '{n} bars')}`;
   const width = printing ? 760 : Math.max(320, Math.min(940, $('sheet').clientWidth - 16));
   $('score').innerHTML = renderScore(sc, {
     width, measuresPerLine: printing ? 4 : undefined, diagrams: $('diagrams-on').checked, diagramScale: printing ? 1.2 : undefined,
@@ -1350,10 +1402,10 @@ function showTrimNote(fresh) {
   $('trim-note').hidden = !show;
   if (!show) return;
   const parts = [];
-  if (cutStart) parts.push(`${sc.startTrimmed.toFixed(1)} s before your first note`);
-  if (cutEnd) parts.push(`${sc.trimmed.toFixed(1)} s after your last`);
-  $('trim-text').textContent = `Trimmed to what you played: left out ${parts.join(' and ')}. ` +
-    'Fine-tune in Adjust → Start and Last bar.';
+  const before = num1(sc.startTrimmed), after = num1(sc.trimmed);
+  $('trim-text').textContent = (cutStart && cutEnd ? t('Trimmed to what you played: left out {before} s before your first note and {after} s after your last.', { before, after })
+    : cutStart ? t('Trimmed to what you played: left out {before} s before your first note.', { before })
+    : t('Trimmed to what you played: left out {after} s after your last note.', { after })) + ' ' + t('Fine-tune in Adjust → Start and Last bar.');
 }
 
 function setEndBar(n) {
@@ -1398,7 +1450,7 @@ function addRepeat(a, z) {
   state.settings.repeats = [...keep, { start: a, end: z, times: 2 }].sort((x, y) => x.start - y.start);
   if (transport.loop.on) transport.toggleLoop();
   retranscribe();
-  toast(`Repeat added: bars ${a + 1}–${z + 1}, played twice. Change it in Adjust → Repeats.`, 3500);
+  toast(t('Repeat added: bars {from}–{to}, played twice. Change it in Adjust → Repeats.', { from: a + 1, to: z + 1 }), 3500);
 }
 
 function renderRepeats() {
@@ -1409,7 +1461,7 @@ function renderRepeats() {
   reps.forEach((r, i) => {
     const li = document.createElement('li');
     const label = Object.assign(document.createElement('span'), {
-      className: 'rep-label', textContent: r.start === r.end ? `Bar ${r.start + 1}` : `Bars ${r.start + 1}–${r.end + 1}`,
+      className: 'rep-label', textContent: r.start === r.end ? t('Bar {bar}', { bar: r.start + 1 }) : t('Bars {from}–{to}', { from: r.start + 1, to: r.end + 1 }),
     });
     const mk = (text, aria, fn, disabled = false) => {
       const b = Object.assign(document.createElement('button'), { className: 'btn small', textContent: text, disabled });
@@ -1420,9 +1472,9 @@ function renderRepeats() {
     const times = Object.assign(document.createElement('output'), { className: 'end-val', textContent: `×${r.times}` });
     const setTimes = (t) => { state.settings.repeats = reps.map((x, k) => (k === i ? { ...x, times: t } : x)); retranscribe(); };
     li.append(label,
-      mk('−', 'Play one time fewer', () => setTimes(r.times - 1), r.times <= 2), times,
-      mk('+', 'Play one time more', () => setTimes(r.times + 1), r.times >= 16),
-      mk('Remove', `Remove the repeat on ${label.textContent}`, () => { state.settings.repeats = reps.filter((_, k) => k !== i); retranscribe(); }));
+      mk('−', t('Play one time fewer'), () => setTimes(r.times - 1), r.times <= 2), times,
+      mk('+', t('Play one time more'), () => setTimes(r.times + 1), r.times >= 16),
+      mk(t('Remove'), t('Remove the repeat on {bars}', { bars: label.textContent }), () => { state.settings.repeats = reps.filter((_, k) => k !== i); retranscribe(); }));
     list.append(li);
   });
 }
@@ -1434,7 +1486,7 @@ $('adjust-btn').addEventListener('click', () => {
   const open = $('adjust').hidden;
   $('adjust').hidden = !open;
   $('adjust-btn').setAttribute('aria-expanded', open);
-  $('adjust-btn').textContent = open ? 'Adjust ▴' : 'Adjust ▾';
+  $('adjust-btn').textContent = open ? t('Adjust ▴') : t('Adjust ▾');
 });
 
 // Score taps: chord → picker, anywhere else on a bar → play / set loop.
@@ -1472,8 +1524,8 @@ async function editRecordingChord(beat) {
   const edits = { ...state.settings.chordEdits };
   const res = await pickChord({
     chord: sounding, fifths, edited: beat in edits,
-    where: `Bar ${Math.floor(beat / M) + 1}, beat ${Math.floor(beat % M) + 1}`, keyChords: keyChords(sc.key),
-    resetLabel: 'Use detected', removable: sounding.start === beat,
+    where: t('Bar {bar}, beat {beat}', { bar: Math.floor(beat / M) + 1, beat: Math.floor(beat % M) + 1 }), keyChords: keyChords(sc.key),
+    resetLabel: t('Use detected'), removable: sounding.start === beat,
   });
   if (res === null) return;
   if (res === 'reset') delete edits[beat];
@@ -1502,7 +1554,7 @@ $('score').addEventListener('pointermove', (e) => {
   d.g.classList.add('dragging');
   d.to = follower.beatNear(e.clientX, e.clientY);
   const M = state.score.beatsPerBar;
-  $('score-tip').textContent = d.to == null ? 'Drop it on a beat of the score' : `Move to bar ${Math.floor(d.to / M) + 1}, beat ${(d.to % M) + 1}`;
+  $('score-tip').textContent = d.to == null ? t('Drop it on a beat of the score') : t('Move to bar {bar}, beat {beat}', { bar: Math.floor(d.to / M) + 1, beat: (d.to % M) + 1 });
 });
 function endChordDrag(e, drop) {
   const d = chordDrag;
@@ -1518,7 +1570,8 @@ function endChordDrag(e, drop) {
 $('score').addEventListener('pointerup', (e) => endChordDrag(e, true));
 $('score').addEventListener('pointercancel', (e) => endChordDrag(e, false));
 
-const whereBeat = (b, M) => `bar ${Math.floor(b / M) + 1}, beat ${(b % M) + 1}`;
+const whereBeat = (b, M) => t('bar {bar}, beat {beat}', { bar: Math.floor(b / M) + 1, beat: (b % M) + 1 });
+const num1 = (x) => x.toLocaleString(currentLang(), { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
 /** Move the chord that starts on beat `from` to beat `to`, whatever the take. */
 function moveChordTo(from, to) {
@@ -1541,14 +1594,14 @@ function moveJamChord(from, to) {
     edits[from] = before ? chordName(before, fifths) : 'N.C.';
   }
   setJamDraft({ ...spec, edits });
-  toast(`${name} moved to ${whereBeat(to, M)}. Press Update backing track to hear it.`, 3500);
+  toast(t('{chord} moved to {where}. Press Update backing track to hear it.', { chord: chordText(name), where: whereBeat(to, M) }), 3500);
 }
 
 function moveCompositionChord(from, to) {
   const sc = state.score, M = sc.beatsPerBar, c = sc.chords.find((x) => x.start === from);
   if (!c) { drawScore(); return; }
   updateComposition(moveChord(sc, from, to));
-  toast(`${chordName(c, sc.key.fifths)} moved to ${whereBeat(to, M)}.`);
+  toast(t('{chord} moved to {where}.', { chord: chordLabel(c, sc.key.fifths), where: whereBeat(to, M) }));
 }
 
 /** Move the chord that starts on beat `from` of a recording to beat `to`. */
@@ -1559,7 +1612,7 @@ function moveRecordingChord(from, to) {
   const name = chordName(c, sc.key.fifths);
   state.settings.chordEdits = { ...state.settings.chordEdits, [from]: '', [to]: name };
   retranscribe();
-  toast(`${name} moved to bar ${Math.floor(to / M) + 1}, beat ${(to % M) + 1}.`);
+  toast(t('{chord} moved to {where}.', { chord: chordText(name), where: whereBeat(to, M) }));
 }
 
 // ---------- Bar lines: keep hand edits on the same music; set where bar 1 starts ----------
@@ -1633,10 +1686,10 @@ function setBarOneMode(on) {
   const active = !!barOne;
   document.body.classList.toggle('bar1-mode', active);
   $('bar1-btn').setAttribute('aria-pressed', active);
-  $('bar1-btn').textContent = active ? 'Cancel' : '⌖ Set bar 1…';
+  $('bar1-btn').textContent = active ? t('Cancel') : t('⌖ Set bar 1…');
   $('score-tip').textContent = active
-    ? 'Tap the beat where the song really starts (its first downbeat). The whole recording is shown. Press Cancel to keep things as they are.'
-    : 'Tap a bar to play from there · tap a chord to change it';
+    ? t('Tap the beat where the song really starts (its first downbeat). The whole recording is shown. Press Cancel to keep things as they are.')
+    : t('Tap a bar to play from there · tap a chord to change it');
   if (active) $('score').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
@@ -1646,8 +1699,8 @@ function setBarOneAt(beat) {
   barOne = null;
   setBarOneMode(false);
   const off = rebar(beatToTime(view.beatTimes, beat, view.tempo), view, saved);
-  toast(Math.abs(off) < 0.5 ? 'Bar 1 now starts there. Your chords and edits moved with it.'
-    : 'Bar 1 moved as close to there as the recording allows.', 3500);
+  toast(Math.abs(off) < 0.5 ? t('Bar 1 now starts there. Your chords and edits moved with it.')
+    : t('Bar 1 moved as close to there as the recording allows.'), 3500);
 }
 
 $('bar1-btn').addEventListener('click', (e) => { e.preventDefault(); setBarOneMode(!barOne); });
@@ -1672,9 +1725,9 @@ function renderChordGrid() {
       const b = bar * M + i, c = at.get(b);
       // A chord ringing over the bar line is named again at the start of the bar, greyed.
       const ringing = !c && i === 0 ? sc.chords.find((x) => b > x.start && b < x.start + x.dur) : null;
-      const label = c ? chordName(c, fifths) : ringing ? chordName(ringing, fifths) : '·';
+      const label = c ? chordLabel(c, fifths) : ringing ? chordLabel(ringing, fifths) : '·';
       const cls = c ? (c.pending ? ' pending' : b in edits ? ' edited' : '') : ringing ? ' cont ring' : ' cont';
-      const tip = `Bar ${bar + 1}, beat ${i + 1}: ${c ? label : 'tap to put a chord here'}`;
+      const tip = `${t('Bar {bar}, beat {beat}', { bar: bar + 1, beat: i + 1 })}: ${c ? label : t('tap to put a chord here')}`;
       html += `<button type="button" class="cg-beat${cls}" data-beat="${b}" title="${tip}" aria-label="${tip}">${label.replace('N.C.', '–')}</button>`;
     }
     html += '</div>';
@@ -1689,9 +1742,9 @@ async function editJamChord(beat) {
   const edited = spec.edits && beat in spec.edits;
   const res = await pickChord({
     chord: sounding, fifths, edited,
-    where: `Bar ${Math.floor(beat / M) + 1}, beat ${(beat % M) + 1}`,
+    where: t('Bar {bar}, beat {beat}', { bar: Math.floor(beat / M) + 1, beat: (beat % M) + 1 }),
     keyChords: keyChords(sc.key),
-    resetLabel: isCompose(spec) ? 'Remove' : 'Back to the progression',
+    resetLabel: isCompose(spec) ? t('Remove') : t('Back to the progression'),
   });
   if (res === null) return;
   const edits = { ...(spec.edits || {}) };
@@ -1737,7 +1790,7 @@ function setJamDraft(spec) {
 function renderPending() {
   const n = pendingCount();
   $('jam-pending').hidden = !n;
-  if (n) $('jam-pending-text').textContent = `${n} chord change${n === 1 ? '' : 's'} not in the backing track yet`;
+  if (n) $('jam-pending-text').textContent = tn(n, '{n} chord change not in the backing track yet', '{n} chord changes not in the backing track yet');
 }
 
 function setChordEditing(on) {
@@ -1749,9 +1802,9 @@ function setChordEditing(on) {
   $('chord-edit-btn').classList.toggle('primary', on);
   if (on) setEditing(false);
   document.body.classList.toggle('chord-editing', on);
-  $('score-tip').textContent = !on ? 'Tap a bar to play from there · tap a chord to change it'
-    : state.settings.jam ? 'Tap a beat to put a chord there, or drag a chord to another beat · press Update backing track when you are done'
-      : 'Tap any beat to put a chord there, or drag a chord to another beat; grey names are chords carried over from an earlier bar';
+  $('score-tip').textContent = !on ? t('Tap a bar to play from there · tap a chord to change it')
+    : state.settings.jam ? t('Tap a beat to put a chord there, or drag a chord to another beat · press Update backing track when you are done')
+      : t('Tap any beat to put a chord there, or drag a chord to another beat; grey names are chords carried over from an earlier bar');
   if (state.score && state.view === 'score') drawScore();
 }
 
@@ -1805,17 +1858,17 @@ async function openSharedScore({ title = '', settings, id = null, created = 0, s
   state.audio = null;
   state.settings = settings;
   state.score = unpackScore(settings.shared);
-  $('title').value = title || 'Shared score';
+  $('title').value = title || t('Shared score');
   $('tabs-on-s').checked = $('tabs-on').checked;
   $('shared-note').textContent = settings.origin === 'recording'
-    ? 'Composition: an editable copy of your recording (the recording itself stays in your Library). Edit notes and chords, change the tempo, and press ▦ Bars to delete, keep or add bars. It plays with built-in sounds.'
-    : "Shared with you. The original recording isn't included, so this plays with built-in sounds. Edit notes and chords, or press ▦ Bars to delete, keep or add bars.";
+    ? t('Composition: an editable copy of your recording (the recording itself stays in your Library). Edit notes and chords, change the tempo, and press ▦ Bars to delete, keep or add bars. It plays with built-in sounds.')
+    : t('Shared with you. The original recording isn’t included, so this plays with built-in sounds. Edit notes and chords, or press ▦ Bars to delete, keep or add bars.');
   $('tempo').value = state.score.tempo;
   setSharedMode(true);
   showView('score');
   transport.setScore(state.score);
   if (save) scheduleSave();
-  else $('save-status').textContent = 'Saved in Library';
+  else $('save-status').textContent = t('Saved in Library');
 }
 
 /** Save a changed composition (or shared score) and show it. */
@@ -1834,16 +1887,16 @@ async function editCompositionChord(beat) {
   const sounding = sc.chords.find((c) => beat >= c.start && beat < c.start + c.dur) || { root: -1, quality: '' };
   const res = await pickChord({
     chord: sounding, fifths, edited: false,
-    where: `Bar ${Math.floor(beat / M) + 1}, beat ${Math.floor(beat % M) + 1}`, keyChords: keyChords(sc.key),
+    where: t('Bar {bar}, beat {beat}', { bar: Math.floor(beat / M) + 1, beat: Math.floor(beat % M) + 1 }), keyChords: keyChords(sc.key),
   });
   if (!res || res === 'reset') return;
   updateComposition(setChordAt(sc, beat, res));
 }
 
 /** Bars from the middle of a recording: 'cut' (a new take, audio cut), 'comp' or null. */
-function askCut(what, one) {
+function askCut(a, z) {
   const dlg = $('cut-dlg');
-  $('cut-what').textContent = `${what} ${one ? 'is' : 'are'} in the middle of the recording.`;
+  $('cut-what').textContent = barsMsg(a, z, N_('Bar {bar} is in the middle of the recording.'), N_('Bars {from}–{to} are in the middle of the recording.'));
   return new Promise((resolve) => {
     const done = (v) => { dlg.onclose = null; dlg.close(); resolve(v); };
     $('cut-audio').onclick = () => done('cut');
@@ -1865,7 +1918,7 @@ async function cutRecording(a, z) {
   const od = s.overdub?.audio && state.melodyBlob ? s.overdub : null;
   transport.halt();
   setBarsMode(false);
-  busy(true, 'Cutting the recording…');
+  busy(true, t('Cutting the recording…'));
   try {
     const { settings, cut, melodyCut } = cutSettings(s, sc, a, z, { melodyStart: od ? effStart(od) : null });
     const rec = await audioChannels(state.blob);
@@ -1876,14 +1929,13 @@ async function cutRecording(a, z) {
       melody = encodeWav(spliceChannels(m.channels, m.sampleRate, ...melodyCut), m.sampleRate);
     }
     busy(false);
-    const what = a === z ? `Bar ${a + 1}` : `Bars ${a + 1}–${z + 1}`;
-    await loadBlob(audio, { title: `${title()} (cut)`, settings, melodyBlob: melody });
+    await loadBlob(audio, { title: t('{title} (cut)', { title: title() }), settings, melodyBlob: melody });
     $('trim-note').hidden = true; // nothing new was trimmed
-    toast(`${what} cut. This is a new take; the original recording is still in your Library.`, 4500);
+    toast(barsMsg(a, z, N_('Bar {bar} cut. This is a new take; the original recording is still in your Library.'), N_('Bars {from}–{to} cut. This is a new take; the original recording is still in your Library.')), 4500);
   } catch (err) {
     busy(false);
     noteError('cut', err);
-    toast(`Could not cut the recording: ${err.message || err}`, 4500);
+    toast(t('Could not cut the recording: {error}', { error: err.message || err }), 4500);
   }
 }
 
@@ -1895,8 +1947,8 @@ async function backingFromScore() {
   const sc = state.score;
   if (!sc || state.settings.jam) return;
   const M = sc.beatsPerBar, fifths = sc.key.fifths;
-  if (!METERS.includes(M)) { toast('Backing tracks are in 3/4, 4/4 or 5/4. Change the time signature first.', 4500); return; }
-  if (!sc.chords.some((c) => c.root >= 0)) { toast('There are no chords to play yet: add some with ✎ Edit chords first.', 4500); return; }
+  if (!METERS.includes(M)) { toast(t('Backing tracks are in 3/4, 4/4 or 5/4. Change the time signature first.'), 4500); return; }
+  if (!sc.chords.some((c) => c.root >= 0)) { toast(t('There are no chords to play yet: add some with ✎ Edit chords first.'), 4500); return; }
   audioContext(); // start audio during the tap (iOS)
   const edits = {};
   for (const c of sc.chords) edits[Math.round(c.start)] = chordName(c, fifths);
@@ -1905,14 +1957,14 @@ async function backingFromScore() {
     tempo: Math.max(40, Math.min(240, Math.round(sc.tempo))), bars: Math.min(128, sc.measures),
   };
   start.feel = start.feel || 'pop';
-  const spec = await askCompose(start, { heading: 'Backing track from your chords', action: 'Make it' });
+  const spec = await askCompose(start, { heading: t('Backing track from your chords'), action: t('Make it') });
   if (!spec) return;
   // A new key moves the chords with it; a new meter keeps each chord in its bar.
   let moved = remapEdits(edits, M, specBeats(spec));
   const shift = spec.tonic - sc.key.tonic;
   if (shift) moved = Object.fromEntries(Object.entries(moved).map(([b, n]) => [b, transposeName(n, shift, jamScore(spec).key.fifths)]));
-  await makeJam({ ...spec, edits: moved }, { title: `${title()} (backing track)` });
-  if ((sc.repeats || []).length) toast('Made the backing track. Repeat signs aren’t played in backing tracks, so it runs straight through.', 5000);
+  await makeJam({ ...spec, edits: moved }, { title: t('{title} (backing track)', { title: title() }) });
+  if ((sc.repeats || []).length) toast(t('Made the backing track. Repeat signs aren’t played in backing tracks, so it runs straight through.'), 5000);
 }
 $('to-backing-btn').addEventListener('click', backingFromScore);
 
@@ -1922,8 +1974,8 @@ async function makeComposition() {
   if (!sc || state.settings.jam || state.settings.shared) return;
   transport.halt();
   const settings = { ...DEFAULT_OPTIONS, chordEdits: {}, shared: packScore(sc), origin: 'recording' };
-  await openSharedScore({ title: `${title()} (composition)`, settings, save: true });
-  toast('Made an editable copy. Your recording is still in the Library as it was.', 4000);
+  await openSharedScore({ title: t('{title} (composition)', { title: title() }), settings, save: true });
+  toast(t('Made an editable copy. Your recording is still in the Library as it was.'), 4000);
 }
 $('make-comp').addEventListener('click', makeComposition);
 
@@ -1960,14 +2012,14 @@ function renderBarActions() {
   if (!barsMode) return;
   const sc = state.score, kind = barsKind(), last = sc.measures - 1;
   const sel = barSel, whole = sel && sel.a === 0 && sel.z === last;
-  $('bar-sel-text').textContent = !sel ? 'Tap a bar to select it, then another to select a range.'
-    : sel.a === sel.z ? `Bar ${sel.a + 1} selected` : `Bars ${sel.a + 1}–${sel.z + 1} selected`;
+  $('bar-sel-text').textContent = !sel ? t('Tap a bar to select it, then another to select a range.')
+    : barsMsg(sel.a, sel.z, N_('Bar {bar} selected'), N_('Bars {from}–{to} selected'));
   for (const id of ['bars-delete', 'bars-keep', 'bars-before', 'bars-after']) $(id).disabled = !sel;
   $('bars-delete').disabled = !sel || whole;
   $('bars-keep').disabled = !sel || whole;
   $('bars-before').hidden = $('bars-after').hidden = kind !== 'edit';
   $('bars-delete').title = kind === 'recording' && sel && sel.a > 0 && sel.z < last
-    ? 'Bars in the middle of a recording are deleted from an editable copy' : 'Remove the selected bars';
+    ? t('Bars in the middle of a recording are deleted from an editable copy') : t('Remove the selected bars');
 }
 
 /** A tap on the score in Bars mode: first tap selects a bar, the next one extends to a range. */
@@ -1986,6 +2038,11 @@ function trimRecording(a, z) {
   else setEndBar(z + 1);
 }
 
+/** A message about bar a, or bars a–z (0-based): `one` has {bar}, `many` {from} and {to}. */
+function barsMsg(a, z, one, many) {
+  return a === z ? t(one, { bar: a + 1 }) : t(many, { from: a + 1, to: z + 1 });
+}
+
 function barsChanged(msg) {
   barSel = null;
   renderBarActions();
@@ -1998,23 +2055,23 @@ $('bars-done').addEventListener('click', () => setBarsMode(false));
 $('bars-delete').addEventListener('click', async () => {
   if (!barSel) return;
   const { a, z } = barSel, sc = state.score, last = sc.measures - 1;
-  const what = a === z ? `Bar ${a + 1}` : `Bars ${a + 1}–${z + 1}`;
-  if (state.settings.shared) { updateComposition(deleteBars(sc, a, z)); barsChanged(`${what} deleted.`); return; }
-  if (state.settings.jam) { barsChanged(`${what} deleted.`); makeJam(deleteSpecBars(jamSpec(), sc.beatsPerBar, a, z), { keep: true }); return; }
-  if (a === 0) { trimRecording(z + 1, last); barsChanged(`${what} trimmed from the start.`); return; }
-  if (z === last) { trimRecording(0, a - 1); barsChanged(`${what} trimmed from the end.`); return; }
-  const how = await askCut(what, a === z);
+  const deleted = barsMsg(a, z, N_('Bar {bar} deleted.'), N_('Bars {from}–{to} deleted.'));
+  if (state.settings.shared) { updateComposition(deleteBars(sc, a, z)); barsChanged(deleted); return; }
+  if (state.settings.jam) { barsChanged(deleted); makeJam(deleteSpecBars(jamSpec(), sc.beatsPerBar, a, z), { keep: true }); return; }
+  if (a === 0) { trimRecording(z + 1, last); barsChanged(barsMsg(a, z, N_('Bar {bar} trimmed from the start.'), N_('Bars {from}–{to} trimmed from the start.'))); return; }
+  if (z === last) { trimRecording(0, a - 1); barsChanged(barsMsg(a, z, N_('Bar {bar} trimmed from the end.'), N_('Bars {from}–{to} trimmed from the end.'))); return; }
+  const how = await askCut(a, z);
   if (how === 'cut') { await cutRecording(a, z); return; }
   if (how !== 'comp') return;
   await makeComposition();
   updateComposition(deleteBars(state.score, a, z));
   setBarsMode(true);
-  barsChanged(`${what} deleted from the composition.`);
+  barsChanged(barsMsg(a, z, N_('Bar {bar} deleted from the composition.'), N_('Bars {from}–{to} deleted from the composition.')));
 });
 $('bars-keep').addEventListener('click', () => {
   if (!barSel) return;
   const { a, z } = barSel, sc = state.score;
-  const msg = `Kept bars ${a + 1}–${z + 1}.`;
+  const msg = barsMsg(a, z, N_('Kept bar {bar}.'), N_('Kept bars {from}–{to}.'));
   if (state.settings.shared) { updateComposition(keepBars(sc, a, z)); barsChanged(msg); return; }
   if (state.settings.jam) {
     let spec = jamSpec();
@@ -2030,8 +2087,8 @@ function insertBar(at, msg) {
   if (state.settings.shared) { updateComposition(insertBars(sc, at)); barsChanged(msg); return; }
   if (state.settings.jam) { barsChanged(msg); makeJam(insertSpecBars(jamSpec(), sc.beatsPerBar, at), { keep: true }); }
 }
-$('bars-before').addEventListener('click', () => barSel && insertBar(barSel.a, `Empty bar added before bar ${barSel.a + 1}.`));
-$('bars-after').addEventListener('click', () => barSel && insertBar(barSel.z + 1, `Empty bar added after bar ${barSel.z + 1}.`));
+$('bars-before').addEventListener('click', () => barSel && insertBar(barSel.a, t('Empty bar added before bar {bar}.', { bar: barSel.a + 1 })));
+$('bars-after').addEventListener('click', () => barSel && insertBar(barSel.z + 1, t('Empty bar added after bar {bar}.', { bar: barSel.z + 1 })));
 
 $('tabs-on-s').addEventListener('change', () => { $('tabs-on').checked = $('tabs-on-s').checked; $('tabs-on').dispatchEvent(new Event('change')); });
 
@@ -2063,7 +2120,7 @@ async function openShareLink() {
   let data;
   try { data = await readShare(hash); } catch (err) {
     history.replaceState(null, '', location.pathname + location.search);
-    toast(`Couldn’t open that link: ${err.message || err}`, 4500);
+    toast(t('Couldn’t open that link: {error}', { error: err.message || err }), 4500);
     return;
   }
   if (!data) return;
@@ -2077,14 +2134,14 @@ async function openShareLink() {
   }
   if (data.k === 'score') {
     const settings = { ...DEFAULT_OPTIONS, chordEdits: {}, shared: data.s };
-    try { unpackScore(data.s); } catch { toast('That link is damaged.', 4000); return; }
+    try { unpackScore(data.s); } catch { toast(t('That link is damaged.'), 4000); return; }
     await openSharedScore({ title, settings, id, save: true });
   } else {
     const spec = cleanSpec(data.spec || {});
-    busy(true, 'Making the backing track…');
+    busy(true, t('Making the backing track…'));
     let blob;
     try { blob = await renderBacking(jamScore(spec), spec); } catch (err) {
-      busy(false); toast(`Could not make the backing track: ${err.message || err}`, 4000); return;
+      busy(false); toast(t('Could not make the backing track: {error}', { error: err.message || err }), 4000); return;
     }
     busy(false);
     const settings = { ...DEFAULT_OPTIONS, melody: false, chordEdits: {}, jam: spec };
@@ -2093,7 +2150,7 @@ async function openShareLink() {
     await openJam(blob, { settings, id, title: title || jamTitle(spec), save: true });
   }
   await flushSave(); // keep it even if the page is closed straight away
-  toast('Opened a shared score. It’s in your Library now.', 3500);
+  toast(t('Opened a shared score. It’s in your Library now.'), 3500);
 }
 
 $('share-btn').addEventListener('click', async () => {
@@ -2102,19 +2159,21 @@ $('share-btn').addEventListener('click', async () => {
   let payload, what;
   if (state.settings.jam) {
     payload = { k: 'jam', t: title(), spec: jamSpec() };
-    what = 'The chords and the groove: whoever opens it gets the same backing track.';
+    what = t('The chords and the groove: whoever opens it gets the same backing track.');
     if (sc.notes.length) {
       payload.m = { i: sc.instrument, n: packScore(sc).n };
-      what = 'The chords, the groove and your melody (as notes): whoever opens it gets the same backing track with your melody written in. Your recording stays on this device.';
+      what = t('The chords, the groove and your melody (as notes): whoever opens it gets the same backing track with your melody written in. Your recording stays on this device.');
     }
   } else {
     payload = { k: 'score', t: title(), s: packScore(sc) };
-    const added = (sc.parts || []).filter((p) => p.notes.length).map((p) => p.label.toLowerCase());
-    what = `The chords${sc.notes.length ? ' and the melody' : ''}${added.length ? `${sc.notes.length ? ',' : ''} and the ${added.join(', ')} melody you added (as notes, on its own staff)` : ''}, ready to play, print or export. Your recordings stay on this device.`;
+    const added = (sc.parts || []).filter((p) => p.notes.length).map((p) => t(p.label).toLocaleLowerCase(currentLang())).join(', ');
+    what = !added ? (sc.notes.length ? t('The chords and the melody, ready to play, print or export. Your recordings stay on this device.') : t('The chords, ready to play, print or export. Your recordings stay on this device.'))
+      : sc.notes.length ? t('The chords, the melody and the {part} melody you added (as notes, on its own staff), ready to play, print or export. Your recordings stay on this device.', { part: added })
+      : t('The chords and the {part} melody you added (as notes, on its own staff), ready to play, print or export. Your recordings stay on this device.', { part: added });
   }
   const url = await shareUrl(payload);
   $('share-url').value = url;
-  $('share-what').textContent = what + (url.length > 6000 ? ' (It’s a long link: some apps may cut it short, so email works best.)' : '');
+  $('share-what').textContent = what + (url.length > 6000 ? ` ${t('(It’s a long link: some apps may cut it short, so email works best.)')}` : '');
   $('share-native').hidden = !navigator.share;
   $('share-dlg').showModal();
   $('share-url').select();
@@ -2122,14 +2181,25 @@ $('share-btn').addEventListener('click', async () => {
 $('share-copy').addEventListener('click', async () => {
   const input = $('share-url');
   try { await navigator.clipboard.writeText(input.value); } catch { input.select(); document.execCommand('copy'); }
-  $('share-copy').textContent = 'Copied ✓';
-  setTimeout(() => ($('share-copy').textContent = 'Copy link'), 1800);
+  $('share-copy').textContent = t('Copied ✓');
+  setTimeout(() => ($('share-copy').textContent = t('Copy link')), 1800);
 });
 $('share-native').addEventListener('click', () => {
-  navigator.share({ title: title(), text: `${title()} — on Riff Score`, url: $('share-url').value }).catch(() => {});
+  navigator.share({ title: title(), text: t('{title} — on Riff Score', { title: title() }), url: $('share-url').value }).catch(() => {});
 });
 window.addEventListener('hashchange', openShareLink);
 openShareLink();
+
+// After a change of language, open the take that was open.
+{
+  const id = sessionStorage.getItem(REOPEN_KEY);
+  sessionStorage.removeItem(REOPEN_KEY);
+  if (id && !location.hash) {
+    getTake(id).then((take) => {
+      if (take) loadBlob(take.audio, { title: take.title, settings: take.settings, id: take.id, created: take.created, melodyBlob: take.melodyAudio });
+    }).catch(() => {});
+  }
+}
 
 // ---------- Note editor ----------
 
@@ -2148,8 +2218,8 @@ function setEditing(on) {
   $('palette').hidden = !on;
   document.body.classList.toggle('editing', on);
   $('score-tip').textContent = on
-    ? 'Drag a note to move it · drag a length from the palette onto the staff (or tap the staff) to add'
-    : 'Tap a bar to play from there · tap a chord to change it';
+    ? t('Drag a note to move it · drag a length from the palette onto the staff (or tap the staff) to add')
+    : t('Tap a bar to play from there · tap a chord to change it');
   drawScore();
 }
 
@@ -2161,8 +2231,8 @@ for (const L of LENGTHS) {
   const b = document.createElement('button');
   b.className = 'pal-btn pal-len';
   b.dataset.beats = L.beats;
-  b.title = `${L.label}: drag onto the staff to add, or pick and tap the staff`;
-  b.setAttribute('aria-label', L.label);
+  b.title = t('{length}: drag onto the staff to add, or pick and tap the staff', { length: t(L.label) });
+  b.setAttribute('aria-label', t(L.label));
   b.innerHTML = noteIcon(L.type);
   $('pal-lengths').append(b);
 }
@@ -2187,15 +2257,16 @@ function updatePalette() {
   if (n) {
     const sc = state.score, M = sc.beatsPerBar;
     const name = spellNote(n.midi + (sc.transpose || 0), sc.key.fifths);
-    $('pal-info').textContent = `${name} · bar ${Math.floor(n.start / M) + 1}, beat ${+((n.start % M) + 1).toFixed(2)}`;
+    $('pal-info').textContent = `${name} · ${t('bar {bar}, beat {beat}', { bar: Math.floor(n.start / M) + 1, beat: num(+((n.start % M) + 1).toFixed(2)) })}`;
   } else {
-    $('pal-info').textContent = 'Tap a note to select it, or drag a length onto the staff.';
+    $('pal-info').textContent = t('Tap a note to select it, or drag a length onto the staff.');
   }
 }
 
 function spellNote(midi, fifths) {
   const p = spell(midi, fifths);
-  return `${p.step}${p.alter > 0 ? '♯'.repeat(p.alter) : p.alter < 0 ? '♭'.repeat(-p.alter) : ''}${p.octave}`;
+  const acc = p.alter > 0 ? '♯'.repeat(p.alter) : p.alter < 0 ? '♭'.repeat(-p.alter) : '';
+  return `${p.alter >= -1 && p.alter <= 1 ? noteLabel(p.step + acc) : p.step + acc}${p.octave}`;
 }
 
 // Palette: tap a length to arm it (or change the selected note); drag it onto the staff to add.
@@ -2228,7 +2299,7 @@ function endPalDrag(e, drop) {
     if (drop) {
       editor.length = beats;
       const added = editor.addAt(e.clientX, e.clientY, beats * (editor.dotted ? 1.5 : 1));
-      if (!added) toast('Drop the note onto a staff line or space.');
+      if (!added) toast(t('Drop the note onto a staff line or space.'));
     }
     return;
   }
@@ -2253,13 +2324,13 @@ $('pal-del').addEventListener('click', () => editor.remove());
 $('pal-undo').addEventListener('click', () => editor.undo());
 $('pal-redo').addEventListener('click', () => editor.redo());
 $('pal-revert').addEventListener('click', () => {
-  if (confirm('Discard your note edits and go back to the detected melody?')) editor.revert();
+  if (confirm(t('Discard your note edits and go back to the detected melody?'))) editor.revert();
 });
 
 // ---------- Export ----------
 
 const slug = (s) => (s || 'riff').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'riff';
-const title = () => $('title').value.trim() || 'Untitled riff';
+const title = () => $('title').value.trim() || t('Untitled riff');
 
 function download(name, data, type) {
   const url = URL.createObjectURL(new Blob([data], { type }));
@@ -2309,12 +2380,12 @@ async function exportAudio(name) {
     deliver(`${name}.${AUDIO_EXT(state.blob.type)}`, state.blob, state.blob.type || 'audio/webm');
     return;
   }
-  busy(true, 'Mixing…');
+  busy(true, t('Mixing…'));
   try {
     const mix = await mixdown(state.blob, state.melodyBlob, effStart(od));
     deliver(`${name}.wav`, encodeWav(mix.channels, mix.sampleRate), 'audio/wav');
   } catch (err) {
-    toast(`Could not mix the audio: ${err.message || err}`, 4000);
+    toast(t('Could not mix the audio: {error}', { error: err.message || err }), 4000);
   } finally {
     busy(false);
   }
@@ -2332,10 +2403,10 @@ const MP3_KEY = 'riffscore.mp3';
 function askMp3(name) {
   const dlg = $('mp3-dlg'), seconds = transport.buffer ? transport.buffer.duration : 0;
   const od = mixedMelody(), last = Number(localStorage.getItem(MP3_KEY)) || 192;
-  $('mp3-what').textContent = od ? (state.settings.jam ? 'The backing track and your melody, mixed.' : 'Your recording and the melody you added, mixed.')
-    : state.settings.jam ? 'The backing track.' : 'Your recording.';
-  const mb = (k) => (seconds ? ` · about ${(mp3Size(seconds, k) / 1e6).toFixed(1)} MB` : '');
-  $('mp3-options').innerHTML = MP3_QUALITIES.map((q) => `<label class="check mp3-opt"><input type="radio" name="mp3q" value="${q.kbps}"${q.kbps === last ? ' checked' : ''}> <span><b>${q.label}</b> · ${q.kbps} kbps<small>${q.hint}${mb(q.kbps)}</small></span></label>`).join('');
+  $('mp3-what').textContent = od ? (state.settings.jam ? t('The backing track and your melody, mixed.') : t('Your recording and the melody you added, mixed.'))
+    : state.settings.jam ? t('The backing track.') : t('Your recording.');
+  const mb = (k) => (seconds ? ` · ${t('about {size} MB', { size: num1(mp3Size(seconds, k) / 1e6) })}` : '');
+  $('mp3-options').innerHTML = MP3_QUALITIES.map((q) => `<label class="check mp3-opt"><input type="radio" name="mp3q" value="${q.kbps}"${q.kbps === last ? ' checked' : ''}> <span><b>${t(q.label)}</b> · ${q.kbps} kbps<small>${t(q.hint)}${mb(q.kbps)}</small></span></label>`).join('');
   $('mp3-go').onclick = (e) => {
     e.preventDefault();
     const kbps = Number(dlg.querySelector('input[name="mp3q"]:checked')?.value) || 192;
@@ -2349,16 +2420,16 @@ function askMp3(name) {
 
 async function exportMp3(name, kbps) {
   const od = mixedMelody();
-  busy(true, od ? 'Mixing…' : 'Making the MP3…');
+  busy(true, od ? t('Mixing…') : t('Making the MP3…'));
   try {
     const { channels, sampleRate } = od ? await mixdown(state.blob, state.melodyBlob, effStart(od)) : await audioChannels(state.blob);
-    $('busy-text').textContent = 'Making the MP3…';
-    const blob = await encodeMp3(channels, sampleRate, kbps, (p) => { $('busy-text').textContent = `Making the MP3… ${Math.round(p * 100)}%`; });
+    $('busy-text').textContent = t('Making the MP3…');
+    const blob = await encodeMp3(channels, sampleRate, kbps, (p) => { $('busy-text').textContent = `${t('Making the MP3…')} ${Math.round(p * 100)}%`; });
     busy(false);
     await deliver(`${name}.mp3`, blob, 'audio/mpeg');
   } catch (err) {
     noteError('mp3', err);
-    toast(`Could not make the MP3: ${err.message || err}`, 4500);
+    toast(t('Could not make the MP3: {error}', { error: err.message || err }), 4500);
   } finally {
     busy(false);
   }
@@ -2400,8 +2471,8 @@ $('export-btn').addEventListener('click', (e) => {
   e.stopPropagation();
   const od = !state.settings.shared && state.settings.overdub, mixed = !!(od && od.audio && state.melodyBlob);
   $('export-audio-what').textContent = state.settings.jam
-    ? (mixed ? 'track and melody mixed' : 'the backing track')
-    : (mixed ? 'recording and melody mixed' : 'the recording');
+    ? (mixed ? t('track and melody mixed') : t('the backing track'))
+    : (mixed ? t('recording and melody mixed') : t('the recording'));
   setMenu($('export-menu').hidden);
 });
 $('export-menu').addEventListener('click', (e) => {
@@ -2418,7 +2489,7 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Escape') setMenu(fa
 let saveTimer = 0, savePending = false;
 function scheduleSave() {
   if (!state.blob || !state.score) return;
-  $('save-status').textContent = 'Saving…';
+  $('save-status').textContent = t('Saving…');
   clearTimeout(saveTimer);
   saveTimer = setTimeout(saveNow, 700);
   savePending = true;
@@ -2446,10 +2517,10 @@ async function saveNow() {
       settings: state.settings,
       summary: { tempo: state.score.tempo, key: state.score.key.name, meter: `${state.score.beatsPerBar}/4`, bars: state.score.measures },
     });
-    $('save-status').textContent = 'Saved in Library';
+    $('save-status').textContent = t('Saved in Library');
   } catch (err) {
-    $('save-status').textContent = 'Not saved';
-    toast(`Could not save: ${err.message || err}`, 4000);
+    $('save-status').textContent = t('Not saved');
+    toast(t('Could not save: {error}', { error: err.message || err }), 4000);
   }
 }
 
@@ -2459,29 +2530,30 @@ async function refreshLibrary() {
   let takes = [];
   try { takes = await listTakes(); } catch { /* storage unavailable */ }
   if (!takes.length) {
-    list.innerHTML = '<li class="empty">No riffs yet. Everything you record is saved here automatically.</li>';
+    list.innerHTML = `<li class="empty">${t('No riffs yet. Everything you record is saved here automatically.')}</li>`;
     return;
   }
-  for (const t of takes) {
+  for (const item of takes) {
     const li = document.createElement('li');
     const open = Object.assign(document.createElement('button'), { className: 'lib-open' });
-    const name = Object.assign(document.createElement('span'), { className: 'name', textContent: t.title });
-    const s = t.summary || {};
+    const name = Object.assign(document.createElement('span'), { className: 'name', textContent: item.title });
+    const s = item.summary || {};
+    const key = keyFromName(s.key);
     const meta = Object.assign(document.createElement('span'), {
       className: 'meta',
-      textContent: `${new Date(t.updated).toLocaleDateString()} · ${s.tempo} BPM · ${s.meter} · ${s.key} · ${s.bars} bars`,
+      textContent: `${new Date(item.updated).toLocaleDateString(currentLang())} · ${s.tempo} BPM · ${s.meter} · ${key ? keyLabel(key) : s.key} · ${tn(s.bars, '{n} bar', '{n} bars')}`,
     });
     open.append(name, meta);
     open.onclick = async () => {
-      const take = await getTake(t.id);
+      const take = await getTake(item.id);
       loadBlob(take.audio, { title: take.title, settings: take.settings, id: take.id, created: take.created, melodyBlob: take.melodyAudio });
     };
-    const del = Object.assign(document.createElement('button'), { className: 'btn small', textContent: 'Delete' });
-    del.setAttribute('aria-label', `Delete ${t.title}`);
+    const del = Object.assign(document.createElement('button'), { className: 'btn small', textContent: t('Delete') });
+    del.setAttribute('aria-label', t('Delete {title}', { title: item.title }));
     del.onclick = async () => {
-      if (!confirm(`Delete "${t.title}"?`)) return;
-      await deleteTake(t.id);
-      if (state.id === t.id) state.id = null;
+      if (!confirm(t('Delete “{title}”?', { title: item.title }))) return;
+      await deleteTake(item.id);
+      if (state.id === item.id) state.id = null;
       refreshLibrary();
     };
     li.append(open, del);
@@ -2496,11 +2568,11 @@ $('lib-export').addEventListener('click', async () => {
   btn.disabled = true;
   try {
     const { blob, count } = await exportLibrary();
-    if (!count) { toast('Your library is empty: nothing to back up yet.'); return; }
+    if (!count) { toast(t('Your library is empty: nothing to back up yet.')); return; }
     await deliver(`riffscore-library-${new Date().toISOString().slice(0, 10)}.zip`, blob, 'application/zip');
-    toast(`Backed up ${count} riff${count > 1 ? 's' : ''}.`);
+    toast(tn(count, 'Backed up {n} riff.', 'Backed up {n} riffs.'));
   } catch (err) {
-    toast(`Backup failed: ${err.message || err}`, 4000);
+    toast(t('Backup failed: {error}', { error: err.message || err }), 4000);
   } finally {
     btn.disabled = false;
   }
@@ -2513,18 +2585,18 @@ $('lib-import').addEventListener('change', async (e) => {
   try {
     const r = await importLibrary(f);
     const parts = [];
-    if (r.added) parts.push(`${r.added} added`);
-    if (r.updated) parts.push(`${r.updated} updated`);
-    if (r.skipped) parts.push(`${r.skipped} already here`);
-    toast(`Restored: ${parts.join(', ') || 'nothing new'}.`, 3500);
+    if (r.added) parts.push(t('{n} added', { n: r.added }));
+    if (r.updated) parts.push(t('{n} updated', { n: r.updated }));
+    if (r.skipped) parts.push(t('{n} already here', { n: r.skipped }));
+    toast(t('Restored: {what}.', { what: parts.join(', ') || t('nothing new') }), 3500);
     refreshLibrary();
   } catch (err) {
-    toast(`Couldn’t restore: ${err.message || err}`, 4500);
+    toast(t('Couldn’t restore: {error}', { error: err.message || err }), 4500);
   }
 });
 
 $('lib-wipe').addEventListener('click', async () => {
-  if (!confirm('Delete all your riffs, recordings and settings stored on this device? This can’t be undone. (Make a backup first if you want to keep them.)')) return;
+  if (!confirm(t('Delete all your riffs, recordings and settings stored on this device? This can’t be undone. (Make a backup first if you want to keep them.)'))) return;
   transport.halt();
   await deleteLibrary().catch(() => {});
   localStorage.clear();

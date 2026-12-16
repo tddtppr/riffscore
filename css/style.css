@@ -261,7 +261,8 @@ body.recording-over #transport { opacity: 0.4; pointer-events: none; }
 #tp-mix { display: inline-flex; gap: 12px; }
 .tp-loopinfo { color: var(--accent); }
 @media (max-width: 420px) {
-  .seg button { padding: 6px 7px; font-size: 0.8rem; }
+  .seg { min-width: 0; }
+  .seg button { padding: 6px 7px; font-size: 0.8rem; line-height: 1.15; }
   #tp-chord { font-size: 1.25rem; }
 }
 
@@ -559,7 +560,7 @@ footer.about .intro { text-align: left; margin: 10px 0 8px; }
 #bars-btn[hidden] { display: none !important; }
 .shared-note { font-size: 0.85rem; color: var(--muted); background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 8px 14px; margin: 0 0 14px; }
 .share-url { width: 100%; box-sizing: border-box; font: 0.85rem ui-monospace, Menlo, monospace; padding: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); }
-.jam-tools { gap: 8px; }
+.jam-tools { gap: 8px; flex-wrap: wrap; }
 .jam-info { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 14px; margin-bottom: 14px; font-size: 0.9rem; }
 .jam-info .jam-prog { color: var(--muted); font-size: 0.82rem; margin-top: 2px; }
 .jam-info ul { margin: 6px 0 0; padding-left: 18px; }
@@ -636,3 +637,9 @@ footer.about details { scroll-margin-top: 64px; }
 .slice-play { display: flex; gap: 8px; margin-top: 12px; }
 .slice-note { margin: 14px 0 0; }
 .slice-dlg .dlg-actions { justify-content: flex-end; }
+
+/* Languages: hide the English page for a moment while a translation loads */
+html.i18n-wait body { visibility: hidden; animation: i18n-show 0s 1.5s forwards; }
+@keyframes i18n-show { to { visibility: visible; } }
+.lang-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 8px 0 4px; }
+@media (max-width: 420px) { .lang-grid { grid-template-columns: 1fr; } }

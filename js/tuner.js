@@ -3,6 +3,8 @@
 // The microphone is only on while the tuner panel is open.
 
 import { audioContext, openMic, closeMic } from './audio.js';
+import { t } from './i18n.js';
+import { noteLabel } from './names.js';
 
 const NAMES = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'];
 
@@ -12,6 +14,8 @@ export const STRINGS = {
 };
 
 export const noteName = (midi) => `${NAMES[((midi % 12) + 12) % 12]}${Math.floor(midi / 12) - 1}`;
+/** A note's name without its octave, in the chosen note names. */
+const shownName = (midi) => noteLabel(NAMES[((midi % 12) + 12) % 12]);
 
 /**
  * Pitch of a short mono frame by the normalised square difference function
@@ -73,7 +77,7 @@ export class Tuner {
     } catch (err) {
       this.q('.tu-note').textContent = '–';
       this.q('.tu-hint').textContent = err && err.name === 'NotAllowedError'
-        ? 'Microphone permission was denied.' : 'Could not use the microphone.';
+        ? t('Microphone permission was denied.') : t('Could not use the microphone.');
       return;
     } finally {
       this.opening = false;
@@ -88,7 +92,7 @@ export class Tuner {
     this.dec = Math.max(1, Math.round(ac.sampleRate / 24000)); // analyse at ~24 kHz to stay light
     this.frame = new Float32Array(Math.floor(this.an.fftSize / this.dec));
     this.sr = ac.sampleRate / this.dec;
-    this.q('.tu-hint').textContent = 'Play one note at a time.';
+    this.q('.tu-hint').textContent = t('Play one note at a time.');
     this.tick();
   }
 
@@ -134,7 +138,7 @@ export class Tuner {
     const list = STRINGS[this.getInstrument()] || [];
     const box = this.q('.tu-strings');
     box.hidden = !list.length;
-    box.innerHTML = list.map((m) => `<span class="tu-str" data-midi="${m}">${noteName(m).replace(/\d+$/, '')}<sub>${Math.floor(m / 12) - 1}</sub></span>`).join('');
+    box.innerHTML = list.map((m) => `<span class="tu-str" data-midi="${m}">${shownName(m)}<sub>${Math.floor(m / 12) - 1}</sub></span>`).join('');
   }
 
   /** Show a pitch (fractional MIDI number), or the idle state when null. */
@@ -161,8 +165,8 @@ export class Tuner {
     const shown = Math.max(-50, Math.min(50, cents));
     el.classList.add('has-pitch');
     el.classList.toggle('in-tune', Math.abs(cents) <= 5);
-    this.q('.tu-note').innerHTML = `${noteName(aim).replace(/-?\d+$/, '')}<sub>${Math.floor(aim / 12) - 1}</sub>`;
-    this.q('.tu-cents').textContent = Math.abs(cents) <= 5 ? 'In tune' : cents < 0 ? `${-cents}¢ flat` : `${cents}¢ sharp`;
+    this.q('.tu-note').innerHTML = `${shownName(aim)}<sub>${Math.floor(aim / 12) - 1}</sub>`;
+    this.q('.tu-cents').textContent = Math.abs(cents) <= 5 ? t('In tune') : cents < 0 ? t('{n}¢ flat', { n: -cents }) : t('{n}¢ sharp', { n: cents });
     this.q('.tu-freq').textContent = `${freq.toFixed(1)} Hz`;
     this.q('.tu-needle').style.transform = `translateX(-50%) rotate(${shown * 0.9}deg)`;
     el.querySelectorAll('.tu-str').forEach((s) => s.classList.toggle('on', Number(s.dataset.midi) === aim));

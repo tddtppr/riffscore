@@ -3,7 +3,9 @@
 // plus a staff for each added part (a melody recorded over a recording).
 
 import { DIV, layoutMeasures } from './score.js';
-import { LETTERS, chordName, keyAlter, spell } from './theory.js';
+import { LETTERS, keyAlter, spell } from './theory.js';
+import { t } from './i18n.js';
+import { chordLabel } from './names.js';
 import { DIAGRAM_H, DIAGRAM_W, diagramSvg, guitarShape } from './guitar.js';
 import { scoreTab } from './tab.js';
 
@@ -64,7 +66,7 @@ export function renderScore(score, { width = 800, measuresPerLine, diagrams = fa
 
   // Room each bar needs so its chord names (and diagrams) don't run into the next chord:
   // a bar with three quick changes needs more than one with a single chord.
-  const nameW = (c) => [...chordName(c, fifths)].reduce((w, ch) => w + (/[♯♭°]/.test(ch) ? 9 : /[a-z0-9]/.test(ch) ? 8.4 : 10.5), 0);
+  const nameW = (c) => [...chordLabel(c, fifths)].reduce((w, ch) => w + (/[♯♭°]/.test(ch) ? 9 : /[a-z0-9]/.test(ch) ? 8.4 : 10.5), 0);
   const need = measures.map((m) => {
     let w = 0;
     m.chords.forEach((c, k) => {
@@ -173,7 +175,7 @@ export function renderScore(score, { width = 800, measuresPerLine, diagrams = fa
         const tx = x0 + 30 + ksW + 8;
         svg.push(`<text class="timesig" x="${tx}" y="${s + 2 * SP - 1}">${M}</text>`);
         svg.push(`<text class="timesig" x="${tx}" y="${s + 4 * SP - 1}">4</text>`);
-        if (!v.main && v.label) svg.push(`<text class="part-name" x="${x0}" y="${s - 8}">${esc(v.label)}</text>`);
+        if (!v.main && v.label) svg.push(`<text class="part-name" x="${x0}" y="${s - 8}">${esc(t(v.label))}</text>`);
       }
     }
     // One line joins the staves of a system at the left.
@@ -266,7 +268,7 @@ export function renderScore(score, { width = 800, measuresPerLine, diagrams = fa
 
       // Chord symbols (with optional guitar diagrams)
       for (const c of m.chords) {
-        const name = chordName(c, fifths);
+        const name = chordLabel(c, fifths);
         const cx = xAt(c.pos) - 4, cy = st + chordRel[j];
         let g = `<g class="ch" data-s="${c.start}" data-e="${c.start + c.dur}">`;
         if (diagrams && c.root >= 0 && cx - 6 >= diagramRight + 4) {
@@ -283,7 +285,7 @@ export function renderScore(score, { width = 800, measuresPerLine, diagrams = fa
       // While chords are being edited, name the chord carried over from an earlier bar, in grey.
       if (ringing && !m.chords.some((c) => c.pos === 0)) {
         const c = score.chords.find((x) => x.start < beat0 && x.start + x.dur > beat0 && x.root >= 0);
-        if (c) svg.push(`<text class="chord ringing" data-start="${beat0}" x="${xAt(0) - 4}" y="${st + chordRel[j]}">${esc(chordName(c, fifths))}</text>`);
+        if (c) svg.push(`<text class="chord ringing" data-start="${beat0}" x="${xAt(0) - 4}" y="${st + chordRel[j]}">${esc(chordLabel(c, fifths))}</text>`);
       }
 
       if (m.empty && score.slashes) {

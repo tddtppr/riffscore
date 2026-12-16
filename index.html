@@ -57,6 +57,7 @@
   <link rel="apple-touch-icon" href="icons/icon-180.png">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
+  <script>try{var l=localStorage.getItem('riffscore.lang')||(navigator.languages||[navigator.language||''])[0]||'';if(!/^en/i.test(l))document.documentElement.classList.add('i18n-wait')}catch(e){}</script>
   <link rel="stylesheet" href="css/style.css">
   <script type="module" src="js/app.js"></script>
 </head>
@@ -73,6 +74,7 @@
       <div class="menu-list" id="app-menu" role="menu" hidden>
         <button type="button" role="menuitem" id="help-btn">Help</button>
         <button type="button" role="menuitem" id="feedback-link">Send feedback</button>
+        <button type="button" role="menuitem" id="lang-btn"><span aria-hidden="true">🌐</span> Language</button>
         <button type="button" role="menuitem" id="about-link">About Riff Score</button>
         <a role="menuitem" href="privacy.html">Privacy</a>
         <a role="menuitem" href="stats.html">Usage statistics</a>
@@ -105,7 +107,7 @@
         <div class="rec-time" id="rec-time">0:00</div>
         <canvas id="meter" width="320" height="10" aria-hidden="true"></canvas>
         <p class="rec-warn" id="rec-warn" role="status" hidden></p>
-        <p class="file-open">or <label>open an audio file<input type="file" id="file-in" accept="audio/*" hidden></label></p>
+        <p class="file-open" data-i18n>or <label>open an audio file<input type="file" id="file-in" accept="audio/*" hidden></label></p>
       </div>
 
       <details class="card tuner no-print" id="tuner">
@@ -158,9 +160,9 @@
           <button class="btn primary" id="export-btn" aria-haspopup="true" aria-expanded="false">Export ▾</button>
           <div class="menu-list" id="export-menu" role="menu" hidden>
             <button role="menuitem" data-export="pdf">PDF / Print</button>
-            <button role="menuitem" data-export="musicxml">MusicXML <small>MuseScore, Sibelius…</small></button>
-            <button role="menuitem" data-export="midi">MIDI</button>
-            <button role="menuitem" data-export="json">JSON</button>
+            <button role="menuitem" data-export="musicxml" translate="no">MusicXML <small>MuseScore, Sibelius…</small></button>
+            <button role="menuitem" data-export="midi" translate="no">MIDI</button>
+            <button role="menuitem" data-export="json" translate="no">JSON</button>
             <button role="menuitem" data-export="audio" id="export-audio">Audio (WAV) <small id="export-audio-what">the recording</small></button>
             <button role="menuitem" data-export="mp3" id="export-mp3">Audio (MP3) <small>choose the quality</small></button>
           </div>
@@ -507,7 +509,7 @@
           <li>The score starts at the bar of your first note or chord and ends at the bar of your last, so the pauses around them are left out. Change it with <b>Adjust → Start</b> and <b>Last bar</b>.</li>
           <li>Press <b>▦ Bars</b>, tap a bar (tap a second one for a range) and choose <b>✂ Delete</b> or <b>Keep only these</b>.</li>
           <li>Bars deleted from the middle of a recording can be <b>cut from the recording</b>: you get a new take with the audio cut at the bar lines, and your chords, bar 1 and any added melody stay in place. Or choose <b>Edit as a composition</b>. The original stays in your Library.</li>
-          <li><b>Arrange, then record over it:</b> tidy up a recording (set bar 1, cut bars, move chords), then either record a melody over the recording itself with <b>🎤 Add melody</b>, or press <b>🥁 Backing track</b> to turn its chords, tempo and bars into a backing track with drums and bass on a steady beat. That's a new take you can record over; the recording stays as it is. Backing tracks are in 3/4 or 4/4, and repeat signs aren't played.</li>
+          <li><b>Arrange, then record over it:</b> tidy up a recording (set bar 1, cut bars, move chords), then either record a melody over the recording itself with <b>🎤 Add melody</b>, or press <b>🥁 Backing track</b> to turn its chords, tempo and bars into a backing track with drums and bass on a steady beat. That's a new take you can record over; the recording stays as it is. Backing tracks are in 3/4, 4/4 or 5/4, and repeat signs aren't played.</li>
         </ul>
       </details>
 
@@ -560,6 +562,7 @@
           <li>Melody detection follows one note at a time: single-note lines work best. For strummed parts, the chord chart is the useful part.</li>
           <li><b>No sound on iPhone?</b> Turn off the silent switch: it mutes web audio.</li>
           <li><b>Microphone blocked?</b> Allow microphone access for this site in your browser settings. Recording needs a secure (https) connection.</li>
+          <li><b>Language:</b> Riff Score uses your browser's language when it can. To change it, or how notes are named (C D E, Do Re Mi or German H), open <b>Language</b> in the <b>⋯</b> menu.</li>
           <li>Found a bug, or have an idea? Use <b>Send feedback</b> in the <b>⋯</b> menu. For a bad transcription, attach the take so it can be checked.</li>
         </ul>
       </details>
@@ -663,7 +666,7 @@
   <dialog id="melody-dlg" class="dlg" aria-labelledby="melody-dlg-title">
     <form method="dialog">
       <h2 id="melody-dlg-title">Add a melody</h2>
-      <p class="headphones"><b>🎧 Use headphones.</b> <span id="melody-dlg-what">The track</span> plays while the microphone records you. Through speakers, the microphone would pick it up as well, and your melody would come out wrong.</p>
+      <p class="headphones" data-i18n><b>🎧 Use headphones.</b> <span id="melody-dlg-what">The track</span> plays while the microphone records you. Through speakers, the microphone would pick it up as well, and your melody would come out wrong.</p>
       <p class="hint" id="melody-dlg-countin"></p>
       <p class="hint" id="melody-dlg-part" hidden><b>Experimental.</b> Your recording isn't changed: the melody is kept alongside it and written on a staff of its own, under the score. Its notes are fitted to the beat found in your recording. That works best when you recorded with the metronome on; otherwise check the tempo and bar lines match what you played (Adjust) before you start. If you fix them afterwards, the melody follows.</p>
       <label class="field">What are you playing? <select id="melody-inst"></select></label>
@@ -688,6 +691,23 @@
         <span class="spacer"></span>
         <button type="button" class="btn" id="share-native" hidden>Send…</button>
         <button type="button" class="btn primary" id="share-copy">Copy link</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="lang-dlg" class="dlg" aria-labelledby="lang-title">
+    <form method="dialog">
+      <h2 id="lang-title">Language</h2>
+      <div class="lang-grid">
+        <label class="field">Language <select id="lang-sel" translate="no"></select></label>
+        <label class="field">Note names <select id="notes-sel"></select></label>
+      </div>
+      <p class="hint">Note names change how chords, keys and the tuner are shown. Exports and share links always use C D E.</p>
+      <p class="hint">The translations were made with the help of AI and may have mistakes. If something reads oddly, please say so with Send feedback.</p>
+      <div class="dlg-actions">
+        <button value="cancel" class="btn">Cancel</button>
+        <span class="spacer"></span>
+        <button value="ok" class="btn primary" id="lang-ok">Apply</button>
       </div>
     </form>
   </dialog>

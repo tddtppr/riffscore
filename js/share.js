@@ -3,6 +3,7 @@
 // uploaded anywhere: the link itself is the shared file.
 
 import { makeKey, INSTRUMENTS, QUALITY_BY_ID } from './theory.js';
+import { t } from './i18n.js';
 
 const num = (v, lo, hi) => typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi;
 
@@ -99,7 +100,7 @@ export async function shareUrl(payload, base = location.origin + location.pathna
 export async function readShare(hash = location.hash) {
   if (!hash.startsWith(PREFIX)) return null;
   const body = hash.slice(PREFIX.length);
-  if (body[0] === 'z' && typeof DecompressionStream !== 'function') throw new Error('This browser can’t open compressed share links.');
+  if (body[0] === 'z' && typeof DecompressionStream !== 'function') throw new Error(t('This browser can’t open compressed share links.'));
   let data;
   try {
     let bytes = unb64url(body.slice(1));
@@ -107,9 +108,9 @@ export async function readShare(hash = location.hash) {
     else if (body[0] !== 'j') throw new Error('format');
     data = JSON.parse(new TextDecoder().decode(bytes));
   } catch {
-    throw new Error('The link looks incomplete or damaged. Ask for it again, or copy all of it.');
+    throw new Error(t('The link looks incomplete or damaged. Ask for it again, or copy all of it.'));
   }
-  if (!data || data.v !== 1 || !['jam', 'score'].includes(data.k)) throw new Error('This link is from a newer version of Riff Score.');
+  if (!data || data.v !== 1 || !['jam', 'score'].includes(data.k)) throw new Error(t('This link is from a newer version of Riff Score.'));
   return data;
 }
 

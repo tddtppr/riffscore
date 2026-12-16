@@ -8,7 +8,8 @@
 // scheduled with every segment, so the two stay locked together.
 
 import { playScore, audioContext } from './audio.js';
-import { chordName } from './theory.js';
+import { t } from './i18n.js';
+import { chordLabel } from './names.js';
 import { guitarShape, diagramSvg } from './guitar.js';
 
 const $ = (id) => document.getElementById(id);
@@ -279,7 +280,7 @@ export class Transport {
         try { await this.bufferP; } catch { /* below */ }
         $('tp-play').classList.remove('loading');
         if (token !== this.token) return;
-        if (!this.buffer) { this.toast('Could not play this recording.'); this.halt(); return; }
+        if (!this.buffer) { this.toast(t('Could not play this recording.')); this.halt(); return; }
       }
       // A backing track's count-in plays when you start from the top.
       const countIn = from === 0 && this.score.jam && this.score.jam.lead;
@@ -287,11 +288,11 @@ export class Transport {
       seg.stop = this.nextStop;
     } else {
       const mix = this.getMix();
-      if (!mix.melody && !mix.chords) { this.toast('Turn on Melody or Chords to hear the transcription.'); this.halt(); return; }
+      if (!mix.melody && !mix.chords) { this.toast(t('Turn on Melody or Chords to hear the transcription.')); this.halt(); return; }
       $('tp-play').classList.add('loading');
       const h = await playScore(this.score, {
         ...mix, from, to: this.nextStop.beat,
-        onFallback: () => this.toast('Could not load instrument sounds, using the simple synth.'),
+        onFallback: () => this.toast(t('Could not load instrument sounds, using the simple synth.')),
         onEnd: () => { if (this.synth === h) this.ended(); },
       });
       $('tp-play').classList.remove('loading');
@@ -445,22 +446,22 @@ export class Transport {
   showTime(b) {
     if (!this.score) return;
     const audio = this.source === 'audio';
-    const t = audio ? this.beatToTime(b) - this.beatToTime(0) : b * (60 / this.score.tempo);
+    const time = audio ? this.beatToTime(b) - this.beatToTime(0) : b * (60 / this.score.tempo);
     const total = audio ? this.beatToTime(this.total) - this.beatToTime(0) : this.total * (60 / this.score.tempo);
-    $('tp-time').textContent = fmt(t);
+    $('tp-time').textContent = fmt(time);
     $('tp-total').textContent = fmt(total);
     if (!this.dragging) $('tp-seek').value = b;
     const M = this.M, inScore = b >= 0 && b < this.total;
-    let pos = inScore ? `Bar ${Math.floor(b / M) + 1} · beat ${Math.floor(b % M) + 1}` : b < 0 && this.playing && this.score.jam ? 'Count-in…' : '';
+    let pos = inScore ? t('Bar {bar} · beat {beat}', { bar: Math.floor(b / M) + 1, beat: Math.floor(b % M) + 1 }) : b < 0 && this.playing && this.score.jam ? t('Count-in…') : '';
     const bar = Math.floor(b / M);
     const rep = inScore && !this.loop.on && (this.score.repeats || []).find((r) => bar >= r.start && bar <= r.end);
-    if (rep) pos += ` · time ${Math.min(rep.times, (this.passes.get(rep.end) || 0) + 1)} of ${rep.times}`;
+    if (rep) pos += ` · ${t('time {n} of {times}', { n: Math.min(rep.times, (this.passes.get(rep.end) || 0) + 1), times: rep.times })}`;
     $('tp-pos').textContent = pos;
     const chord = inScore ? this.score.chords.find((c) => b >= c.start && b < c.start + c.dur && c.root >= 0) : null;
     const key = (chord ? `${chord.root}:${chord.quality}` : '') + this.showDiagrams();
     if (key === this.chordKey) return;
     this.chordKey = key;
-    $('tp-chord').textContent = chord ? chordName(chord, this.score.key.fifths) : '–';
+    $('tp-chord').textContent = chord ? chordLabel(chord, this.score.key.fifths) : '–';
     const shape = chord && this.showDiagrams() ? guitarShape(chord.root, chord.quality) : null;
     $('tp-diagram').innerHTML = shape
       ? `<svg viewBox="-1 -1 36 48" width="34" height="46" class="score-svg">${diagramSvg(shape, 0, 0)}</svg>` : '';
@@ -469,7 +470,7 @@ export class Transport {
   ui() {
     const btn = $('tp-play');
     btn.textContent = this.playing ? '❚❚' : '▶';
-    btn.setAttribute('aria-label', this.playing ? 'Pause' : 'Play');
+    btn.setAttribute('aria-label', this.playing ? t('Pause') : t('Play'));
     document.querySelectorAll('#tp-source button').forEach((b) => {
       const on = b.dataset.src === this.source;
       b.classList.toggle('active', on);
@@ -481,7 +482,7 @@ export class Transport {
     let info = '';
     const looping = this.loop.on && !!this.score;
     if (looping) {
-      info = this.loop.awaitEnd ? 'Tap the last bar to loop' : 'Tap bars on the score to change the loop';
+      info = this.loop.awaitEnd ? t('Tap the last bar to loop') : t('Tap bars on the score to change the loop');
       $('loop-from').value = this.loop.start + 1;
       $('loop-to').value = this.loop.end + 1;
       $('loop-from').max = $('loop-to').max = this.score.measures;

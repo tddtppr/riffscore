@@ -2,6 +2,7 @@
 // change length/accidental, delete, undo/redo. Edits stay monophonic.
 
 import { LETTERS, keyAlter, spell } from './theory.js';
+import { N_ } from './i18n.js';
 
 const SP = 8; // staff space, as in render.js
 const NATURAL = [0, 2, 4, 5, 7, 9, 11];
@@ -44,11 +45,11 @@ export function applyEdit(notes, edited, skip, totalBeats) {
 }
 
 export const LENGTHS = [
-  { beats: 4, type: 'whole', label: 'Whole note' },
-  { beats: 2, type: 'half', label: 'Half note' },
-  { beats: 1, type: 'quarter', label: 'Quarter note' },
-  { beats: 0.5, type: 'eighth', label: 'Eighth note' },
-  { beats: 0.25, type: '16th', label: 'Sixteenth note' },
+  { beats: 4, type: 'whole', label: N_('Whole note') },
+  { beats: 2, type: 'half', label: N_('Half note') },
+  { beats: 1, type: 'quarter', label: N_('Quarter note') },
+  { beats: 0.5, type: 'eighth', label: N_('Eighth note') },
+  { beats: 0.25, type: '16th', label: N_('Sixteenth note') },
 ];
 
 /** Small SVG icon for a note length (palette buttons and drag ghost). */

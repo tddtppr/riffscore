@@ -4,12 +4,13 @@
 
 import { FEEDBACK_URL, TURNSTILE_SITEKEY, REPO_URL } from './config.js';
 import { collectDiagnostics } from './diagnostics.js';
+import { t, N_ } from './i18n.js';
 
 const $ = (id) => document.getElementById(id);
 const PROMPTS = {
-  bug: 'What happened? What did you expect?',
-  transcription: 'What came out wrong? (e.g. wrong chords in bar 3, tempo doubled)',
-  idea: 'What would you like Riff Score to do?',
+  bug: N_('What happened? What did you expect?'),
+  transcription: N_('What came out wrong? (e.g. wrong chords in bar 3, tempo doubled)'),
+  idea: N_('What would you like Riff Score to do?'),
 };
 const TITLES = { bug: 'Bug', transcription: 'Transcription', idea: 'Idea' };
 
@@ -21,14 +22,14 @@ let busy = false;
 
 const relay = () => !!FEEDBACK_URL;
 
-function setType(t) {
+function setType(kind) {
   type = t;
   document.querySelectorAll('.fb-types button').forEach((b) => {
     const on = b.dataset.type === t;
     b.classList.toggle('active', on);
     b.setAttribute('aria-checked', on);
   });
-  $('fb-prompt').textContent = PROMPTS[t];
+  $('fb-prompt').textContent = t(PROMPTS[kind]);
   if (t === 'transcription' && !$('fb-attach').disabled) $('fb-attach').checked = true;
 }
 
@@ -53,7 +54,7 @@ function loadTurnstile() {
   s.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
   s.async = true;
   s.onload = render;
-  s.onerror = () => status('Could not load the spam check. Check your connection and try again.', true);
+  s.onerror = () => status(t('Could not load the spam check. Check your connection and try again.'), true);
   document.head.append(s);
 }
 
@@ -76,8 +77,8 @@ export function openFeedback(initialType) {
   $('feedback-dlg').querySelector('.fb-github').hidden = relay();
   $('fb-attach').disabled = !take;
   $('fb-attach').checked = false;
-  $('fb-attach').parentElement.title = take ? '' : 'Open a riff first to attach it';
-  $('fb-send').textContent = relay() ? 'Send' : 'Continue on GitHub';
+  $('fb-attach').parentElement.title = take ? '' : t('Open a riff first to attach it');
+  $('fb-send').textContent = relay() ? t('Send') : t('Continue on GitHub');
   status('');
   setType(initialType || (take ? 'transcription' : 'bug'));
   $('fb-diag').textContent = JSON.stringify(diagnostics(), null, 2);
@@ -89,7 +90,7 @@ export function openFeedback(initialType) {
 async function send() {
   if (busy) return;
   const message = $('fb-message').value.trim();
-  if (message.length < 5) { status('Please describe it in a few words.', true); $('fb-message').focus(); return; }
+  if (message.length < 5) { status(t('Please describe it in a few words.'), true); $('fb-message').focus(); return; }
   const diag = diagnostics();
 
   if (!relay()) {
@@ -103,8 +104,8 @@ async function send() {
   }
 
   const email = $('fb-email').value.trim();
-  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { status('That email address doesn’t look right.', true); $('fb-email').focus(); return; }
-  if (TURNSTILE_SITEKEY && !turnstileToken) { status('One moment: the spam check is still running.', true); return; }
+  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { status(t('That email address doesn’t look right.'), true); $('fb-email').focus(); return; }
+  if (TURNSTILE_SITEKEY && !turnstileToken) { status(t('One moment: the spam check is still running.'), true); return; }
 
   const fd = new FormData();
   fd.set('type', type);
@@ -121,7 +122,7 @@ async function send() {
 
   busy = true;
   $('fb-send').disabled = true;
-  status(take ? 'Sending (with the recording)…' : 'Sending…');
+  status(take ? t('Sending (with the recording)…') : t('Sending…'));
   try {
     const res = await fetch(FEEDBACK_URL, { method: 'POST', body: fd });
     const out = await res.json().catch(() => ({}));
@@ -129,9 +130,9 @@ async function send() {
     $('feedback-dlg').close();
     $('fb-message').value = '';
     $('fb-email').value = '';
-    ctx.toast(out.issue ? `Thanks! Your feedback is issue #${out.issue}.` : 'Thanks for your feedback!', 4000);
+    ctx.toast(out.issue ? t('Thanks! Your feedback is issue #{n}.', { n: out.issue }) : t('Thanks for your feedback!'), 4000);
   } catch (err) {
-    status(`Sorry, that didn’t go through (${err.message}). Please try again in a moment.`, true);
+    status(t('Sorry, that didn’t go through ({error}). Please try again in a moment.', { error: err.message }), true);
     if (turnstileWidget !== null && window.turnstile) { window.turnstile.reset(turnstileWidget); turnstileToken = ''; }
   } finally {
     busy = false;

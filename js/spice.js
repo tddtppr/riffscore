@@ -8,8 +8,9 @@
 // Choices come from a seeded random generator: the same seed gives the same chords.
 
 import { mod12 } from './theory.js';
+import { N_ } from './i18n.js';
 
-export const SPICE_LABELS = ['Plain', 'Spicy', 'Extra spicy'];
+export const SPICE_LABELS = [N_('Plain'), N_('Spicy'), N_('Extra spicy')];
 
 const DOMINANT = new Set(['7', '9', '13', '7b9', '7#9', '7#11', '7b5', '7#5', '13b9', '7alt']);
 const MINORISH = new Set(['m', 'm7', 'm9', 'm11', 'm13', 'm6', 'm7b5', 'dim', 'dim7']);

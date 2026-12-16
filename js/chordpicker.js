@@ -1,6 +1,8 @@
 // Chord picker dialog: pick a root and a chord type, with a live guitar diagram.
 
-import { CHORD_QUALITIES, chordName, pcName } from './theory.js';
+import { CHORD_QUALITIES } from './theory.js';
+import { t } from './i18n.js';
+import { chordLabel, pcLabel } from './names.js';
 import { guitarShape, diagramSvg } from './guitar.js';
 
 const $ = (id) => document.getElementById(id);
@@ -17,7 +19,7 @@ const label = (q) => QUALITY_LABEL[q.id] ?? q.name ?? q.id;
  * keyChords: optional [{root, quality, numeral}] offered first, for quick picks.
  * where: label such as "Bar 3" or "Bar 3, beat 2". resetLabel: text of the reset button.
  */
-export function pickChord({ chord, fifths, edited, bar, where = '', keyChords = null, resetLabel = 'Use detected', removable = false }) {
+export function pickChord({ chord, fifths, edited, bar, where = '', keyChords = null, resetLabel = t('Use detected'), removable = false }) {
   const dlg = $('chord-dlg');
   let root = chord.root >= 0 ? chord.root : 0;
   let quality = chord.root >= 0 ? chord.quality : '';
@@ -29,7 +31,7 @@ export function pickChord({ chord, fifths, edited, bar, where = '', keyChords = 
   quals.innerHTML = '';
   jazz.innerHTML = '';
   for (let pc = 0; pc < 12; pc++) {
-    const b = Object.assign(document.createElement('button'), { type: 'button', textContent: pcName(pc, fifths), className: 'chip' });
+    const b = Object.assign(document.createElement('button'), { type: 'button', textContent: pcLabel(pc, fifths), className: 'chip' });
     b.onclick = () => { root = pc; noChord = false; update(); };
     b.dataset.pc = pc;
     roots.append(b);
@@ -43,7 +45,7 @@ export function pickChord({ chord, fifths, edited, bar, where = '', keyChords = 
   const bassRow = $('cp-bass');
   bassRow.innerHTML = '';
   for (const pc of [null, ...Array.from({ length: 12 }, (_, i) => i)]) {
-    const b = Object.assign(document.createElement('button'), { type: 'button', className: 'chip', textContent: pc == null ? 'Root' : pcName(pc, fifths) });
+    const b = Object.assign(document.createElement('button'), { type: 'button', className: 'chip', textContent: pc == null ? t('Root') : pcLabel(pc, fifths) });
     b.dataset.pc = pc == null ? '' : pc;
     b.onclick = () => { bass = pc; noChord = false; update(); };
     bassRow.append(b);
@@ -53,13 +55,13 @@ export function pickChord({ chord, fifths, edited, bar, where = '', keyChords = 
   $('cp-reset').hidden = !edited;
   $('cp-reset').textContent = resetLabel;
   $('cp-remove').hidden = !removable;
-  $('cp-bar').textContent = where || `Bar ${bar}`;
+  $('cp-bar').textContent = where || t('Bar {bar}', { bar });
   const keyRow = $('cp-key');
   keyRow.innerHTML = '';
   $('cp-key-wrap').hidden = !keyChords;
   for (const kc of keyChords || []) {
     const b = Object.assign(document.createElement('button'), { type: 'button', className: 'chip kc' });
-    b.innerHTML = `${chordName(kc, fifths)}<small>${kc.numeral}</small>`;
+    b.innerHTML = `${chordLabel(kc, fifths)}<small>${kc.numeral}</small>`;
     b.dataset.pc = kc.root; b.dataset.q = kc.quality;
     b.onclick = () => { root = kc.root; quality = kc.quality; bass = null; noChord = false; update(); };
     // Double-tap a key chord to apply it straight away.
@@ -69,7 +71,7 @@ export function pickChord({ chord, fifths, edited, bar, where = '', keyChords = 
 
   function update() {
     const c = noChord ? { root: -1, quality: '' } : current();
-    $('cp-name').textContent = chordName(c, fifths);
+    $('cp-name').textContent = chordLabel(c, fifths);
     roots.querySelectorAll('button').forEach((b) => b.classList.toggle('active', !noChord && Number(b.dataset.pc) === root));
     [...quals.children, ...jazz.children].forEach((b) => b.classList.toggle('active', !noChord && b.dataset.q === quality));
     nc.classList.toggle('active', noChord);

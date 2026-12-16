@@ -2,14 +2,15 @@
 // (mp3worker.js, which loads the vendored lamejs only when it's needed).
 
 import { audioContext } from './audio.js';
+import { N_ } from './i18n.js';
 
 export const MP3_RATE = 44100;
 
 /** Bitrates offered, kbps → label. */
 export const MP3_QUALITIES = [
-  { kbps: 128, label: 'Standard', hint: 'smaller file, fine for sharing' },
-  { kbps: 192, label: 'High', hint: 'a good all-round choice' },
-  { kbps: 320, label: 'Best', hint: 'largest file' },
+  { kbps: 128, label: N_('Standard'), hint: N_('smaller file, fine for sharing') },
+  { kbps: 192, label: N_('High'), hint: N_('a good all-round choice') },
+  { kbps: 320, label: N_('Best'), hint: N_('largest file') },
 ];
 
 /** Rough size of an MP3 (bytes) of `seconds` at `kbps`. */

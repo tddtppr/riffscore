@@ -4,6 +4,7 @@
 // compressed, so deflate would gain nothing.
 
 import { listTakes, getTake, saveTake } from './storage.js';
+import { t } from './i18n.js';
 
 const FORMAT = 'riffscore-library';
 
@@ -58,17 +59,17 @@ export function unzip(buf) {
   const bytes = new Uint8Array(buf), view = new DataView(buf);
   let e = bytes.length - 22;
   while (e >= 0 && view.getUint32(e, true) !== 0x06054b50) e--;
-  if (e < 0) throw new Error('Not a zip file');
+  if (e < 0) throw new Error(t('Not a zip file'));
   const count = view.getUint16(e + 10, true);
   let p = view.getUint32(e + 16, true);
   const dec = new TextDecoder(), out = {};
   for (let i = 0; i < count; i++) {
-    if (view.getUint32(p, true) !== 0x02014b50) throw new Error('Damaged zip file');
+    if (view.getUint32(p, true) !== 0x02014b50) throw new Error(t('Damaged zip file'));
     const method = view.getUint16(p + 10, true), size = view.getUint32(p + 20, true);
     const nameLen = view.getUint16(p + 28, true), extra = view.getUint16(p + 30, true), comment = view.getUint16(p + 32, true);
     const local = view.getUint32(p + 42, true);
     const name = dec.decode(bytes.subarray(p + 46, p + 46 + nameLen));
-    if (method !== 0) throw new Error('This zip is compressed; please use a Riff Score library export');
+    if (method !== 0) throw new Error(t('This zip is compressed; please use a Riff Score library export'));
     const start = local + 30 + view.getUint16(local + 26, true) + view.getUint16(local + 28, true);
     out[name] = bytes.subarray(start, start + size);
     p += 46 + nameLen + extra + comment;
@@ -107,9 +108,9 @@ export async function exportLibrary() {
  */
 export async function importLibrary(file) {
   const files = unzip(await file.arrayBuffer());
-  if (!files['library.json']) throw new Error('No library.json: this isn’t a Riff Score library export');
+  if (!files['library.json']) throw new Error(t('No library.json: this isn’t a Riff Score library export'));
   const index = JSON.parse(new TextDecoder().decode(files['library.json']));
-  if (index.format !== FORMAT || !Array.isArray(index.takes)) throw new Error('Not a Riff Score library export');
+  if (index.format !== FORMAT || !Array.isArray(index.takes)) throw new Error(t('Not a Riff Score library export'));
   const res = { added: 0, updated: 0, skipped: 0 };
   for (const t of index.takes) {
     const data = files[t.audioFile];

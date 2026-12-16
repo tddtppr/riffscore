@@ -6,6 +6,7 @@
 import { audioContext, encodeWav } from './audio.js';
 import { loadSamples, playSample } from './sampler.js';
 import { QUALITY_BY_ID, mod12, bassPc } from './theory.js';
+import { N_ } from './i18n.js';
 import { fullVoicing, upperVoicing, jazzVoicing, pan, sendToReverb } from './sound.js';
 
 const RATE = 32000;
@@ -36,14 +37,14 @@ export const FEELS = {
 };
 
 /** What plays the chords: 'piano', 'guitar' or 'organ' (auto: the groove's own). */
-export const VOICE_LABELS = { auto: 'Style default', piano: 'Piano', guitar: 'Guitar', organ: 'Organ' };
+export const VOICE_LABELS = { auto: N_('Style default'), piano: N_('Piano'), guitar: N_('Guitar'), organ: N_('Organ') };
 export const compVoice = (score, feel) => (['piano', 'guitar', 'organ'].includes(score.jam?.voice) ? score.jam.voice : feel.voice);
 
 /** Names for the groove menu. */
 export const FEEL_LABELS = {
-  pop: 'Pop', rock: 'Rock', ballad: 'Ballad', shuffle: 'Blues shuffle', slowblues: 'Slow blues', swing: 'Jazz swing',
-  funk: 'Funk', bossa: 'Bossa nova', son: 'Son / salsa', country: 'Country', waltz: 'Waltz', jazzwaltz: 'Jazz waltz',
-  five: 'Straight 5/4', jazzfive: 'Jazz 5/4',
+  pop: N_('Pop'), rock: N_('Rock'), ballad: N_('Ballad'), shuffle: N_('Blues shuffle'), slowblues: N_('Slow blues'), swing: N_('Jazz swing'),
+  funk: N_('Funk'), bossa: N_('Bossa nova'), son: N_('Son / salsa'), country: N_('Country'), waltz: N_('Waltz'), jazzwaltz: N_('Jazz waltz'),
+  five: N_('Straight 5/4'), jazzfive: N_('Jazz 5/4'),
 };
 
 /** Small seeded random generator, so a given track always sounds the same. */

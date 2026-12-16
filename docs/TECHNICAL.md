@@ -52,9 +52,11 @@ css/style.css         All styles (light/dark via prefers-color-scheme)
 icons/                logo.svg (adaptive), logo-ink.svg (fixed), icon.svg, PNG icons, og.png (all from tools/brand.mjs)
 sounds/               Sparse FluidR3 GM samples: piano/ guitar/ bass/ voice/ (<midi>.mp3)
 js/                   App modules (below)
+locales/              Translations: one xx.json per language (§6.6)
 worker/               Cloudflare Worker: src/index.js (feedback), src/stats.js, schema.sql, wrangler.toml
 test/                 node --test suites
 tools/serve.js        Zero-dependency static dev server (PORT env, default 8000)
+tools/i18n.js         Lists, merges and checks translations (§6.6)
 tools/brand.mjs       Draws the icon and logo SVGs (§15); brand-glyphs.json holds the logo's letter outlines
 bench/                Transcription benchmark page (§16.1); not part of the app
 vendor/lamejs/        lame.min.js 1.2.1, unchanged (LGPL-3.0; licence texts and README with its SHA-256)
@@ -85,6 +87,8 @@ LICENSE (AGPL-3.0-only), CLA.md, CONTRIBUTING.md, README.md
 | `progressions.js` | Progression catalogue, scales, jam spec to score, meters | `PROGRESSIONS`, `jamScore`, `keyChords`, `specProgression`, `isCompose`, `specBeats`, `specFeel`, `canSpice`, `barLengths`, `METER_FEELS`, `feelForMeter`, `soloScales` |
 | `spice.js` | Re-harmonising jazz progressions ("Spice") | `spiceChords`, `SPICE_LABELS` |
 | `slice.js` | Choosing a section of an opened audio file: times, waveform peaks, cutting the section | `SLICE_FROM`, `defaultSection`, `clampSection`, `fmtTime`, `parseTime`, `peaks`, `sectionChannels` |
+| `i18n.js` | Translations: language choice, `t`/`tn`, translating the page | `LANGS`, `pickLang`, `loadLanguage`, `setLanguage`, `t`, `tn`, `N_`, `num`, `translatePage`, `hash` |
+| `names.js` | Note names for display (letters, Do Re Mi, German H) | `NOTE_STYLES`, `setNoteStyle`, `noteLabel`, `chordLabel`, `chordsText`, `keyLabel` |
 | `backing.js` | Backing-track renderer | `FEELS`, `FEEL_LABELS`, `renderBacking`, `bassLine`, `compPart`, `padPart`, `finish` |
 | `sampler.js` | Lazy sample loading and playback | `VOICES`, `MELODY_VOICE`, `CHORD_VOICE`, `loadSamples`, `playSample` |
 | `sound.js` | Chord voicings (incl. rootless jazz voicings), reverb, pan | `fullVoicing`, `upperVoicing`, `jazzVoicing`, `reverb`, `pan`, `sendToReverb` |
@@ -241,6 +245,9 @@ These are UI preferences only, never user content:
 - `riffscore.hear` (Both/Track/Melody), `riffscore.melodyInst` and `riffscore.melodyLoop`: Add melody choices.
 - `riffscore.mp3`: the last MP3 quality (kbps).
 - `riffscore.stats`: `'off'` means opted out of the counters.
+- `riffscore.lang` and `riffscore.notes`: the chosen language and note names (unset means automatic).
+
+One sessionStorage key: `riffscore.reopen`, the id of the take to open again after a language change reloads the page.
 
 ---
 
@@ -466,6 +473,20 @@ Guitar and bass are written an octave above where they sound, as is standard. No
 - The jazz types (6, 6/9, m6, m11, maj7♯11, °7, 7♭9, 7♯9, 7♯11, 7♭5, 7♯5, 13♭9, 7alt) have `EXTENDED` shapes too, mostly with the root on the A string. A test checks every shape sounds only chord tones with the root lowest.
 
 **Jazz chord types** (`CHORD_QUALITIES` with `jazz: true`): never detected, picked by hand (their own "Jazz" row in the picker) or made by Spice. `name` is how they're written (`7♭9`, `°7`; `qualityName(id)`), and `parseChord` accepts both `b`/`#` and `♭`/`♯`. `degrees` become MusicXML `<degree>` elements (e.g. 7♭9 = dominant + 9 altered −1). A chord with `flat: true` is spelled with flats whatever the key (a D♭7 tritone substitute, not C♯7).
+
+### 6.6 Languages (`i18n.js`, `names.js`)
+
+The app is written in English, and English is the key, as in gettext.
+
+- **Language choice.** `pickLang(navigator.languages, saved)` takes the saved choice (`riffscore.lang`), else the first browser language in `LANGS`. Chinese means Simplified (`zh-Hans`); Traditional tags (Hant, TW, HK, MO) are skipped for now. Menu → **Language** saves a choice; changing it saves the open take, reloads the page and opens the take again.
+- **Language files.** `locales/xx.json` maps `hash(English)` (32-bit FNV-1a, base 36) to the translation, or to `{one, few, many, other}` for a count. Only the chosen file is fetched, before the app starts. When the English of a string changes, its hash changes, so the old translation stops applying and the string shows in English until it is translated again.
+- **In code.** `t('Bar {bar}', {bar})` translates and fills placeholders. `tn(n, '{n} bar', '{n} bars')` picks the plural form with `Intl.PluralRules`; the key is the English plural. Strings kept in tables (labels, progression names) are marked `N_('…')`, which does nothing, so the extractor finds them, and are translated where they're shown with `t(label)`. Write whole sentences: never build a sentence from translated pieces, because word order differs between languages (see `barsMsg` in `app.js`).
+- **In the page.** `translatePage(document.body)` translates text nodes and the `aria-label`, `title`, `placeholder` and `alt` attributes. An element whose text has only inline children (`b strong i em a small br code kbd sup sub`), or that has `data-i18n`, is translated as one unit: its key is its markup with the tags' attributes left out, and the translation's tags reuse the original elements in order, so ids and listeners stay. `translate="no"` skips an element (format names, the language list). An inline script in `<head>` hides the page until this is done (at most 1.5 s), so English doesn't flash first.
+- **Note names** are a separate choice (`riffscore.notes`): letters, Do Re Mi (Ré in French) or German (H for B, B for B♭). The default follows the language: Do Re Mi for French, Italian and Spanish, German names for German and Polish. They change only what is shown (`chordLabel`, `noteLabel`, `keyLabel`); the score data, chord edits, share links and exports always use letters.
+- **Tools.** `node tools/i18n.js list [lang]` prints the numbered English strings (with the translation, if any). Translations are written as lines `N text` (`N.one`, `N.few`… for counts) and merged with `node tools/i18n.js merge lang file`, which keeps only current strings. `check` reports missing strings, plural forms, placeholders and tags for every language; `test/i18n.test.js` fails if any language is incomplete.
+- **Adding a language:** add it to `LANGS`, write `locales/xx.json` with the tools, add the file to `SHELL` in `sw.js`, and set its note-name default in `names.js` if it isn't letters. Right-to-left languages also need layout work (`dir="rtl"`).
+
+The translations were made with the help of AI; the Language dialog says so and asks for corrections through feedback. `privacy.html` and `stats.html` are English only.
 
 ---
 
@@ -805,7 +826,7 @@ All exports go through one handler in `app.js`, which pings `export`:
 
 - **Network first** for app files (`cache: 'no-cache'` revalidation). The cached copy is used when offline, or after a 4-second timeout when a cached copy exists. A server error never replaces a working cached copy.
 - **Cache first** for `/sounds/`, which never change.
-- `install` pre-caches `SHELL`; `activate` deletes every other cache version.
+- `install` pre-caches `SHELL` (including every `locales/*.json`, so a language works offline right after an update); `activate` deletes every other cache version.
 
 **On every change to an app file**
 1. Bump `CACHE` (`riffscore-vNN`).
@@ -820,7 +841,7 @@ All exports go through one handler in `app.js`, which pings `export`:
 - `robots.txt` and `sitemap.xml` list the public pages. `privacy.html` and `stats.html` have canonical tags.
 - Search Console and Bing Webmaster verification are done by the maintainer outside the repo.
 
-**Page layout.** The header holds the logo, the view tabs (Record / Score / Library) and a `⋯` menu (`#app-menu`: Help, Send feedback, About Riff Score, Privacy, Usage statistics). Below 640 px the same `nav.tabs` becomes a fixed bottom tab bar with icons; its height is the CSS variable `--tabbar-h` (0 on wider screens), which the body padding, the playback bar (`#transport`, sits on top of it) and toasts add to. The Help dialog closes on a tap outside its box and keeps its title (with ✕) and buttons pinned while it scrolls.
+**Page layout.** The header holds the logo, the view tabs (Record / Score / Library) and a `⋯` menu (`#app-menu`: Help, Send feedback, Language, About Riff Score, Privacy, Usage statistics). Below 640 px the same `nav.tabs` becomes a fixed bottom tab bar with icons; its height is the CSS variable `--tabbar-h` (0 on wider screens), which the body padding, the playback bar (`#transport`, sits on top of it) and toasts add to. The Help dialog closes on a tap outside its box and keeps its title (with ✕) and buttons pinned while it scrolls.
 
 **Icon and logo.** The mark is a guitar-neck R whose leg is a strip of piano keys, running into an S drawn as a five-line staff (cream and coral on ink `#1d1b19`). `node tools/brand.mjs [dir]` writes `icons/icon.svg`, `logo.svg` (switches to cream in dark mode, for the README on GitHub) and `logo-ink.svg` (the fixed version the pages' headers use). It also writes the sources for the PNGs into `dir`: `icon-full.svg` (no rounded corners, for `icon-180/192/512.png`, since iOS and Android round them), `icon-maskable.svg` (mark at 62%, inside Android's safe circle) and `logo-light.svg`. Render each PNG at its exact size in a headless browser (`--screenshot --window-size=N,N`). `og.png` is the same at 1200×630: `logo-ink.svg`, the tagline and the icon on `#f6f4ef`. The words "iff" and "core" are outlines from Fraunces SemiBold (SIL Open Font License), kept in `tools/brand-glyphs.json`, so no font is loaded. After changing any of them, bump `CACHE` in `sw.js`. Earlier versions are kept in `docs/brand-archive/` (not used by the app).
 
@@ -839,6 +860,7 @@ PORT=8771 npm start # dev server for manual/browser checks
 | `progressions.test.js` | `jamScore` (edits per beat, blank pages, 3/4), key chords, slash and extended chords |
 | `slice.test.js` | Section times print and parse (`m:ss.s`), sections stay inside the file with a minimum length, waveform peaks, the cut section with fades |
 | `spice.test.js` | Varied bass (two-feel, anticipations, no overlaps, pushes), Spice (contiguous whole-beat chords, at most three a bar, repeatable, jazz only, flat-spelled substitutes), jazz chord names/parsing/MusicXML degrees, rootless voicings, comping on quick changes, organ ballads, every progression in 3/4 and 5/4 |
+| `i18n.test.js` | Language choice, `t`/`tn` with Polish plurals, note-name styles, string extraction from the page and modules, and that every language has every string with matching placeholders, tags and plural forms |
 | `layout.test.js` | `lineSizes`: even lines, four-bar phrases |
 | `bars.test.js` | Delete, insert and keep bars; `setChordAt`; spec bar edits |
 | `share.test.js` | Round trips, validation, hostile input (prototype keys, out-of-range values) |
@@ -921,10 +943,11 @@ Add a unit test for any pure logic you change.
 **Change checklist**
 1. Code and tests (`npm test` is green).
 2. Help text in `index.html` (and the README feature list if the feature is major).
-3. `sw.js`: bump `CACHE`, add new files to `SHELL`.
-4. `APP_VERSION` and `package.json` version, for releases.
-5. `privacy.html`, if anything about data changes.
-6. This manual, if behaviour, formats or constants change.
+3. New UI text: wrap it in `t()`/`tn()` (or `N_()` in tables), then translate it for every language (`node tools/i18n.js list xx`, `merge`, `check`; §6.6).
+4. `sw.js`: bump `CACHE`, add new files to `SHELL`.
+5. `APP_VERSION` and `package.json` version, for releases.
+6. `privacy.html`, if anything about data changes.
+7. This manual, if behaviour, formats or constants change.
 
 ---
 
