@@ -87,11 +87,15 @@ export function tn(n, one, other, vars = {}) {
 /** Marks a string for translation where it's defined; translate it with t() where it's shown. */
 export const N_ = (s) => s;
 
-/** Load and use a language. Falls back to English if its file can't be had (offline). */
-export async function loadLanguage(code) {
+/**
+ * Load and use a language. Falls back to English if its file can't be had
+ * (offline). `set` names a separate group of strings: 'pages' is the privacy
+ * notice and statistics page (locales/pages/xx.json), which the app never needs.
+ */
+export async function loadLanguage(code, set = '') {
   if (!CODES.has(code) || code === 'en') { setLanguage('en'); return 'en'; }
   try {
-    const res = await fetch(new URL(`../locales/${code}.json`, import.meta.url));
+    const res = await fetch(new URL(`../locales/${set ? `${set}/` : ''}${code}.json`, import.meta.url));
     if (!res.ok) throw new Error(res.status);
     setLanguage(code, await res.json());
     return code;

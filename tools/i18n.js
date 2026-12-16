@@ -5,18 +5,28 @@
 //   node tools/i18n.js review lang         English and translation side by side
 //   node tools/i18n.js check               what each language is missing
 //
+// Add --pages to work on the privacy notice and statistics page instead
+// (privacy.html, stats.html and the t() calls in their scripts), which have
+// their own files, locales/pages/xx.json, so the app doesn't load them.
+//
 // Strings come from index.html (text, the attributes js/i18n.js translates, and
 // sentences with inline markup as one unit, exactly as translatePage() sees
 // them) and from js/ (literal arguments of t(), tn() and N_()). The numbers in
 // `list` are only for writing a batch: a language file is keyed by hash(English).
 
-import { readFileSync, writeFileSync, readdirSync, existsSync } from 'node:fs';
+import { readFileSync, writeFileSync, readdirSync, existsSync, mkdirSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { join, dirname } from 'node:path';
 import { hash, squash, wordy, isUnit, LANGS, I18N_ATTRS, VOID, SKIP } from '../js/i18n.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
-const HTML_FILES = ['index.html'];
+const SETS = {
+  app: { html: ['index.html'], js: true, dir: 'locales' },
+  pages: { html: ['privacy.html', 'stats.html'], js: false, dir: join('locales', 'pages') },
+};
+let SET = SETS.app;
+/** Work on another group of strings ('app' or 'pages'). */
+export function useSet(name) { SET = SETS[name]; }
 
 // ---------- HTML ----------
 
@@ -110,7 +120,7 @@ export function jsStrings(src, file) {
   return out.sort((a, b) => a.at - b.at);
 }
 
-/** Every string to translate, once each, in a stable order: the page, then js/ by file name. */
+/** Every string to translate, once each, in a stable order: the pages, then js/ by file name. */
 export function allStrings() {
   const seen = new Map();
   const put = (s) => {
@@ -118,17 +128,24 @@ export function allStrings() {
     if (prev) { if (s.one && !prev.one) prev.one = s.one; return; }
     seen.set(s.en, { en: s.en, one: s.one, where: s.where });
   };
-  for (const f of HTML_FILES) htmlStrings(readFileSync(join(ROOT, f), 'utf8')).forEach(put);
-  const dir = join(ROOT, 'js');
-  for (const f of readdirSync(dir).filter((x) => x.endsWith('.js') && x !== 'i18n.js').sort()) {
-    jsStrings(readFileSync(join(dir, f), 'utf8'), `js/${f}`).forEach(put);
+  for (const f of SET.html) {
+    const src = readFileSync(join(ROOT, f), 'utf8');
+    htmlStrings(src).forEach(put);
+    // A page's own inline scripts (the app's code is in js/).
+    for (const m of src.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)) jsStrings(m[1], f).forEach(put);
+  }
+  if (SET.js) {
+    const dir = join(ROOT, 'js');
+    for (const f of readdirSync(dir).filter((x) => x.endsWith('.js') && x !== 'i18n.js').sort()) {
+      jsStrings(readFileSync(join(dir, f), 'utf8'), `js/${f}`).forEach(put);
+    }
   }
   return [...seen.values()].map((s, i) => ({ ...s, n: i + 1, key: hash(s.en) }));
 }
 
 // ---------- Language files ----------
 
-export const localePath = (lang) => join(ROOT, 'locales', `${lang}.json`);
+export const localePath = (lang) => join(ROOT, SET.dir, `${lang}.json`);
 export const readLocale = (lang) => (existsSync(localePath(lang)) ? JSON.parse(readFileSync(localePath(lang), 'utf8')) : {});
 export const pluralForms = (lang) => new Intl.PluralRules(lang).resolvedOptions().pluralCategories;
 
@@ -184,7 +201,10 @@ function merge(lang, file) {
   // Keep only current strings, in source order.
   const out = {};
   for (const s of strings) if (dict[s.key] != null) out[s.key] = dict[s.key];
-  writeFileSync(localePath(lang), `${JSON.stringify(out, null, 0).replace(/,"/g, ',\n"').replace(/^\{/, '{\n')}\n`);
+  mkdirSync(dirname(localePath(lang)), { recursive: true });
+  // One string per line, so diffs stay readable.
+  const lines = Object.entries(out).map(([k, v]) => `${JSON.stringify(k)}:${JSON.stringify(v)}`);
+  writeFileSync(localePath(lang), `{\n${lines.join(',\n')}\n}\n`);
   const left = problems(lang, strings, out);
   console.log(`${lang}: ${added} merged, ${Object.keys(out).length}/${strings.length} strings, ${left.length} problems`);
   for (const p of left.slice(0, 30)) console.log(`  ${p.n} ${p.issue}: ${p.en.slice(0, 70)}`);
@@ -209,10 +229,12 @@ function check() {
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
-  const [cmd, a, b] = process.argv.slice(2);
+  const args = process.argv.slice(2);
+  if (args.includes('--pages')) useSet('pages');
+  const [cmd, a, b] = args.filter((x) => x !== '--pages');
   if (cmd === 'list') list(a);
   else if (cmd === 'merge' && a && b) merge(a, b);
   else if (cmd === 'review' && a) review(a);
   else if (cmd === 'check') check();
-  else console.log('usage: node tools/i18n.js list [lang] | merge lang file | review lang | check');
+  else console.log('usage: node tools/i18n.js [--pages] list [lang] | merge lang file | review lang | check');
 }

@@ -9,6 +9,7 @@
   <meta name="description" content="How Riff Score handles your data: recordings stay on your device; feedback is optional; usage is counted anonymously.">
   <meta name="theme-color" content="#ffffff">
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <script>try{var q=(location.search.match(/[?&]lang=([\w-]+)/)||[])[1];var l=q||localStorage.getItem('riffscore.lang')||(navigator.languages||[navigator.language||''])[0]||'';if(!/^en/i.test(l))document.documentElement.classList.add('i18n-wait')}catch(e){}</script>
   <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
@@ -20,6 +21,7 @@
   <main class="legal">
     <h1>Privacy notice</h1>
     <p class="updated">Last updated: 13 December 2026</p>
+    <p class="updated" id="tr-note" hidden>This translation was made with the help of AI. If it differs from the <a href="?lang=en">English version</a>, the English version applies.</p>
 
     <div class="card summary">
       <h2>In short</h2>
@@ -103,5 +105,9 @@
   </main>
 
   <footer class="about"><a href="./">Back to Riff Score</a> · <a href="https://github.com/tddtppr/riffscore">Source on GitHub</a></footer>
+  <script type="module">
+    import { translateThisPage } from './js/pagelang.js';
+    translateThisPage();
+  </script>
 </body>
 </html>

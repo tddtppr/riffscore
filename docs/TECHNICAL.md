@@ -53,6 +53,7 @@ icons/                logo.svg (adaptive), logo-ink.svg (fixed), icon.svg, PNG i
 sounds/               Sparse FluidR3 GM samples: piano/ guitar/ bass/ voice/ (<midi>.mp3)
 js/                   App modules (below)
 locales/              Translations: one xx.json per language (§6.6)
+locales/pages/        Translations of privacy.html and stats.html (§6.6)
 worker/               Cloudflare Worker: src/index.js (feedback), src/stats.js, schema.sql, wrangler.toml
 test/                 node --test suites
 tools/serve.js        Zero-dependency static dev server (PORT env, default 8000)
@@ -88,6 +89,7 @@ LICENSE (AGPL-3.0-only), CLA.md, CONTRIBUTING.md, README.md
 | `spice.js` | Re-harmonising jazz progressions ("Spice") | `spiceChords`, `SPICE_LABELS` |
 | `slice.js` | Choosing a section of an opened audio file: times, waveform peaks, cutting the section | `SLICE_FROM`, `defaultSection`, `clampSection`, `fmtTime`, `parseTime`, `peaks`, `sectionChannels` |
 | `i18n.js` | Translations: language choice, `t`/`tn`, translating the page | `LANGS`, `pickLang`, `loadLanguage`, `setLanguage`, `t`, `tn`, `N_`, `num`, `translatePage`, `hash` |
+| `pagelang.js` | Translates `privacy.html` and `stats.html` (the pages set) | `translateThisPage` |
 | `names.js` | Note names for display (letters, Do Re Mi, German H) | `NOTE_STYLES`, `setNoteStyle`, `noteLabel`, `chordLabel`, `chordsText`, `keyLabel` |
 | `backing.js` | Backing-track renderer | `FEELS`, `FEEL_LABELS`, `renderBacking`, `bassLine`, `compPart`, `padPart`, `finish` |
 | `sampler.js` | Lazy sample loading and playback | `VOICES`, `MELODY_VOICE`, `CHORD_VOICE`, `loadSamples`, `playSample` |
@@ -486,7 +488,9 @@ The app is written in English, and English is the key, as in gettext.
 - **Tools.** `node tools/i18n.js list [lang]` prints the numbered English strings (with the translation, if any). Translations are written as lines `N text` (`N.one`, `N.few`… for counts) and merged with `node tools/i18n.js merge lang file`, which keeps only current strings. `check` reports missing strings, plural forms, placeholders and tags for every language; `test/i18n.test.js` fails if any language is incomplete.
 - **Adding a language:** add it to `LANGS`, write `locales/xx.json` with the tools, add the file to `SHELL` in `sw.js`, and set its note-name default in `names.js` if it isn't letters. Right-to-left languages also need layout work (`dir="rtl"`).
 
-The translations were made with the help of AI; the Language dialog says so and asks for corrections through feedback. `privacy.html` and `stats.html` are English only.
+The translations were made with the help of AI; the Language dialog says so and asks for corrections through feedback.
+
+- **The privacy notice and statistics page** are a separate string set, so the app never downloads them: `locales/pages/xx.json`, handled with the same tools plus `--pages` (`node tools/i18n.js --pages list|merge|check`). It holds the text of `privacy.html` and `stats.html` and the `t()` calls in their inline scripts. `js/pagelang.js` picks the language the same way as the app (saved choice, then browser), also honours `?lang=xx`, and translates the page. A translated page shows a note (`#tr-note`) that the translation was made with AI and that the English version, linked as `?lang=en`, applies if they differ. Legal translations must not add anything the English doesn't say: when the notice changes, change the English first and re-translate the changed items.
 
 ---
 
@@ -826,7 +830,7 @@ All exports go through one handler in `app.js`, which pings `export`:
 
 - **Network first** for app files (`cache: 'no-cache'` revalidation). The cached copy is used when offline, or after a 4-second timeout when a cached copy exists. A server error never replaces a working cached copy.
 - **Cache first** for `/sounds/`, which never change.
-- `install` pre-caches `SHELL` (including every `locales/*.json`, so a language works offline right after an update); `activate` deletes every other cache version.
+- `install` pre-caches `SHELL` (including every `locales/*.json` and `locales/pages/*.json`, so a language works offline right after an update); `activate` deletes every other cache version.
 
 **On every change to an app file**
 1. Bump `CACHE` (`riffscore-vNN`).
@@ -860,7 +864,7 @@ PORT=8771 npm start # dev server for manual/browser checks
 | `progressions.test.js` | `jamScore` (edits per beat, blank pages, 3/4), key chords, slash and extended chords |
 | `slice.test.js` | Section times print and parse (`m:ss.s`), sections stay inside the file with a minimum length, waveform peaks, the cut section with fades |
 | `spice.test.js` | Varied bass (two-feel, anticipations, no overlaps, pushes), Spice (contiguous whole-beat chords, at most three a bar, repeatable, jazz only, flat-spelled substitutes), jazz chord names/parsing/MusicXML degrees, rootless voicings, comping on quick changes, organ ballads, every progression in 3/4 and 5/4 |
-| `i18n.test.js` | Language choice, `t`/`tn` with Polish plurals, note-name styles, string extraction from the page and modules, and that every language has every string with matching placeholders, tags and plural forms |
+| `i18n.test.js` | Language choice, `t`/`tn` with Polish plurals, note-name styles, string extraction from the page and modules, and that every language has every string with matching placeholders, tags and plural forms, for the app and for the privacy and statistics pages |
 | `layout.test.js` | `lineSizes`: even lines, four-bar phrases |
 | `bars.test.js` | Delete, insert and keep bars; `setChordAt`; spec bar edits |
 | `share.test.js` | Round trips, validation, hostile input (prototype keys, out-of-range values) |
@@ -943,7 +947,7 @@ Add a unit test for any pure logic you change.
 **Change checklist**
 1. Code and tests (`npm test` is green).
 2. Help text in `index.html` (and the README feature list if the feature is major).
-3. New UI text: wrap it in `t()`/`tn()` (or `N_()` in tables), then translate it for every language (`node tools/i18n.js list xx`, `merge`, `check`; §6.6).
+3. New UI text: wrap it in `t()`/`tn()` (or `N_()` in tables), then translate it for every language (`node tools/i18n.js list xx`, `merge`, `check`; §6.6). Text in `privacy.html` or `stats.html` goes in the pages set (`--pages`).
 4. `sw.js`: bump `CACHE`, add new files to `SHELL`.
 5. `APP_VERSION` and `package.json` version, for releases.
 6. `privacy.html`, if anything about data changes.

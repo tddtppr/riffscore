@@ -9,6 +9,7 @@
   <meta name="description" content="Public, anonymous usage statistics for Riff Score.">
   <meta name="theme-color" content="#ffffff">
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <script>try{var q=(location.search.match(/[?&]lang=([\w-]+)/)||[])[1];var l=q||localStorage.getItem('riffscore.lang')||(navigator.languages||[navigator.language||''])[0]||'';if(!/^en/i.test(l))document.documentElement.classList.add('i18n-wait')}catch(e){}</script>
   <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
@@ -62,18 +63,21 @@
 
   <script type="module">
     import { statsEnabled, fetchStats, optedOut, setOptOut, browserOptOut } from './js/stats.js';
+    import { t, N_, num, currentLang } from './js/i18n.js';
+    import { translateThisPage } from './js/pagelang.js';
     const $ = (id) => document.getElementById(id);
+    await translateThisPage();
 
     const opt = $('opt');
     if (browserOptOut()) {
       opt.checked = false; opt.disabled = true;
-      $('opt-note').textContent = "Your browser asks sites not to track you (Global Privacy Control or Do Not Track), so this browser is never counted.";
+      $('opt-note').textContent = t('Your browser asks sites not to track you (Global Privacy Control or Do Not Track), so this browser is never counted.');
     } else {
       opt.checked = !optedOut();
       opt.addEventListener('change', () => setOptOut(!opt.checked));
     }
 
-    const LABELS = { visitors: 'musicians who recorded', transcribe: 'riffs transcribed', export: 'exports' };
+    const LABELS = { visitors: N_('musicians who recorded'), transcribe: N_('riffs transcribed'), export: N_('exports') };
     let stats = null;
 
     function chart(k) {
@@ -82,15 +86,15 @@
       const step = 10 ** Math.floor(Math.log10(max)), top = Math.ceil(max / step) * step;
       const bw = (W - L) / days.length, y = (v) => T + (H - T - B) * (1 - v / top);
       const esc = (s) => String(s).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]);
-      let svg = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${LABELS[k]} per day, last 30 days">`;
+      let svg = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(t('{what} per day, last 30 days', { what: t(LABELS[k]) }))}">`;
       for (const v of [0, top / 2, top]) {
-        svg += `<line class="grid" x1="${L}" x2="${W}" y1="${y(v)}" y2="${y(v)}"/><text class="axis" x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${v.toLocaleString()}</text>`;
+        svg += `<line class="grid" x1="${L}" x2="${W}" y1="${y(v)}" y2="${y(v)}"/><text class="axis" x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${num(v)}</text>`;
       }
       days.forEach((d, i) => {
         const h = y(0) - y(d[k]), x = L + i * bw + 1;
-        svg += `<rect class="bar" x="${x}" y="${y(d[k])}" width="${Math.max(1, bw - 2)}" height="${Math.max(0, h)}"><title>${esc(d.day)}: ${d[k].toLocaleString()} ${LABELS[k]}</title></rect>`;
+        svg += `<rect class="bar" x="${x}" y="${y(d[k])}" width="${Math.max(1, bw - 2)}" height="${Math.max(0, h)}"><title>${esc(d.day)}: ${num(d[k])} ${esc(t(LABELS[k]))}</title></rect>`;
         if ((days.length - 1 - i) % 7 === 0) {
-          const label = new Date(`${d.day}T00:00:00Z`).toLocaleDateString(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' });
+          const label = new Date(`${d.day}T00:00:00Z`).toLocaleDateString(currentLang(), { month: 'short', day: 'numeric', timeZone: 'UTC' });
           const last = i === days.length - 1;
           svg += `<text class="axis" x="${last ? W : x + bw / 2}" y="${H - 6}" text-anchor="${last ? 'end' : 'middle'}">${esc(label)}</text>`;
         }
@@ -102,14 +106,14 @@
     function countries() {
       const list = stats.countries || [], other = stats.otherCountries || 0;
       const total = list.reduce((n, c) => n + c.visitors, 0) + other;
-      const names = typeof Intl.DisplayNames === 'function' ? new Intl.DisplayNames([navigator.language, 'en'], { type: 'region' }) : null;
+      const names = typeof Intl.DisplayNames === 'function' ? new Intl.DisplayNames([currentLang(), 'en'], { type: 'region' }) : null;
       const flag = (cc) => String.fromCodePoint(...[...cc].map((ch) => 0x1f1e6 + ch.charCodeAt(0) - 65));
       const esc = (t) => String(t).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]);
-      const row = (label, n) => `<li><span class="c-name">${label}</span><span class="c-bar"><span style="width:${Math.max(2, (100 * n) / Math.max(1, list[0]?.visitors || n))}%"></span></span><span class="c-n">${n.toLocaleString()}</span></li>`;
+      const row = (label, n) => `<li><span class="c-name">${label}</span><span class="c-bar"><span style="width:${Math.max(2, (100 * n) / Math.max(1, list[0]?.visitors || n))}%"></span></span><span class="c-n">${num(n)}</span></li>`;
       $('countries').innerHTML = total
-        ? list.map((c) => row(`${flag(c.country)} ${esc(names ? names.of(c.country) : c.country)}`, c.visitors)).join('') + (other ? row('🌐 Other places', other) : '')
-        : '<li class="c-empty">Nobody has recorded anything in the last 30 days yet.</li>';
-      $('countries-hint').textContent = `Musicians who recorded something in the last 30 days, by country. Countries with fewer than ${stats.minCountry || 3} are grouped under "Other places", so nobody can be singled out.`;
+        ? list.map((c) => row(`${flag(c.country)} ${esc(names ? names.of(c.country) : c.country)}`, c.visitors)).join('') + (other ? row(`🌐 ${esc(t('Other places'))}`, other) : '')
+        : `<li class="c-empty">${esc(t('Nobody has recorded anything in the last 30 days yet.'))}</li>`;
+      $('countries-hint').textContent = t('Musicians who recorded something in the last 30 days, by country. Countries with fewer than {min} are grouped under “Other places”, so nobody can be singled out.', { min: num(stats.minCountry || 3) });
     }
 
     if (!statsEnabled()) $('off').hidden = false;
@@ -117,8 +121,8 @@
       stats = await fetchStats();
       if (!stats) $('err').hidden = false;
       else {
-        for (const k of Object.keys(LABELS)) $(`w-${k}`).textContent = stats.week[k].toLocaleString();
-        $('updated').textContent = `Anonymous daily totals, public for anyone to see. Updated ${new Date(stats.updated).toLocaleString()}.`;
+        for (const k of Object.keys(LABELS)) $(`w-${k}`).textContent = num(stats.week[k]);
+        $('updated').textContent = t('Anonymous daily totals, public for anyone to see. Updated {time}.', { time: new Date(stats.updated).toLocaleString(currentLang()) });
         $('data').hidden = false;
         chart('visitors');
         countries();

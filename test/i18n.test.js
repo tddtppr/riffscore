@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { t, tn, hash, pickLang, setLanguage, LANGS } from '../js/i18n.js';
 import { setNoteStyle, noteLabel, chordLabel, chordsText, keyLabel, defaultNoteStyle } from '../js/names.js';
 import { makeKey } from '../js/theory.js';
-import { allStrings, htmlStrings, jsStrings, problems, readLocale } from '../tools/i18n.js';
+import { allStrings, htmlStrings, jsStrings, problems, readLocale, useSet } from '../tools/i18n.js';
 
 test('the browser language picks a translation; a saved choice wins', () => {
   assert.equal(pickLang(['de-AT', 'en']), 'de');
@@ -71,5 +71,21 @@ test('every language has every string, with the same placeholders and markup', (
     const dict = readLocale(code);
     const p = problems(code, strings, dict);
     assert.equal(p.length, 0, `${code}: ${p.length} problems, e.g. ${p.slice(0, 3).map((x) => `#${x.n} ${x.issue} (${x.en.slice(0, 40)})`).join('; ')}`);
+  }
+});
+
+test('the privacy notice and statistics page are translated in every language', () => {
+  useSet('pages');
+  try {
+    const strings = allStrings();
+    assert.ok(strings.length > 50, `${strings.length} strings`);
+    assert.equal(new Set(strings.map((s) => s.key)).size, strings.length, 'two strings share a hash');
+    for (const { code } of LANGS) {
+      if (code === 'en') continue;
+      const p = problems(code, strings, readLocale(code));
+      assert.equal(p.length, 0, `pages ${code}: ${p.length} problems, e.g. ${p.slice(0, 3).map((x) => `#${x.n} ${x.issue} (${x.en.slice(0, 40)})`).join('; ')}`);
+    }
+  } finally {
+    useSet('app');
   }
 });
