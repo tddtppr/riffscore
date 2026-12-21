@@ -261,6 +261,10 @@ One sessionStorage key: `riffscore.reopen`, the id of the take to open again aft
 - The recording is encoded by `MediaRecorder`, and an analyser drives the level meter.
 - **Metronome:** clicks are scheduled on the `AudioContext` clock. An optional count-in lasts one bar, and its beats are shown on screen.
   - The recorded settings get `tempo = bpm`, `rigid = true` and `beatsPerBar`.
+  - **Style** (`#metro-mode`, `riffscore.metroMode`): click + flash (default), click only, or flash only (`metronome.sound = false`: no clicks, so no headphones needed). `onBeat(n, accent)` fires on every beat, delayed by `outputLatency` when clicks sound so the flash matches what you hear; `#beat-dot` lights, red on beat 1. `metroRun` in `app.js` changes at each start and stop, so beats still queued from an earlier take are ignored.
+  - **Detect** (`#tempo-detect`): records up to 12 s with no metronome (tap Done to stop sooner, at least 3 s), runs the usual feature extraction and `transcribe`, and puts the result's `tempo` and `beatsPerBar` (2–4) into the BPM and meter fields. Like any tempo estimate it can land on half or double the felt tempo; the toast says to change the number then.
+  - BPM, meter and style are kept in `localStorage` (`riffscore.bpm`, `riffscore.meter`, `riffscore.metroMode`).
+- **Screen stays on** while any microphone is open (recording, melody over a track, tuner, Detect): `openMic` asks for a Screen Wake Lock (`navigator.wakeLock`), `closeMic` releases it when the last mic closes, and it is asked for again on `visibilitychange` because browsers drop it when the page is hidden. Browsers without the API (iOS before 16.4; iOS home-screen apps before 18.4) may still dim.
 - **Countdown:** without the metronome, a 0–5 s countdown (`riffscore.countdown`) beeps first. Its length is saved as `settings.skip`, so analysis ignores it.
 - **iOS rule:** `audioContext()` must be created or resumed **inside a user tap**. Every entry point that will play sound calls `audioContext()` synchronously in its click handler.
 
@@ -578,7 +582,7 @@ The click that ends a drag is ignored (`chordDragged`). In `jamScore`, a chord t
 
 ### 8.3 Bars mode (`bars-btn`)
 
-Tap a bar, or a range of bars (two taps), then choose an action from the bar-actions strip: **Delete**, **Keep only**, **Insert before** or **Insert after**.
+Tap a bar to select it, then choose an action from the bar-actions strip: **Delete**, **Keep only**, **Insert before** or **Insert after**. A tap outside the selection stretches it to that bar (`tapBar`), so a range can span many lines with scrolling in between; a tap inside a range restarts it from that bar, and a tap on a lone selected bar clears it. Taps use `beatNear`, so anywhere in a bar's column counts (chord symbols, staff or tab).
 
 | Take kind | Delete or keep | Insert |
 |---|---|---|

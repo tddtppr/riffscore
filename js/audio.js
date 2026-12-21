@@ -32,13 +32,14 @@ export async function openMic() {
   }
   micOpen++;
   setSession('auto');
+  keepAwake(); // ask now, while the tap still counts as a user gesture
   try {
     return await navigator.mediaDevices.getUserMedia({
       audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
     });
   } catch (err) {
     micOpen = Math.max(0, micOpen - 1);
-    if (!micOpen) setSession('playback');
+    if (!micOpen) { setSession('playback'); letSleep(); }
     throw err;
   }
 }
@@ -49,8 +50,30 @@ export function closeMic(stream) {
   stream.closedByUs = true;
   stream.getTracks().forEach((t) => t.stop());
   micOpen = Math.max(0, micOpen - 1);
-  if (!micOpen) setSession('playback');
+  if (!micOpen) { setSession('playback'); letSleep(); }
 }
+
+// Keep the screen on while the microphone is open (recording, the tuner, tempo
+// detection), so the phone doesn't dim or lock before you can press Stop.
+// Browsers drop the lock when the page is hidden; it is taken again on return.
+let wakeLock = null, wakePending = false;
+async function keepAwake() {
+  if (!micOpen || wakeLock || wakePending || !navigator.wakeLock || document.visibilityState !== 'visible') return;
+  wakePending = true;
+  try {
+    const lock = await navigator.wakeLock.request('screen');
+    lock.addEventListener('release', () => { if (wakeLock === lock) wakeLock = null; });
+    wakeLock = lock;
+    if (!micOpen) letSleep(); // the mic closed while we waited
+  } catch { /* refused (battery saver, no permission): the screen may sleep */ }
+  wakePending = false;
+}
+function letSleep() {
+  const lock = wakeLock;
+  wakeLock = null;
+  if (lock) lock.release().catch(() => {});
+}
+if (typeof document !== 'undefined') document.addEventListener('visibilitychange', keepAwake);
 
 function pickMime() {
   const types = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/ogg;codecs=opus', 'audio/webm'];
@@ -81,21 +104,24 @@ export function cue(high = false) {
 
 /**
  * Start recording. Returns a controller with stop() → Promise<Blob>.
- * @param {{metronome?: {bpm:number, beatsPerBar:number, countIn:boolean}, onLevel?:(v:number)=>void, onStart?:()=>void}} o
+ * `metronome.sound` false keeps the clicks silent (for a flashing beat only).
+ * onBeat(n, accent) is called on every metronome beat (count-in included), in
+ * time with the click you hear.
+ * @param {{metronome?: {bpm:number, beatsPerBar:number, countIn:boolean, sound?:boolean}, onLevel?:(v:number)=>void, onStart?:()=>void, onCount?:(n:number)=>void, onBeat?:(n:number, accent:boolean)=>void}} o
  */
-export async function startRecording({ metronome, onLevel, onStart, onCount } = {}) {
+export async function startRecording({ metronome, onLevel, onStart, onCount, onBeat } = {}) {
   // Create/resume audio during the tap: browsers (iOS especially) only allow it then.
   const ac = audioContext();
   const stream = await openMic();
   try {
-    return await recordFrom(ac, stream, { metronome, onLevel, onStart, onCount });
+    return await recordFrom(ac, stream, { metronome, onLevel, onStart, onCount, onBeat });
   } catch (err) {
     closeMic(stream); // don't leave the mic on after a failure
     throw err;
   }
 }
 
-async function recordFrom(ac, stream, { metronome, onLevel, onStart, onCount }) {
+async function recordFrom(ac, stream, { metronome, onLevel, onStart, onCount, onBeat }) {
   const src = ac.createMediaStreamSource(stream);
   const analyser = ac.createAnalyser();
   analyser.fftSize = 1024;
@@ -119,16 +145,21 @@ async function recordFrom(ac, stream, { metronome, onLevel, onStart, onCount }) 
   if (metronome) {
     const period = 60 / metronome.bpm;
     const countBeats = metronome.countIn ? metronome.beatsPerBar : 0;
+    const sound = metronome.sound !== false;
+    // What you see waits for what you hear (Bluetooth headphones lag a lot).
+    const lag = sound ? (ac.outputLatency || ac.baseLatency || 0) : 0;
     let next = ac.currentTime + 0.1, n = 0;
     startDelay = 0.1 + countBeats * period;
     const schedule = () => {
       while (next < ac.currentTime + 0.2) {
-        click(ac, next, n % metronome.beatsPerBar === 0);
+        const accent = n % metronome.beatsPerBar === 0, wait = Math.max(0, (next + lag - ac.currentTime) * 1000);
+        if (sound) click(ac, next, accent);
         // Show the count-in beats (4, 3, 2, 1) in time with the clicks.
         if (onCount && n < countBeats) {
           const left = countBeats - n;
-          setTimeout(() => onCount(left), Math.max(0, (next - ac.currentTime) * 1000));
+          setTimeout(() => onCount(left), wait);
         }
+        if (onBeat) { const k = n; setTimeout(() => onBeat(k, accent), wait); }
         next += period; n++;
       }
     };

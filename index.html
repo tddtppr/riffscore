@@ -102,7 +102,14 @@
               <option value="4">4/4</option><option value="3">3/4</option><option value="2">2/4</option>
             </select>
           </label>
+          <span class="metro-extra" id="metro-extra" hidden>
+            <button type="button" class="btn small" id="tempo-detect" title="Play a few bars and Riff Score sets the BPM and beats per bar for you">Detect</button>
+            <select id="metro-mode" aria-label="Metronome style">
+              <option value="both">Click + flash</option><option value="sound">Click only</option><option value="flash">Flash only</option>
+            </select>
+          </span>
         </div>
+        <div class="beat-dot" id="beat-dot" aria-hidden="true" hidden></div>
         <button class="rec-btn" id="rec-btn" aria-label="Start recording">Record</button>
         <div class="rec-time" id="rec-time">0:00</div>
         <canvas id="meter" width="320" height="10" aria-hidden="true"></canvas>
@@ -467,6 +474,8 @@
           <li><b>Instrument:</b> pick it before you record. It sets the clef, the note range, the tuner's strings and whether tabs are guitar or bass.</li>
           <li><b>Countdown:</b> after you tap Record, 3, 2, 1 gives you time to get ready; start playing when it says <b>Play!</b> Bar 1 starts on your first note.</li>
           <li><b>Metronome:</b> turn it on for a locked tempo, and set the BPM and beats per bar. It plays a one-bar count-in instead of the countdown. Use headphones so the clicks don't end up in the recording.</li>
+          <li><b>Detect:</b> not sure of your tempo? Press <b>Detect</b> and play a few bars the way you'll play them: Riff Score sets the BPM and beats per bar. If it comes out at half or double your feel, change the number.</li>
+          <li><b>Flash:</b> the metronome can flash a dot on each beat (the first beat of the bar in red). Choose <b>Flash only</b> to keep time silently, without headphones.</li>
           <li>The meter under the button shows your level; watch for the “too quiet / too loud” hints. Tap the button again to stop.</li>
           <li>Everything is saved to your <b>Library</b> automatically: there's no Save button.</li>
         </ul>
@@ -507,7 +516,7 @@
         <summary>Bars and arranging</summary>
         <ul>
           <li>The score starts at the bar of your first note or chord and ends at the bar of your last, so the pauses around them are left out. Change it with <b>Adjust → Start</b> and <b>Last bar</b>.</li>
-          <li>Press <b>▦ Bars</b>, tap a bar (tap a second one for a range) and choose <b>✂ Delete</b> or <b>Keep only these</b>.</li>
+          <li>Press <b>▦ Bars</b>, tap a bar, then tap more bars (on any line) to stretch the selection, and choose <b>✂ Delete</b> or <b>Keep only these</b>. Tap inside the selection to start again from that bar.</li>
           <li>Bars deleted from the middle of a recording can be <b>cut from the recording</b>: you get a new take with the audio cut at the bar lines, and your chords, bar 1 and any added melody stay in place. Or choose <b>Edit as a composition</b>. The original stays in your Library.</li>
           <li><b>Arrange, then record over it:</b> tidy up a recording (set bar 1, cut bars, move chords), then either record a melody over the recording itself with <b>🎤 Add melody</b>, or press <b>🥁 Backing track</b> to turn its chords, tempo and bars into a backing track with drums and bass on a steady beat. That's a new take you can record over; the recording stays as it is. Backing tracks are in 3/4, 4/4 or 5/4, and repeat signs aren't played.</li>
         </ul>

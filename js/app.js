@@ -71,7 +71,9 @@ for (const sel of [$('instrument'), $('instrument-adj')]) {
 $('instrument').value = localStorage.getItem('riffscore.instrument') || 'piano';
 $('metro-on').checked = localStorage.getItem('riffscore.metro') === '1';
 $('metro-bpm').value = localStorage.getItem('riffscore.bpm') || 100;
-$('metro-opts').hidden = !$('metro-on').checked;
+$('metro-opts').hidden = $('metro-extra').hidden = !$('metro-on').checked;
+$('metro-meter').value = localStorage.getItem('riffscore.meter') || '4';
+$('metro-mode').value = localStorage.getItem('riffscore.metroMode') || 'both';
 $('countdown').value = localStorage.getItem('riffscore.countdown') ?? '3';
 $('countdown-field').hidden = $('metro-on').checked; // the metronome has its own count-in
 $('key-sel').add(new Option(t('Auto'), 'auto'));
@@ -259,10 +261,94 @@ $('help-feedback').addEventListener('click', () => { $('help-dlg').close(); open
 
 $('countdown').addEventListener('change', () => localStorage.setItem('riffscore.countdown', $('countdown').value));
 $('metro-on').addEventListener('change', () => {
-  $('metro-opts').hidden = !$('metro-on').checked;
+  $('metro-opts').hidden = $('metro-extra').hidden = !$('metro-on').checked;
   $('countdown-field').hidden = $('metro-on').checked;
   localStorage.setItem('riffscore.metro', $('metro-on').checked ? '1' : '0');
 });
+$('metro-meter').addEventListener('change', () => localStorage.setItem('riffscore.meter', $('metro-meter').value));
+$('metro-mode').addEventListener('change', () => localStorage.setItem('riffscore.metroMode', $('metro-mode').value));
+$('metro-bpm').addEventListener('change', () => {
+  const v = Number($('metro-bpm').value);
+  if (v >= 40 && v <= 240) localStorage.setItem('riffscore.bpm', Math.round(v));
+});
+
+// Metronome flash: the dot lights on each beat. `metroRun` changes whenever a
+// recording starts or ends, so beats still queued from an old one are ignored.
+let metroRun = 0, beatOff = 0;
+function flashBeat(run, accent, bpm) {
+  if (run !== metroRun) return;
+  const dot = $('beat-dot');
+  dot.classList.toggle('accent', accent);
+  dot.classList.add('on');
+  clearTimeout(beatOff);
+  beatOff = setTimeout(() => dot.classList.remove('on'), Math.min(150, 24000 / bpm));
+}
+
+// Detect: listen to a few bars played at the intended tempo, then set the
+// metronome's BPM and beats per bar from the same analysis a recording gets.
+const DETECT_MAX = 12; // seconds; tap Done to stop sooner
+let detecting = null; // {rec, t0, timer} while listening
+$('tempo-detect').addEventListener('click', async () => {
+  if (detecting) { finishDetect(); return; }
+  if (state.recorder) return;
+  const btn = $('tempo-detect');
+  transport.pause();
+  closeTuner();
+  btn.disabled = true;
+  $('rec-btn').disabled = true;
+  try {
+    const rec = await startRecording({ onLevel });
+    detecting = { rec, t0: performance.now(), timer: setTimeout(finishDetect, DETECT_MAX * 1000) };
+    btn.disabled = false;
+    btn.classList.add('listening');
+    btn.textContent = t('Done');
+    $('rec-time').textContent = t('Play a few bars at your tempo…');
+  } catch (err) {
+    resetRecorderUI();
+    noteError('detect', err);
+    toast(err && err.name === 'NotAllowedError' ? t('Microphone permission was denied.') : t('Could not start recording: {error}', { error: err.message || err }), 4000);
+  }
+});
+async function finishDetect() {
+  const d = detecting;
+  if (!d) return;
+  detecting = null;
+  clearTimeout(d.timer);
+  const btn = $('tempo-detect');
+  btn.classList.remove('listening');
+  btn.textContent = t('Detect');
+  const secs = (performance.now() - d.t0) / 1000;
+  const blob = await d.rec.stop();
+  resetRecorderUI();
+  if (secs < 3) { toast(t('Play a little longer: a few bars at least.'), 3500); return; }
+  btn.disabled = true;
+  $('rec-btn').disabled = true;
+  $('rec-time').textContent = t('Finding the tempo…');
+  try {
+    const audio = await decodeToMono(blob);
+    let peak = 0;
+    for (let i = 0; i < audio.samples.length; i++) peak = Math.max(peak, Math.abs(audio.samples[i]));
+    if (peak < 0.02) { toast(t('Didn’t hear anything. Press Detect, then play a few bars.'), 4000); return; }
+    const inst = INSTRUMENTS[$('instrument').value] || INSTRUMENTS.piano;
+    const F = await runExtraction(audio.samples, audio.sampleRate, { minF: inst.minF, maxF: inst.maxF });
+    const sc = transcribe(F, { ...DEFAULT_OPTIONS, instrument: $('instrument').value });
+    const bpm = Math.round(sc.tempo);
+    if (!Number.isFinite(bpm) || bpm < 40 || bpm > 240) throw new Error(`tempo ${sc.tempo}`);
+    $('metro-bpm').value = bpm;
+    localStorage.setItem('riffscore.bpm', bpm);
+    const meter = [2, 3, 4].includes(sc.beatsPerBar) ? sc.beatsPerBar : Number($('metro-meter').value);
+    $('metro-meter').value = String(meter);
+    localStorage.setItem('riffscore.meter', String(meter));
+    toast(t('About {bpm} BPM in {meter}/4. If it feels off, change the number.', { bpm, meter }), 5000);
+  } catch (err) {
+    noteError('detect', err);
+    toast(t('Couldn’t find a steady tempo. Try again, playing clearly on the beat.'), 4000);
+  } finally {
+    btn.disabled = false;
+    $('rec-btn').disabled = false;
+    $('rec-time').textContent = '0:00';
+  }
+}
 $('instrument').addEventListener('change', () => {
   localStorage.setItem('riffscore.instrument', $('instrument').value);
   tuner.renderStrings();
@@ -303,6 +389,10 @@ function resetRecorderUI() {
   btn.disabled = false;
   btn.classList.remove('counting', 'recording');
   btn.textContent = t('Record');
+  $('tempo-detect').disabled = false;
+  metroRun++;
+  $('beat-dot').hidden = true;
+  $('beat-dot').classList.remove('on');
   $('rec-warn').hidden = true;
   onLevel(0);
 }
@@ -316,6 +406,7 @@ $('rec-btn').addEventListener('click', async () => {
     rec.stop();
     return;
   }
+  if (detecting) return;
   if (state.recorder) {
     const rec = state.recorder;
     state.recorder = null;
@@ -328,7 +419,9 @@ $('rec-btn').addEventListener('click', async () => {
   closeTuner();
   const useMetro = $('metro-on').checked;
   const bpm = Math.max(40, Math.min(240, Number($('metro-bpm').value) || 100));
-  const metronome = useMetro ? { bpm, beatsPerBar: Number($('metro-meter').value), countIn: true } : null;
+  const mode = $('metro-mode').value;
+  const metronome = useMetro ? { bpm, beatsPerBar: Number($('metro-meter').value), countIn: true, sound: mode !== 'flash' } : null;
+  const flash = useMetro && mode !== 'sound';
   if (useMetro) localStorage.setItem('riffscore.bpm', bpm);
   const seconds = metronome ? 0 : Number($('countdown').value) || 0;
   let rec = null, startedAt = 0, skip = 0;
@@ -358,9 +451,13 @@ $('rec-btn').addEventListener('click', async () => {
   };
   try {
     btn.disabled = true;
+    $('tempo-detect').disabled = true;
     if (metronome) { btn.classList.add('counting'); btn.textContent = '…'; }
+    const run = ++metroRun;
+    $('beat-dot').hidden = !flash;
     rec = await startRecording({
       metronome,
+      onBeat: flash ? (n, accent) => flashBeat(run, accent, bpm) : null,
       onLevel,
       onCount: (n) => { showCount(n); btn.setAttribute('aria-label', t('Count-in {n}', { n })); },
       onStart: () => {
@@ -1504,7 +1601,11 @@ $('adjust-btn').addEventListener('click', () => {
 $('score').addEventListener('click', async (e) => {
   if (chordDragged) { chordDragged = false; return; } // the end of a chord drag, not a tap
   if (barOne) { const beat = follower.beatNear(e.clientX, e.clientY); if (beat != null) setBarOneAt(beat); return; }
-  if (barsMode) { const bar = follower.barAt(e); if (bar != null) tapBar(bar); return; }
+  if (barsMode) { // anywhere in a bar's column counts: chords, staff or tab
+    const beat = follower.beatNear(e.clientX, e.clientY);
+    if (beat != null) tapBar(Math.floor(beat / state.score.beatsPerBar));
+    return;
+  }
   const el = e.target.closest('.chord');
   if (!el && editor.active) return; // the editor handles taps on the staff
   if (chordEditing) {
@@ -1993,7 +2094,7 @@ $('make-comp').addEventListener('click', makeComposition);
 // ---------- Bars mode: select bars, then delete, keep or insert ----------
 
 let barsMode = false;
-let barSel = null; // {a, z, anchor, ranged}: selected bars (0-based, inclusive)
+let barSel = null; // {a, z}: selected bars (0-based, inclusive)
 
 /** What bar editing a take allows: 'recording' (trim only), 'edit' (anything), or null. */
 function barsKind() {
@@ -2023,7 +2124,7 @@ function renderBarActions() {
   if (!barsMode) return;
   const sc = state.score, kind = barsKind(), last = sc.measures - 1;
   const sel = barSel, whole = sel && sel.a === 0 && sel.z === last;
-  $('bar-sel-text').textContent = !sel ? t('Tap a bar to select it, then another to select a range.')
+  $('bar-sel-text').textContent = !sel ? t('Tap a bar to select it, then tap more bars, on any line, to stretch the selection.')
     : barsMsg(sel.a, sel.z, N_('Bar {bar} selected'), N_('Bars {from}–{to} selected'));
   for (const id of ['bars-delete', 'bars-keep', 'bars-before', 'bars-after']) $(id).disabled = !sel;
   $('bars-delete').disabled = !sel || whole;
@@ -2033,11 +2134,18 @@ function renderBarActions() {
     ? t('Bars in the middle of a recording are deleted from an editable copy') : t('Remove the selected bars');
 }
 
-/** A tap on the score in Bars mode: first tap selects a bar, the next one extends to a range. */
+/**
+ * A tap on the score in Bars mode. The first tap selects a bar; a tap outside
+ * the selection stretches it to that bar, so a range can grow across lines
+ * (scrolling in between). A tap inside a range starts again from that bar, and
+ * a tap on the only selected bar clears it.
+ */
 function tapBar(bar) {
-  if (!barSel || barSel.ranged) barSel = { a: bar, z: bar, anchor: bar, ranged: false };
-  else if (bar === barSel.anchor) barSel = null;
-  else barSel = { a: Math.min(barSel.anchor, bar), z: Math.max(barSel.anchor, bar), anchor: barSel.anchor, ranged: true };
+  if (!barSel) barSel = { a: bar, z: bar };
+  else if (bar < barSel.a) barSel = { a: bar, z: barSel.z };
+  else if (bar > barSel.z) barSel = { a: barSel.a, z: bar };
+  else if (barSel.a === barSel.z) barSel = null;
+  else barSel = { a: bar, z: bar };
   renderBarActions();
 }
 
