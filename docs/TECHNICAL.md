@@ -617,6 +617,8 @@ The result has no audio. You can edit notes and chords, change the tempo (`withT
 
 - `PROGRESSIONS` entries look like `{id, style, name, mode, feel, tempo, bars: 'I | V | vi | IV', scales}`.
   - Roman numerals are relative to the tonic (`parseRoman` handles ♭, case for minor, and quality suffixes).
+  - A flattened degree (`bII7`, `bIII`, `bVII`) carries `flat: true`, so it is spelled with a flat in every key (D♭7 in C, B♭ in G).
+  - The benchmark (`bench/cases.js`) draws its songs from a fixed list of progression ids (`BENCH_IDS`), so new progressions don't change the test songs behind `baseline.json`.
   - `|` separates bars; several chords in a bar share it in whole beats (`barLengths`: equally, or the first ones take the extra beat: 2 + 1 in 3/4, 3 + 2 in 5/4). `ii7:2 V7:1 bII7:1` gives each chord its beats.
   - Any progression plays in 4/4, 3/4 or 5/4 (`spec.beats`). The groove is the progression's own in 4/4; in another meter `feelForMeter` picks that meter's swung or straight groove (`specFeel`).
 - `jamScore(spec)` cycles the pattern over `spec.bars` and applies `spec.edits` per beat.

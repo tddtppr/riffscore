@@ -10,7 +10,7 @@ test('roman numerals', () => {
   assert.deepEqual(parseRoman('V7'), { offset: 7, quality: '7' });
   assert.deepEqual(parseRoman('ii7'), { offset: 2, quality: 'm7' });
   assert.deepEqual(parseRoman('iiø7'), { offset: 2, quality: 'm7b5' });
-  assert.deepEqual(parseRoman('bVII'), { offset: 10, quality: '' });
+  assert.deepEqual(parseRoman('bVII'), { offset: 10, quality: '', flat: true });
   assert.deepEqual(parseRoman('#iv°'), { offset: 6, quality: 'dim' });
   assert.deepEqual(parseRoman('IVmaj7'), { offset: 5, quality: 'maj7' });
 });
@@ -29,6 +29,12 @@ test('every progression builds, in every key, with a groove that exists', () => 
       assert.ok(soloScales(p, tonic).length >= 1);
     }
   }
+});
+
+test('flattened degrees are spelled with flats in sharp keys', () => {
+  assert.equal(progressionInKey(PROGRESSION_BY_ID['jazz-tritone'], 0), 'Dm7 | Db7 | Cmaj7 | Cmaj7');
+  assert.equal(progressionInKey(PROGRESSION_BY_ID['rock-garage'], 7), 'G | Bb | C | G');
+  assert.equal(progressionInKey(PROGRESSION_BY_ID['rock-mixo'], 2), 'D | C | G | D');
 });
 
 test('12-bar blues in A: chords, length, count-in and scales', () => {

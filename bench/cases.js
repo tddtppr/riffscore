@@ -38,6 +38,14 @@ const int = (rand, lo, hi) => lo + Math.floor(rand() * (hi - lo + 1));
 const MELODY_RANGE = { piano: [60, 81], guitar: [52, 76], voice: [55, 74] };
 const MAJOR = [0, 2, 4, 5, 7, 9, 11], MINOR = [0, 2, 3, 5, 7, 8, 10];
 
+// The progressions the test songs are drawn from: the set the baseline was
+// made with, so adding progressions to the app doesn't change the songs (and
+// make comparisons with baseline.json meaningless).
+const BENCH_IDS = new Set(['pop-axis', 'pop-sensitive', 'pop-50s', 'pop-canon', 'pop-royal', 'rock-mixo', 'rock-aeolian', 'rock-classic', 'rock-ballad',
+  'blues-12', 'blues-quick', 'blues-minor', 'blues-8', 'jazz-251', 'jazz-251-minor', 'jazz-turnaround', 'jazz-rhythm', 'jazz-blues', 'jazz-cycle',
+  'funk-vamp', 'funk-dorian', 'funk-soul', 'latin-andalusian', 'latin-bossa', 'latin-montuno', 'folk-country', 'folk-bluegrass', 'folk-ballad']);
+const BENCH_PROGRESSIONS = PROGRESSIONS.filter((p) => BENCH_IDS.has(p.id));
+
 /** A chord-progression spec: a standard progression, or (sometimes) a blank page with chords picked per bar. */
 function progressionSpec(rand, { drums, bass }) {
   const tonic = int(rand, 0, 11);
@@ -54,7 +62,7 @@ function progressionSpec(rand, { drums, bass }) {
     }
     return { progression: null, tonic, mode, beats, feel: pick(rand, COMPOSE_FEELS[beats]), tempo: int(rand, 70, 140), bars, drums, bass, chords: true, countIn: false, seed, edits };
   }
-  const prog = pick(rand, PROGRESSIONS);
+  const prog = pick(rand, BENCH_PROGRESSIONS);
   const n = progressionBars(prog).length;
   const bars = n >= 8 ? n : n * Math.ceil(8 / n);
   const edits = {};

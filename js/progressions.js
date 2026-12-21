@@ -24,16 +24,25 @@ export const PROGRESSIONS = [
   { id: 'pop-50s', style: 'pop', name: "'50s doo-wop (I–vi–IV–V)", mode: 'major', feel: 'ballad', tempo: 76, bars: 'I | vi | IV | V', scales: ['majpent', 'major'] },
   { id: 'pop-canon', style: 'pop', name: N_('Canon (I–V–vi–iii–IV–I–IV–V)'), mode: 'major', feel: 'ballad', tempo: 80, bars: 'I V | vi iii | IV I | IV V', scales: ['major', 'majpent'] },
   { id: 'pop-royal', style: 'pop', name: N_('Royal road (IVmaj7–V7–iii7–vi)'), mode: 'major', feel: 'pop', tempo: 96, bars: 'IVmaj7 | V7 | iii7 | vi', scales: ['major', 'majpent'] },
+  { id: 'pop-plagal', style: 'pop', name: 'I–IV–vi–V', mode: 'major', feel: 'pop', tempo: 104, bars: 'I | IV | vi | V', scales: ['majpent', 'major'] },
+  { id: 'pop-iii', style: 'pop', name: 'I–iii–vi–IV', mode: 'major', feel: 'pop', tempo: 96, bars: 'I | iii | vi | IV', scales: ['major', 'majpent'] },
+  { id: 'pop-minor-iv', style: 'pop', name: N_('Minor four (I–IV–iv–I)'), mode: 'major', feel: 'ballad', tempo: 74, bars: 'I | IV | iv | I', scales: ['majpent', 'major'] },
 
   { id: 'rock-mixo', style: 'rock', name: 'I–♭VII–IV–I', mode: 'major', feel: 'rock', tempo: 120, bars: 'I | bVII | IV | I', scales: ['mixolydian', 'majpent'] },
   { id: 'rock-aeolian', style: 'rock', name: 'i–♭VI–♭VII–i', mode: 'minor', feel: 'rock', tempo: 112, bars: 'i | bVI | bVII | i', scales: ['minpent', 'minor'] },
   { id: 'rock-classic', style: 'rock', name: 'I–IV–V–IV', mode: 'major', feel: 'rock', tempo: 126, bars: 'I | IV | V | IV', scales: ['majpent', 'minpent'] },
   { id: 'rock-ballad', style: 'rock', name: N_('Power ballad (i–♭VI–♭III–♭VII)'), mode: 'minor', feel: 'ballad', tempo: 72, bars: 'i | bVI | bIII | bVII', scales: ['minpent', 'minor'] },
+  { id: 'rock-double-plagal', style: 'rock', name: N_('Double plagal (♭VII–IV–I)'), mode: 'major', feel: 'rock', tempo: 118, bars: 'bVII | IV | I | I', scales: ['mixolydian', 'majpent'] },
+  { id: 'rock-minor-riff', style: 'rock', name: 'i–♭VII–♭VI–♭VII', mode: 'minor', feel: 'rock', tempo: 100, bars: 'i | bVII | bVI | bVII', scales: ['minpent', 'minor'] },
+  { id: 'rock-garage', style: 'rock', name: 'I–♭III–IV–I', mode: 'major', feel: 'rock', tempo: 132, bars: 'I | bIII | IV | I', scales: ['minpent', 'blues'] },
 
   { id: 'blues-12', style: 'blues', name: N_('12-bar blues'), mode: 'major', feel: 'shuffle', tempo: 92, bars: 'I7 | I7 | I7 | I7 | IV7 | IV7 | I7 | I7 | V7 | IV7 | I7 | V7', scales: ['blues', 'minpent', 'majpent'] },
   { id: 'blues-quick', style: 'blues', name: N_('12-bar blues, quick change'), mode: 'major', feel: 'shuffle', tempo: 100, bars: 'I7 | IV7 | I7 | I7 | IV7 | IV7 | I7 | I7 | V7 | IV7 | I7 | V7', scales: ['blues', 'minpent', 'majpent'] },
   { id: 'blues-minor', style: 'blues', name: N_('Minor blues'), mode: 'minor', feel: 'slowblues', tempo: 66, bars: 'i7 | i7 | i7 | i7 | iv7 | iv7 | i7 | i7 | bVI7 | V7 | i7 | V7', scales: ['blues', 'minpent', 'dorian'] },
   { id: 'blues-8', style: 'blues', name: N_('8-bar blues'), mode: 'major', feel: 'shuffle', tempo: 88, bars: 'I7 | V7 | IV7 | IV7 | I7 | V7 | I7 | V7', scales: ['blues', 'minpent', 'majpent'] },
+  { id: 'blues-16', style: 'blues', name: N_('16-bar blues'), mode: 'major', feel: 'shuffle', tempo: 96, bars: 'I7 | I7 | I7 | I7 | I7 | I7 | I7 | I7 | IV7 | IV7 | I7 | I7 | V7 | IV7 | I7 | V7', scales: ['blues', 'minpent', 'majpent'] },
+  { id: 'blues-slow', style: 'blues', name: N_('Slow blues with turnaround'), mode: 'major', feel: 'slowblues', tempo: 60, bars: 'I7 | IV7 | I7 | I7 | IV7 | IV7 | I7 | I7 | V7 | IV7 | I7 IV7 | I7 V7', scales: ['blues', 'minpent', 'majpent'] },
+  { id: 'blues-ninth', style: 'blues', name: N_('Funky blues (ninth chords)'), mode: 'major', feel: 'funk', tempo: 98, bars: 'I9 | IV9 | I9 | I9 | IV9 | IV9 | I9 | I9 | V9 | IV9 | I9 | V9', scales: ['blues', 'mixolydian', 'minpent'] },
 
   { id: 'jazz-251', style: 'jazz', name: 'ii–V–I', mode: 'major', feel: 'swing', tempo: 130, bars: 'ii7 | V7 | Imaj7 | Imaj7', scales: ['major', 'chords'] },
   { id: 'jazz-251-minor', style: 'jazz', name: N_('Minor ii–V–i'), mode: 'minor', feel: 'swing', tempo: 120, bars: 'iiø7 | V7 | i7 | i7', scales: ['harmminor', 'dorian', 'chords'] },
@@ -41,18 +50,30 @@ export const PROGRESSIONS = [
   { id: 'jazz-rhythm', style: 'jazz', name: N_('Rhythm changes, A section'), mode: 'major', feel: 'swing', tempo: 160, bars: 'Imaj7 vi7 | ii7 V7 | Imaj7 vi7 | ii7 V7 | Imaj7 I7 | IVmaj7 iv7 | Imaj7 vi7 | ii7 V7', scales: ['majpent', 'major', 'chords'] },
   { id: 'jazz-blues', style: 'jazz', name: N_('Jazz blues'), mode: 'major', feel: 'swing', tempo: 132, bars: 'I7 | IV7 | I7 | v7 I7 | IV7 | #iv° | I7 | VI7 | ii7 | V7 | I7 VI7 | ii7 V7', scales: ['blues', 'mixolydian', 'chords'] },
   { id: 'jazz-cycle', style: 'jazz', name: N_('Circle of fifths (ii–V–I–IV–viiø–III–vi)'), mode: 'major', feel: 'swing', tempo: 124, bars: 'ii7 | V7 | Imaj7 | IVmaj7 | viiø7 | III7 | vi7 | vi7', scales: ['major', 'harmminor', 'chords'] },
+  { id: 'jazz-backdoor', style: 'jazz', name: N_('Backdoor ii–V (iv7–♭VII7–I)'), mode: 'major', feel: 'swing', tempo: 126, bars: 'iv7 | bVII7 | Imaj7 | Imaj7', scales: ['major', 'chords'] },
+  { id: 'jazz-tritone', style: 'jazz', name: N_('Tritone substitution (ii–♭II7–I)'), mode: 'major', feel: 'swing', tempo: 136, bars: 'ii7 | bII7 | Imaj7 | Imaj7', scales: ['major', 'chords'] },
+  { id: 'jazz-modal', style: 'jazz', name: N_('Modal vamp (i7, then up a half step)'), mode: 'minor', feel: 'swing', tempo: 138, bars: 'i7 | i7 | i7 | i7 | bii7 | bii7 | i7 | i7', scales: ['dorian', 'minpent'] },
 
   { id: 'funk-vamp', style: 'funk', name: N_('One-chord vamp (i7)'), mode: 'minor', feel: 'funk', tempo: 100, bars: 'i7 | i7 | i7 | i7', scales: ['dorian', 'minpent'] },
   { id: 'funk-dorian', style: 'funk', name: N_('Dorian vamp (i7–IV7)'), mode: 'minor', feel: 'funk', tempo: 96, bars: 'i7 | IV7', scales: ['dorian', 'minpent'] },
   { id: 'funk-soul', style: 'funk', name: N_('Soul (Imaj7–iii7–vi7–ii7–V7)'), mode: 'major', feel: 'funk', tempo: 92, bars: 'Imaj7 | iii7 vi7 | ii7 | V7', scales: ['major', 'majpent'] },
+  { id: 'funk-ninth', style: 'funk', name: N_('Ninth-chord vamp (I9–IV9)'), mode: 'major', feel: 'funk', tempo: 104, bars: 'I9 | I9 | IV9 | IV9', scales: ['mixolydian', 'minpent'] },
+  { id: 'funk-two', style: 'funk', name: N_('Two-chord groove (i7–♭VII)'), mode: 'minor', feel: 'funk', tempo: 100, bars: 'i7 | bVII', scales: ['dorian', 'minpent'] },
+  { id: 'funk-neosoul', style: 'funk', name: N_('Neo-soul (Imaj7–iii7–IVmaj7–iv6)'), mode: 'major', feel: 'funk', tempo: 84, bars: 'Imaj7 | iii7 | IVmaj7 | ivm6', scales: ['major', 'majpent'] },
 
   { id: 'latin-andalusian', style: 'latin', name: N_('Andalusian cadence (i–♭VII–♭VI–V)'), mode: 'minor', feel: 'son', tempo: 104, bars: 'i | bVII | bVI | V7', scales: ['phrygdom', 'harmminor'] },
   { id: 'latin-bossa', style: 'latin', name: N_('Bossa nova (Imaj7–ii7–V7)'), mode: 'major', feel: 'bossa', tempo: 132, bars: 'Imaj7 | Imaj7 | ii7 | V7', scales: ['major', 'chords'] },
   { id: 'latin-montuno', style: 'latin', name: N_('Son montuno (I–IV–V–IV)'), mode: 'major', feel: 'son', tempo: 108, bars: 'I IV | V7 IV', scales: ['major', 'majpent'] },
+  { id: 'latin-minor-bossa', style: 'latin', name: N_('Minor bossa (i7–iv7–iiø7–V7)'), mode: 'minor', feel: 'bossa', tempo: 128, bars: 'i7 | iv7 | iiø7 | V7', scales: ['harmminor', 'dorian', 'chords'] },
+  { id: 'latin-cha', style: 'latin', name: N_('Cha-cha (i–iv–V7–i)'), mode: 'minor', feel: 'son', tempo: 112, bars: 'i | iv | V7 | i', scales: ['harmminor', 'minpent'] },
+  { id: 'latin-samba', style: 'latin', name: N_('Samba (Imaj7–VI7–ii7–V7)'), mode: 'major', feel: 'bossa', tempo: 140, bars: 'Imaj7 | VI7 | ii7 | V7', scales: ['major', 'chords'] },
 
   { id: 'folk-country', style: 'folk', name: N_('Country (I–IV–V–I)'), mode: 'major', feel: 'country', tempo: 112, bars: 'I | IV | V | I', scales: ['majpent', 'major'] },
   { id: 'folk-bluegrass', style: 'folk', name: N_('Bluegrass (I–I–IV–I–I–V–I–I)'), mode: 'major', feel: 'country', tempo: 130, bars: 'I | I | IV | I | I | V | I | I', scales: ['majpent', 'major'] },
   { id: 'folk-ballad', style: 'folk', name: N_('Folk ballad (I–iii–IV–V)'), mode: 'major', feel: 'ballad', tempo: 84, bars: 'I | iii | IV | V', scales: ['major', 'majpent'] },
+  { id: 'folk-celtic', style: 'folk', name: N_('Celtic (i–♭VII–i–♭VII)'), mode: 'minor', feel: 'country', tempo: 120, bars: 'i | bVII | i | bVII', scales: ['dorian', 'minpent'] },
+  { id: 'folk-two-step', style: 'folk', name: N_('Two-step (I–V7–I)'), mode: 'major', feel: 'country', tempo: 120, bars: 'I | I | V7 | V7 | V7 | V7 | I | I', scales: ['majpent', 'major'] },
+  { id: 'folk-gospel', style: 'folk', name: N_('Gospel (I–I7–IV–iv)'), mode: 'major', feel: 'ballad', tempo: 72, bars: 'I | I7 | IV | iv | I | V7 | I | I', scales: ['majpent', 'major'] },
 ];
 export const PROGRESSION_BY_ID = Object.fromEntries(PROGRESSIONS.map((p) => [p.id, p]));
 
@@ -70,7 +91,11 @@ export const SCALES = {
 
 const DEGREES = { I: 0, II: 2, III: 4, IV: 5, V: 7, VI: 9, VII: 11 };
 
-/** "bVII", "ii7", "iiø7", "#iv°", "IVmaj7" → {offset, quality} (offset in semitones above the tonic). */
+/**
+ * "bVII", "ii7", "iiø7", "#iv°", "IVmaj7" → {offset, quality} (offset in
+ * semitones above the tonic). A flattened degree also gets `flat: true`, so it
+ * is spelled with a flat in any key (D♭7 in C, B♭ in G, not C♯7 or A♯).
+ */
 export function parseRoman(token) {
   const m = String(token).match(/^([b#♭♯]?)(VII|VI|V|IV|III|II|I|vii|vi|v|iv|iii|ii|i)(.*)$/);
   if (!m) throw new Error(`Bad chord numeral: ${token}`);
@@ -84,7 +109,7 @@ export function parseRoman(token) {
         : /^ø7?$/.test(suffix) ? 'm7b5'
           : /^°7?$/.test(suffix) ? 'dim'
             : suffix;
-  return { offset, quality };
+  return acc < 0 ? { offset, quality, flat: true } : { offset, quality };
 }
 
 /** The bars of a progression as [[{offset, quality[, beats]}, …], …]. */
@@ -172,7 +197,7 @@ export function jamScore(spec) {
     if (!bar) continue;
     let at = b * beats;
     barLengths(bar, beats).forEach((len, i) => {
-      list.push({ start: at, dur: len, root: mod12(key.tonic + bar[i].offset), quality: bar[i].quality });
+      list.push({ start: at, dur: len, root: mod12(key.tonic + bar[i].offset), quality: bar[i].quality, ...(bar[i].flat ? { flat: true } : {}) });
       at += len;
     });
   }
@@ -263,7 +288,7 @@ export function soloScales(prog, tonic) {
 export function progressionInKey(prog, tonic) {
   const key = makeKey(tonic, prog.mode);
   return progressionBars(prog)
-    .map((bar) => bar.map((c) => chordName({ root: mod12(tonic + c.offset), quality: c.quality }, key.fifths)).join(' '))
+    .map((bar) => bar.map((c) => chordName({ root: mod12(tonic + c.offset), quality: c.quality, flat: c.flat }, key.fifths)).join(' '))
     .join(' | ');
 }
 
