@@ -60,20 +60,41 @@ export class ScoreFollower {
     }
   }
 
-  /** Shade bars [startBar, endBar] (inclusive) as the loop region; null clears it. */
+  /**
+   * Mark bars [startBar, endBar] (inclusive) as the loop region; null clears it.
+   * A faint tint behind the bars, so the notes (red while playing) stay easy
+   * to read, and a slim bar under the staves, like a bracket, that runs from
+   * the first looped bar to the last on each line.
+   */
   setLoop(range) {
     if (!this.svg) return;
-    this.svg.querySelectorAll('.loop-sel').forEach((el) => el.remove());
+    this.svg.querySelectorAll('.loop-sel, .loop-band').forEach((el) => el.remove());
     if (!range) return;
     const ns = 'http://www.w3.org/2000/svg';
+    const rect = (cls, x, y, w, h) => {
+      const r = document.createElementNS(ns, 'rect');
+      r.setAttribute('class', cls);
+      r.setAttribute('x', x); r.setAttribute('y', y); r.setAttribute('width', w); r.setAttribute('height', h);
+      this.svg.insertBefore(r, this.svg.firstChild); // behind the music
+      return r;
+    };
+    const lines = new Map(); // line → {x0, x1, bottom}
     for (const b of this.boxes) {
       if (b.m < range[0] || b.m > range[1]) continue;
-      const r = document.createElementNS(ns, 'rect');
-      r.setAttribute('class', 'loop-sel');
-      r.setAttribute('x', b.x - 12); r.setAttribute('width', b.w + 20);
-      r.setAttribute('y', b.top - 20); r.setAttribute('height', 4 * SP + 36);
-      this.svg.insertBefore(r, this.svg.firstChild);
+      const bottom = b.bottom || b.top + 4 * SP;
+      rect('loop-sel', b.x - 12, b.top - 20, b.w + 20, bottom - b.top + 36);
+      const l = lines.get(b.line);
+      if (l) { l.x1 = b.x + b.w + 8; l.bottom = Math.max(l.bottom, bottom); } else lines.set(b.line, { x0: b.x - 12, x1: b.x + b.w + 8, bottom });
     }
+    // Under the lowest note of the looped bars, so it never runs through one.
+    const [s, e] = [range[0] * this.M, (range[1] + 1) * this.M];
+    for (const it of this.items) {
+      if (it.s < s || it.s >= e || !it.el.classList.contains('n')) continue;
+      const box = this.boxes[Math.floor(it.s / this.M)], l = box && lines.get(box.line);
+      if (!l) continue;
+      try { const bb = it.el.getBBox(); l.bottom = Math.max(l.bottom, bb.y + bb.height - 8); } catch { /* not rendered */ }
+    }
+    for (const l of lines.values()) rect('loop-band', l.x0, l.bottom + 12, l.x1 - l.x0, 4).setAttribute('rx', 2);
   }
 
   /** Outline bars [a, z] as the bar selection (Bars mode); null clears it. */
