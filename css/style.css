@@ -103,11 +103,19 @@ button.btn.small, a.btn.small { padding: 5px 9px; font-size: 0.85rem; }
 .rec-btn.recording { border-radius: 28px; animation: pulse 1.4s ease-in-out infinite; opacity: 1; }
 .rec-btn.counting { background: #e28a3b; font-size: 2.6rem; font-family: Georgia, "Times New Roman", serif; }
 @keyframes pulse { 50% { box-shadow: 0 6px 34px rgb(214 69 47 / 0.6); } }
-/* Metronome flash: a dot that lights on each beat, red on the first beat of the bar. */
-.beat-dot { width: 34px; height: 34px; border-radius: 50%; background: #d9dee8; transition: background-color 0.15s ease-out, box-shadow 0.15s ease-out; }
-.beat-dot[hidden] { display: none; }
-.beat-dot.on { background: #2457b3; box-shadow: 0 0 0 8px rgb(36 87 179 / 0.18); transition: none; }
-.beat-dot.on.accent { background: var(--accent); box-shadow: 0 0 0 10px rgb(214 69 47 / 0.22); }
+/* Metronome beat bar: one bar of "1 + 2 + 3 + 4 +" with a moving line. */
+.beat-bar { display: flex; align-items: center; gap: 10px; width: min(100%, 340px); font-size: 0.85rem; }
+.beat-bar[hidden] { display: none; }
+.beat-bar-label { flex: 0 0 auto; min-width: 5.5em; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
+.beat-track { position: relative; flex: 1; display: grid; grid-template-columns: repeat(8, 1fr); height: 28px; border: 1px solid #c9d2e3; border-radius: 6px; background: #f6f8fc; overflow: hidden; }
+.beat-track span { display: grid; place-items: center; color: #8a94a8; font-weight: 600; }
+.beat-track .bt-beat { border-left: 1px solid #dde3ee; color: #44506a; }
+.beat-track .bt-beat:first-child { border-left: 0; }
+.beat-track .bt-and { font-weight: 400; font-size: 0.8em; }
+.beat-track .on { background: #2457b3; color: #fff; }
+.beat-track .bt-beat:first-child.on { background: var(--accent); }
+.beat-track .bt-and.on { background: #c9d7f2; color: #2457b3; }
+.bt-line { position: absolute; top: 0; bottom: 0; left: 0; width: 2px; margin-left: -1px; background: #1a1a1a; pointer-events: none; }
 .metro-extra { display: inline-flex; align-items: center; gap: 8px; }
 .metro-extra[hidden] { display: none; }
 #tempo-detect.listening { background: var(--accent); color: #fff; border-color: var(--accent); }

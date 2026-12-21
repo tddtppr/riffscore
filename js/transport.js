@@ -7,7 +7,7 @@
 // repeats are seamless. A melody recorded over a track (the "companion") is
 // scheduled with every segment, so the two stay locked together.
 
-import { playScore, audioContext } from './audio.js';
+import { playScore, audioContext, stayAwake } from './audio.js';
 import { t } from './i18n.js';
 import { chordLabel } from './names.js';
 import { guitarShape, diagramSvg } from './guitar.js';
@@ -468,6 +468,7 @@ export class Transport {
   }
 
   ui() {
+    stayAwake('play', this.playing); // keep the screen on while playing along
     const btn = $('tp-play');
     btn.textContent = this.playing ? '❚❚' : '▶';
     btn.setAttribute('aria-label', this.playing ? t('Pause') : t('Play'));

@@ -32,14 +32,14 @@ export async function openMic() {
   }
   micOpen++;
   setSession('auto');
-  keepAwake(); // ask now, while the tap still counts as a user gesture
+  stayAwake('mic', true); // ask now, while the tap still counts as a user gesture
   try {
     return await navigator.mediaDevices.getUserMedia({
       audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
     });
   } catch (err) {
     micOpen = Math.max(0, micOpen - 1);
-    if (!micOpen) { setSession('playback'); letSleep(); }
+    if (!micOpen) { setSession('playback'); stayAwake('mic', false); }
     throw err;
   }
 }
@@ -50,25 +50,58 @@ export function closeMic(stream) {
   stream.closedByUs = true;
   stream.getTracks().forEach((t) => t.stop());
   micOpen = Math.max(0, micOpen - 1);
-  if (!micOpen) { setSession('playback'); letSleep(); }
+  if (!micOpen) { setSession('playback'); stayAwake('mic', false); }
 }
 
 // Keep the screen on while the microphone is open (recording, the tuner, tempo
-// detection), so the phone doesn't dim or lock before you can press Stop.
-// Browsers drop the lock when the page is hidden; it is taken again on return.
+// detection) or something is playing, so the phone doesn't dim or lock before
+// you can press Stop. Two ways, both used on iPhone:
+// - the Screen Wake Lock API. Browsers drop the lock when the page is hidden,
+//   so it is asked for again on return.
+// - a tiny silent video playing on a loop, unseen. iOS doesn't sleep while
+//   video plays, and this works where the Wake Lock doesn't: in a home-screen
+//   app before iOS 18.4, the lock was granted but the screen slept anyway.
+const awakeFor = new Set(); // reasons: 'mic', 'play'
+/** Keep the screen on (or stop) for one reason; it sleeps once no reason is left. Call it during a tap when turning on. */
+export function stayAwake(reason, on) {
+  if (on) { awakeFor.add(reason); keepAwake(); return; }
+  awakeFor.delete(reason);
+  if (!awakeFor.size) letSleep();
+}
+
+const IOS = typeof navigator !== 'undefined' && (/iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1));
+// 16×16 black, 2 s, H.264 baseline, no sound (1.5 KB). A data URL, because iOS
+// wants range requests for video files and the dev server doesn't do them.
+const AWAKE_MP4 = 'data:video/mp4;base64,AAAAIGZ0eXBpc29tAAACAGlzb21pc28yYXZjMW1wNDEAAAMqbW9vdgAAAGxtdmhkAAAAAAAAAAAAAAAAAAAD6AAAB9AAAQAAAQAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAAAlV0cmFrAAAAXHRraGQAAAADAAAAAAAAAAAAAAABAAAAAAAAB9AAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAABAAAAAABAAAAAQAAAAAAAkZWR0cwAAABxlbHN0AAAAAAAAAAEAAAfQAAAAAAABAAAAAAHNbWRpYQAAACBtZGhkAAAAAAAAAAAAAAAAAABAAAAAgABVxAAAAAAALWhkbHIAAAAAAAAAAHZpZGUAAAAAAAAAAAAAAABWaWRlb0hhbmRsZXIAAAABeG1pbmYAAAAUdm1oZAAAAAEAAAAAAAAAAAAAACRkaW5mAAAAHGRyZWYAAAAAAAAAAQAAAAx1cmwgAAAAAQAAAThzdGJsAAAAuHN0c2QAAAAAAAAAAQAAAKhhdmMxAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAABAAEABIAAAASAAAAAAAAAABFExhdmM2My4xLjEwMiBsaWJ4MjY0AAAAAAAAAAAAAAAAGP//AAAALmF2Y0MBQsAe/+EAFmdCwB7ZHsBEAAADAAQAAAMACDxYuSABAAVoy4PLIAAAABBwYXNwAAAAAQAAAAEAAAAUYnRydAAAAAAAAAoIAAAAAAAAABhzdHRzAAAAAAAAAAEAAAACAABAAAAAABRzdHNzAAAAAAAAAAEAAAABAAAAHHN0c2MAAAAAAAAAAQAAAAEAAAACAAAAAQAAABxzdHN6AAAAAAAAAAAAAAACAAACeAAAAAoAAAAUc3RjbwAAAAAAAAABAAADWgAAAGF1ZHRhAAAAWW1ldGEAAAAAAAAAIWhkbHIAAAAAAAAAAG1kaXJhcHBsAAAAAAAAAAAAAAAALGlsc3QAAAAkqXRvbwAAABxkYXRhAAAAAQAAAABMYXZmNjMuMS4xMDIAAAAIZnJlZQAAAoptZGF0AAACYgYF//9e3EXpvebZSLeWLNgg2SPu73gyNjQgLSBjb3JlIDE2NSAtIEguMjY0L01QRUctNCBBVkMgY29kZWMgLSBDb3B5bGVmdCAyMDAzLTIwMjUgLSBodHRwOi8vd3d3LnZpZGVvbGFuLm9yZy94MjY0Lmh0bWwgLSBvcHRpb25zOiBjYWJhYz0wIHJlZj0zIGRlYmxvY2s9MTowOjAgYW5hbHlzZT0weDE6MHgxMTEgbWU9aGV4IHN1Ym1lPTcgcHN5PTEgcHN5X3JkPTEuMDA6MC4wMCBtaXhlZF9yZWY9MSBtZV9yYW5nZT0xNiBjaHJvbWFfbWU9MSB0cmVsbGlzPTEgOHg4ZGN0PTAgY3FtPTAgZGVhZHpvbmU9MjEsMTEgZmFzdF9wc2tpcD0xIGNocm9tYV9xcF9vZmZzZXQ9LTIgdGhyZWFkcz0xIGxvb2thaGVhZF90aHJlYWRzPTEgc2xpY2VkX3RocmVhZHM9MCBucj0wIGRlY2ltYXRlPTEgaW50ZXJsYWNlZD0wIGJsdXJheV9jb21wYXQ9MCBjb25zdHJhaW5lZF9pbnRyYT0wIGJmcmFtZXM9MCB3ZWlnaHRwPTAga2V5aW50PTI1MCBrZXlpbnRfbWluPTEgc2NlbmVjdXQ9NDAgaW50cmFfcmVmcmVzaD0wIHJjX2xvb2thaGVhZD00MCByYz1jcmYgbWJ0cmVlPTEgY3JmPTIzLjAgcWNvbXA9MC42MCBxcG1pbj0wIHFwbWF4PTY5IHFwc3RlcD00IGlwX3JhdGlvPTEuNDAgYXE9MToxLjAwAIAAAAAOZYiEBb///w9FAAFPf4AAAAAGQZo4CvqA';
+let awakeVideo = null;
+function videoAwake(on) {
+  if (!IOS) return;
+  if (!on) { if (awakeVideo) awakeVideo.pause(); return; }
+  if (!awakeVideo) {
+    const v = document.createElement('video');
+    v.muted = true; v.loop = true; v.playsInline = true;
+    v.setAttribute('playsinline', ''); v.setAttribute('muted', ''); v.setAttribute('aria-hidden', 'true');
+    v.src = AWAKE_MP4;
+    awakeVideo = v;
+  }
+  if (awakeVideo.paused) awakeVideo.play().catch(() => { /* not allowed now: the wake lock may still work */ });
+}
+
 let wakeLock = null, wakePending = false;
-async function keepAwake() {
-  if (!micOpen || wakeLock || wakePending || !navigator.wakeLock || document.visibilityState !== 'visible') return;
+function keepAwake() {
+  if (!awakeFor.size || document.visibilityState !== 'visible') return;
+  videoAwake(true);
+  if (wakeLock || wakePending || !navigator.wakeLock) return;
   wakePending = true;
-  try {
-    const lock = await navigator.wakeLock.request('screen');
+  navigator.wakeLock.request('screen').then((lock) => {
     lock.addEventListener('release', () => { if (wakeLock === lock) wakeLock = null; });
     wakeLock = lock;
-    if (!micOpen) letSleep(); // the mic closed while we waited
-  } catch { /* refused (battery saver, no permission): the screen may sleep */ }
-  wakePending = false;
+    if (!awakeFor.size) letSleep(); // no longer wanted by the time it came
+  }).catch(() => { /* refused (battery saver, no permission): the screen may sleep */ })
+    .finally(() => { wakePending = false; });
 }
 function letSleep() {
+  videoAwake(false);
   const lock = wakeLock;
   wakeLock = null;
   if (lock) lock.release().catch(() => {});

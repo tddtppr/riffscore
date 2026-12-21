@@ -272,16 +272,52 @@ $('metro-bpm').addEventListener('change', () => {
   if (v >= 40 && v <= 240) localStorage.setItem('riffscore.bpm', Math.round(v));
 });
 
-// Metronome flash: the dot lights on each beat. `metroRun` changes whenever a
-// recording starts or ends, so beats still queued from an old one are ignored.
-let metroRun = 0, beatOff = 0;
-function flashBeat(run, accent, bpm) {
-  if (run !== metroRun) return;
-  const dot = $('beat-dot');
-  dot.classList.toggle('accent', accent);
-  dot.classList.add('on');
-  clearTimeout(beatOff);
-  beatOff = setTimeout(() => dot.classList.remove('on'), Math.min(150, 24000 / bpm));
+// Metronome beat bar: one bar, "1 + 2 + 3 + 4 +", with a line sweeping across
+// in time with the clicks; the beat you're on lights up (beat 1 in red), and
+// the "+" lights for the off-beat. A label shows the count-in, then the bar.
+// `metroRun` changes whenever a recording starts or ends, so beats still
+// queued from an old one are ignored.
+let metroRun = 0;
+let beatBar = null; // {run, M, period, countBeats, n, at, raf} while it runs
+
+/** Set up the beat bar for a recording with `M` beats a bar (hidden if run is null). */
+function startBeatBar(run, M, bpm, countBeats) {
+  stopBeatBar();
+  const track = $('beat-track');
+  track.innerHTML = Array.from({ length: M }, (_, i) => `<span class="bt-beat">${i + 1}</span><span class="bt-and">+</span>`).join('') + '<i class="bt-line"></i>';
+  track.style.gridTemplateColumns = `repeat(${2 * M}, 1fr)`;
+  $('beat-bar-label').textContent = t('Count-in…');
+  $('beat-bar').hidden = false;
+  beatBar = { run, M, period: 60000 / bpm, countBeats, n: -1, at: 0, raf: 0 };
+}
+/** A metronome beat (n counts from 0, count-in included), as it sounds. */
+function beatBarBeat(run, n) {
+  const b = beatBar;
+  if (!b || b.run !== run) return;
+  b.n = n; b.at = performance.now();
+  const label = n < b.countBeats ? t('Count-in…') : t('Bar {bar}', { bar: Math.floor((n - b.countBeats) / b.M) + 1 });
+  if ($('beat-bar-label').textContent !== label) $('beat-bar-label').textContent = label;
+  if (!b.raf) b.raf = requestAnimationFrame(drawBeatBar);
+}
+function drawBeatBar() {
+  const b = beatBar;
+  if (!b) return;
+  // Where we are in the bar, in beats: the last beat heard plus the time since.
+  const into = Math.min(0.999, (performance.now() - b.at) / b.period);
+  const beat = b.n % b.M, pos = beat + into;
+  const track = $('beat-track');
+  track.querySelector('.bt-line').style.left = `${(100 * pos) / b.M}%`;
+  const cells = track.children; // beat, and, beat, and…, line
+  for (let i = 0; i < 2 * b.M; i++) {
+    const on = i === 2 * beat + (into >= 0.5 ? 1 : 0);
+    if (cells[i].classList.contains('on') !== on) cells[i].classList.toggle('on', on);
+  }
+  b.raf = requestAnimationFrame(drawBeatBar);
+}
+function stopBeatBar() {
+  if (beatBar) cancelAnimationFrame(beatBar.raf);
+  beatBar = null;
+  $('beat-bar').hidden = true;
 }
 
 // Detect: listen to a few bars played at the intended tempo, then set the
@@ -391,8 +427,7 @@ function resetRecorderUI() {
   btn.textContent = t('Record');
   $('tempo-detect').disabled = false;
   metroRun++;
-  $('beat-dot').hidden = true;
-  $('beat-dot').classList.remove('on');
+  stopBeatBar();
   $('rec-warn').hidden = true;
   onLevel(0);
 }
@@ -454,10 +489,10 @@ $('rec-btn').addEventListener('click', async () => {
     $('tempo-detect').disabled = true;
     if (metronome) { btn.classList.add('counting'); btn.textContent = '…'; }
     const run = ++metroRun;
-    $('beat-dot').hidden = !flash;
+    if (flash) startBeatBar(run, metronome.beatsPerBar, bpm, metronome.beatsPerBar);
     rec = await startRecording({
       metronome,
-      onBeat: flash ? (n, accent) => flashBeat(run, accent, bpm) : null,
+      onBeat: flash ? (n) => beatBarBeat(run, n) : null,
       onLevel,
       onCount: (n) => { showCount(n); btn.setAttribute('aria-label', t('Count-in {n}', { n })); },
       onStart: () => {

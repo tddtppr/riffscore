@@ -109,7 +109,10 @@
             </select>
           </span>
         </div>
-        <div class="beat-dot" id="beat-dot" aria-hidden="true" hidden></div>
+        <div class="beat-bar" id="beat-bar" aria-hidden="true" hidden>
+          <span class="beat-bar-label" id="beat-bar-label"></span>
+          <div class="beat-track" id="beat-track"></div>
+        </div>
         <button class="rec-btn" id="rec-btn" aria-label="Start recording">Record</button>
         <div class="rec-time" id="rec-time">0:00</div>
         <canvas id="meter" width="320" height="10" aria-hidden="true"></canvas>
@@ -475,7 +478,7 @@
           <li><b>Countdown:</b> after you tap Record, 3, 2, 1 gives you time to get ready; start playing when it says <b>Play!</b> Bar 1 starts on your first note.</li>
           <li><b>Metronome:</b> turn it on for a locked tempo, and set the BPM and beats per bar. It plays a one-bar count-in instead of the countdown. Use headphones so the clicks don't end up in the recording.</li>
           <li><b>Detect:</b> not sure of your tempo? Press <b>Detect</b> and play a few bars the way you'll play them: Riff Score sets the BPM and beats per bar. If it comes out at half or double your feel, change the number.</li>
-          <li><b>Flash:</b> the metronome can flash a dot on each beat (the first beat of the bar in red). Choose <b>Flash only</b> to keep time silently, without headphones.</li>
+          <li><b>Flash:</b> while the metronome counts in and you record, a small bar shows the beats, <b>1 + 2 + 3 + 4 +</b>, with a line moving across it; the beat you're on lights up (beat 1 in red) and the label shows the bar you're in. Choose <b>Flash only</b> to keep time silently, without headphones.</li>
           <li>The meter under the button shows your level; watch for the “too quiet / too loud” hints. Tap the button again to stop.</li>
           <li>Everything is saved to your <b>Library</b> automatically: there's no Save button.</li>
         </ul>
