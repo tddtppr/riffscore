@@ -92,9 +92,11 @@ LICENSE (AGPL-3.0-only), CLA.md, CONTRIBUTING.md, README.md
 | `pagelang.js` | Translates `privacy.html` and `stats.html` (the pages set) | `translateThisPage` |
 | `names.js` | Note names for display (letters, Do Re Mi, German H) | `NOTE_STYLES`, `setNoteStyle`, `noteLabel`, `chordLabel`, `chordsText`, `keyLabel` |
 | `backing.js` | Backing-track renderer | `FEELS`, `FEEL_LABELS`, `renderBacking`, `bassLine`, `compPart`, `padPart`, `finish` |
-| `sampler.js` | Lazy sample loading and playback | `VOICES`, `MELODY_VOICE`, `CHORD_VOICE`, `loadSamples`, `playSample` |
+| `sampler.js` | Lazy sample loading and playback, at the reference pitch | `VOICES`, `MELODY_VOICE`, `CHORD_VOICE`, `loadSamples`, `playSample`, `setPlaybackA4`, `hz` |
 | `sound.js` | Chord voicings (incl. rootless jazz voicings), reverb, pan | `fullVoicing`, `upperVoicing`, `jazzVoicing`, `reverb`, `pan`, `sendToReverb` |
-| `guitar.js` | Guitar chord shapes and diagrams | `guitarShape`, `diagramSvg`, `TUNING` |
+| `guitar.js` | Chord shapes (any fretted tuning) and diagrams | `guitarShape`, `findShape`, `chordShape`, `setDiagramTuning`, `diagramSvg`, `TUNING` |
+| `tunings.js` | Tunings of the stringed instruments | `TUNINGS`, `FRETTED`, `CHORDAL`, `tuningOf`, `pitchRange` |
+| `prefs.js` | Settings dialog preferences (localStorage) | `a4`, `tuning`, `theme`, `applyTheme`, `diagramFor`, `resetPrefs` |
 | `tab.js` | Melody to tablature | `TAB_TUNINGS`, `positions`, `tabulate`, `scoreTab` |
 | `musicxml.js`, `midi.js` | Exporters | `toMusicXML`, `toMidi`, `chordVoicing` |
 | `mp3.js` | MP3 export: decode and resample to 44.1 kHz, encode in a worker | `MP3_RATE`, `MP3_QUALITIES`, `mp3Size`, `audioChannels`, `encodeMp3` |
@@ -102,7 +104,7 @@ LICENSE (AGPL-3.0-only), CLA.md, CONTRIBUTING.md, README.md
 | `share.js` | Share-link encode and decode | `packScore`, `unpackScore`, `shareUrl`, `readShare`, `shareId` |
 | `storage.js` | IndexedDB library | `saveTake`, `getTake`, `deleteTake`, `listTakes`, `deleteLibrary` |
 | `backup.js` | Library export and import (.zip) | `exportLibrary`, `importLibrary`, `zip`, `unzip` |
-| `tuner.js` | Chromatic tuner | `Tuner`, `detectPitch`, `STRINGS` |
+| `tuner.js` | Chromatic tuner | `Tuner`, `detectPitch`, `openStrings` |
 | `feedback.js`, `diagnostics.js` | Feedback form, error capture | `collectDiagnostics`, `noteError` |
 | `stats.js` | Anonymous counters (client side) | `ping`, `fetchStats`, `optedOut`, `setOptOut` |
 
@@ -188,7 +190,8 @@ The kind of a take is decided by its `settings`:
 
 | Key | Meaning |
 |---|---|
-| `instrument` | `piano`, `guitar`, `bass`, `voice` or `other`. Sets the pitch range, clef, transposition and voices. |
+| `instrument` | `piano`, `guitar`, `bass`, `ukulele`, `mandolin`, `banjo`, `violin`, `voice` or `other`. Sets the pitch range, clef, transposition and voices. |
+| `a4` | Optional: the reference pitch (Hz) the recording was played at, when it wasn't 440. Analysis and playback of the take use it (§6.7). |
 | `tempo` | 0 = detect automatically; otherwise BPM. |
 | `rigid` | Recorded against the metronome: use a fixed beat grid. |
 | `beatsPerBar` | 0 = detect (3 or 4). |
@@ -248,6 +251,7 @@ These are UI preferences only, never user content:
 - `riffscore.mp3`: the last MP3 quality (kbps).
 - `riffscore.stats`: `'off'` means opted out of the counters.
 - `riffscore.lang` and `riffscore.notes`: the chosen language and note names (unset means automatic).
+- Settings dialog (`prefs.js`; unset means the default): `riffscore.a4` (reference pitch, Hz), `riffscore.tuning.<instrument>` (a tuning id from `TUNINGS`), `riffscore.theme` (`light` | `dark`), `riffscore.diagramFor` (an instrument).
 
 One sessionStorage key: `riffscore.reopen`, the id of the take to open again after a language change reloads the page.
 
@@ -402,10 +406,14 @@ Extended and slash chords (9ths, 13ths, m7♭5, `/bass`) are never detected; the
 | piano | 50–2000 | auto | 0 | 0 |
 | guitar | 75–1400 | treble | +12 | 25 |
 | bass | 38–450 | bass | +12 | 33 |
+| ukulele | 135–1400 | treble | 0 | 24 (nylon guitar) |
+| mandolin | 180–2700 | treble | 0 | 25 (steel guitar) |
+| banjo | 120–1400 | treble | +12 | 105 |
+| violin | 180–3200 | treble | 0 | 40 |
 | voice | 70–1500 | auto | 0 | 52 |
 | other | 50–2000 | auto | 0 | 0 |
 
-Guitar and bass are written an octave above where they sound, as is standard. Notes are stored at **sounding** pitch; the transposition is applied only when drawing and exporting.
+Guitar, bass and banjo are written an octave above where they sound, as is standard. General MIDI has no ukulele or mandolin, so exports name the nearest guitar. A low tuning widens the bottom of the range to its lowest string (`pitchRange`: Drop D, a five-string bass); standard tunings leave it as in the table, so detection doesn't change. Notes are stored at **sounding** pitch; the transposition is applied only when drawing and exporting.
 
 ---
 
@@ -464,14 +472,20 @@ Guitar and bass are written an octave above where they sound, as is standard. No
 
 ### 6.4 Tab (`tab.js`)
 
-- **Tunings:** guitar `[40,45,50,55,59,64]`, bass `[28,33,38,43]`.
-- `positions(midi)` lists the playable (string, fret) pairs up to `MAX_FRET = 19`. A note out of range is folded by octaves until it fits.
+- **Tunings:** `tunings.js` `TUNINGS`, one list per stringed instrument, chosen in Settings (the first is standard). Strings are in the order they sit on the instrument, so a ukulele's high G comes first (`[67,60,64,69]`); `short` marks a banjo's fifth string, which is only ever played open. The tab staff draws the last string on top.
+- `positions(midi, strings, maxFret, short)` lists the playable (string, fret) pairs up to `MAX_FRET = 19`. A note out of range is folded by octaves until it fits.
 - `tabulate` runs Viterbi over the positions:
   - a place cost prefers low frets;
   - a move cost penalises fret jumps and string changes.
-- Tab is drawn on recordings and shared scores when "Tabs" is on and there is a melody. It is never drawn for jams. The bass tuning is used when `instrument === 'bass'`.
+- Tab is drawn on recordings and shared scores when "Tabs" is on and there is a melody. It is never drawn for jams. It uses the riff's instrument in its chosen tuning when the instrument has frets (`FRETTED`), otherwise the guitar's.
 
-### 6.5 Guitar chord diagrams (`guitar.js`)
+### 6.5 Chord diagrams (`guitar.js`)
+
+Diagrams are drawn for the riff's instrument when it strums chords (`CHORDAL`: guitar, ukulele, mandolin, banjo), otherwise for guitar; Settings can pick one instrument for every riff. `drawScore` calls `setDiagramTuning` with that instrument's chosen tuning, and `chordShape` (used by the score, the playback bar and the chord picker) draws for it. `diagramSvg` spaces any number of strings over the same width.
+
+**Any tuning** (`findShape`): every tuning except standard guitar gets its shapes from a search, cached per tuning and chord. For each 4-fret window up the neck it tries every string muted, open or fretted on a chord tone, and keeps the cheapest shape that sounds the chord's essential notes (all but the fifth; on four strings also without the root, then the ninth, if they don't fit) with at most four fingers (a barre counts as one). The cost prefers low positions, small stretches and open strings near the nut, punishes muted strings (inside a shape, or any on a four-string instrument) and wants the root lowest (strongly on six strings, weakly on a re-entrant ukulele). It finds the shapes players know (ukulele C 0003, F 2010, G 0232; mandolin G 0023; banjo C x2012); `test/tunings.test.js` checks a few and that every shape sounds only chord tones.
+
+**Standard guitar:**
 
 - Open shapes are used where they exist.
 - Otherwise, movable barre shapes (E and A forms) are used.
@@ -498,6 +512,14 @@ The translations were made with the help of AI; the Language dialog says so and 
 
 ---
 
+### 6.7 Settings (`prefs.js`) and the dark theme
+
+The Settings dialog (⋯ menu) applies each choice as it's made: instrument and its tuning, reference pitch (A4, 415–466 Hz), theme, which instrument chord diagrams are for, playback sound, a link to the Language dialog, and Reset settings (which keeps the language, statistics choice and riffs). The record card's instrument picker and the playback bar's sound picker are the same settings.
+
+- **Tuning** drives the tuner's open strings (and a picker in the tuner panel), tabs, chord diagrams and the bottom of the listening range.
+- **Reference pitch:** a new recording stores it in `settings.a4` when it isn't 440, so its analysis (`extractFeatures` `range.a4`: pitch and chroma) and playback stay right if the setting changes later. The tuner measures from the current setting.
+- **Theme:** `system` (default), `light` or `dark`. The first script in each page sets `<html data-theme="dark">` before anything is drawn (for `dark`, or `system` on a dark device), and `applyTheme` keeps it in step. CSS has one set of dark rules under `:root[data-theme="dark"]`, mostly new values for the colour variables. The score sheet keeps its light colours and is shown with `filter: invert() hue-rotate(180deg)`, so the notation needs no second palette; printing is always light.
+
 ## 7. Playback
 
 ### 7.1 Transport (`transport.js`)
@@ -522,6 +544,8 @@ There is one bar for everything: play/pause, seek (in beats), a loop of bars (in
 ### 7.2 Score playback (`audio.js` `playScore`)
 
 - The `sound` option is `'samples'` (sampler) or `'synth'` (oscillators, a fallback when samples fail to load). Parts: melody, chords, bass.
+- Ukulele, mandolin and banjo chords are strummed as their own standard-tuning shapes (`sound.js` `fullVoicing`). Ukulele plays on nylon-guitar samples, mandolin on steel-guitar ones.
+- **Reference pitch:** samples and synth play relative to `setPlaybackA4(hz)` (a recording's own `settings.a4`, or the Settings choice for backing tracks and shared scores, which have no recording to match).
 - **Voices:** `MELODY_VOICE` and `CHORD_VOICE` map the instrument to a sampled voice (piano, guitar, bass, choir).
 - **Samples:** one every 3 semitones; the code pitch-shifts by at most one semitone. Samples are fetched lazily from `sounds/<voice>/<midi>.mp3` and cached forever by the service worker.
 - **Voicings** (`sound.js`):

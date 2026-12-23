@@ -1,17 +1,20 @@
 // Chromatic tuner: live pitch from the microphone, shown as a note name and a
-// needle in cents. Guitar and bass also get their open strings to aim for.
+// needle in cents. Stringed instruments also get their open strings to aim for,
+// in the tuning chosen in Settings, and everything is measured from the chosen
+// reference pitch (A4 = 440 Hz unless changed).
 // The microphone is only on while the tuner panel is open.
 
 import { audioContext, openMic, closeMic } from './audio.js';
 import { t } from './i18n.js';
 import { noteLabel } from './names.js';
+import { a4, tuning } from './prefs.js';
 
 const NAMES = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'];
 
-export const STRINGS = {
-  guitar: [40, 45, 50, 55, 59, 64], // E2 A2 D3 G3 B3 E4
-  bass: [28, 33, 38, 43], // E1 A1 D2 G2
-};
+/** The open strings to aim for on an instrument, in the order they sit (G C E A on a ukulele), or null. */
+export function openStrings(instrument) {
+  return tuning(instrument)?.strings || null;
+}
 
 export const noteName = (midi) => `${NAMES[((midi % 12) + 12) % 12]}${Math.floor(midi / 12) - 1}`;
 /** A note's name without its octave, in the chosen note names. */
@@ -114,12 +117,14 @@ export class Tuner {
       for (let k = 0; k < d; k++) s += this.buf[i * d + k];
       f[i] = s / d;
     }
-    const inst = this.getInstrument();
-    const range = inst === 'bass' ? [30, 500] : inst === 'guitar' ? [70, 1400] : [40, 2000];
+    const inst = this.getInstrument(), strings = openStrings(inst), ref = a4();
+    const range = strings
+      ? [Math.max(25, 0.8 * ref * 2 ** ((Math.min(...strings) - 69) / 12)), inst === 'bass' ? 500 : 2000]
+      : [40, 2000];
     const { freq, clarity } = detectPitch(f, this.sr, range[0], range[1]);
     const now = performance.now();
     if (freq > 0 && clarity > 0.85) {
-      const midiF = 69 + 12 * Math.log2(freq / 440);
+      const midiF = 69 + 12 * Math.log2(freq / ref);
       // Median of recent readings steadies the needle without lagging much.
       this.history.push(midiF);
       if (this.history.length > 5) this.history.shift();
@@ -135,10 +140,12 @@ export class Tuner {
   }
 
   renderStrings() {
-    const list = STRINGS[this.getInstrument()] || [];
+    const list = openStrings(this.getInstrument()) || [];
     const box = this.q('.tu-strings');
     box.hidden = !list.length;
     box.innerHTML = list.map((m) => `<span class="tu-str" data-midi="${m}">${shownName(m)}<sub>${Math.floor(m / 12) - 1}</sub></span>`).join('');
+    const ref = a4();
+    this.q('.tu-ref').textContent = ref === 440 ? '' : `A4 = ${ref} Hz`;
   }
 
   /** Show a pitch (fractional MIDI number), or the idle state when null. */
@@ -153,8 +160,8 @@ export class Tuner {
       el.querySelectorAll('.tu-str').forEach((s) => s.classList.remove('on'));
       return;
     }
-    const strings = STRINGS[this.getInstrument()];
-    // On guitar/bass, aim for the nearest open string; otherwise the nearest semitone.
+    const strings = openStrings(this.getInstrument());
+    // On a stringed instrument, aim for the nearest open string; otherwise the nearest semitone.
     const target = strings
       ? strings.reduce((a, b) => (Math.abs(b - midiF) < Math.abs(a - midiF) ? b : a))
       : Math.round(midiF);

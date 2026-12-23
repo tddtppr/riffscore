@@ -10,7 +10,7 @@
 import { playScore, audioContext, stayAwake } from './audio.js';
 import { t } from './i18n.js';
 import { chordLabel } from './names.js';
-import { guitarShape, diagramSvg } from './guitar.js';
+import { chordShape, diagramSvg, diagramTuningKey } from './guitar.js';
 
 const $ = (id) => document.getElementById(id);
 const fmt = (t) => {
@@ -458,11 +458,11 @@ export class Transport {
     if (rep) pos += ` · ${t('time {n} of {times}', { n: Math.min(rep.times, (this.passes.get(rep.end) || 0) + 1), times: rep.times })}`;
     $('tp-pos').textContent = pos;
     const chord = inScore ? this.score.chords.find((c) => b >= c.start && b < c.start + c.dur && c.root >= 0) : null;
-    const key = (chord ? `${chord.root}:${chord.quality}` : '') + this.showDiagrams();
+    const key = (chord ? `${chord.root}:${chord.quality}` : '') + this.showDiagrams() + diagramTuningKey();
     if (key === this.chordKey) return;
     this.chordKey = key;
     $('tp-chord').textContent = chord ? chordLabel(chord, this.score.key.fifths) : '–';
-    const shape = chord && this.showDiagrams() ? guitarShape(chord.root, chord.quality) : null;
+    const shape = chord && this.showDiagrams() ? chordShape(chord.root, chord.quality) : null;
     $('tp-diagram').innerHTML = shape
       ? `<svg viewBox="-1 -1 36 48" width="34" height="46" class="score-svg">${diagramSvg(shape, 0, 0)}</svg>` : '';
   }

@@ -3,7 +3,7 @@
 import { CHORD_QUALITIES } from './theory.js';
 import { t } from './i18n.js';
 import { chordLabel, pcLabel } from './names.js';
-import { guitarShape, diagramSvg } from './guitar.js';
+import { chordShape, diagramSvg } from './guitar.js';
 
 const $ = (id) => document.getElementById(id);
 const QUALITY_LABEL = {
@@ -78,7 +78,7 @@ export function pickChord({ chord, fifths, edited, bar, where = '', keyChords = 
     keyRow.querySelectorAll('button').forEach((b) => b.classList.toggle('active', !noChord && bass == null && Number(b.dataset.pc) === root && b.dataset.q === quality));
     const effBass = bass == null || bass === root ? '' : String(bass);
     bassRow.querySelectorAll('button').forEach((b) => b.classList.toggle('active', !noChord && b.dataset.pc === effBass));
-    const shape = noChord ? null : guitarShape(root, quality);
+    const shape = noChord ? null : chordShape(root, quality);
     $('cp-preview').innerHTML = shape
       ? `<svg viewBox="-1 -1 36 48" width="54" height="72" class="score-svg">${diagramSvg(shape, 0, 0)}</svg>` : '';
   }

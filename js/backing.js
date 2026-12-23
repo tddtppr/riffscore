@@ -4,7 +4,7 @@
 // Instrument samples come from sampler.js; drums are synthesized.
 
 import { audioContext, encodeWav } from './audio.js';
-import { loadSamples, playSample } from './sampler.js';
+import { loadSamples, playSample, hz } from './sampler.js';
 import { QUALITY_BY_ID, mod12, bassPc } from './theory.js';
 import { N_ } from './i18n.js';
 import { fullVoicing, upperVoicing, jazzVoicing, pan, sendToReverb } from './sound.js';
@@ -343,7 +343,7 @@ function organVoice(ac, dest, rand) {
   lfo.start(0);
   return {
     play(midi, t, dur, level) {
-      const f = 440 * 2 ** ((midi - 69) / 12);
+      const f = hz(midi);
       const o = ac.createOscillator(), g = ac.createGain();
       o.setPeriodicWave(wave); o.frequency.value = f / 2;
       o.detune.value = (rand() - 0.5) * 4; // tonewheels are never quite in tune
@@ -368,7 +368,7 @@ function organVoice(ac, dest, rand) {
 /** Fallback when instrument samples can't be loaded (offline before first use). */
 function synthNote(ac, out, midi, t, dur, level, type) {
   const o = ac.createOscillator(), g = ac.createGain();
-  o.type = type; o.frequency.value = 440 * 2 ** ((midi - 69) / 12);
+  o.type = type; o.frequency.value = hz(midi);
   g.gain.setValueAtTime(0.0001, t);
   g.gain.exponentialRampToValueAtTime(level, t + 0.01);
   g.gain.exponentialRampToValueAtTime(level * 0.4, t + Math.min(0.3, dur));

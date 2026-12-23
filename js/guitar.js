@@ -1,7 +1,10 @@
-// Guitar chord shapes and SVG chord diagrams.
-// Shapes are arrays of 6 frets, low E → high e; -1 = muted, 0 = open.
+// Chord shapes and SVG chord diagrams for fretted instruments.
+// Shapes are arrays of frets, one per string in the order the strings sit on the
+// instrument (low E → high e on a guitar); -1 = muted, 0 = open.
+// Standard-tuned guitar uses the hand-picked shapes below; every other tuning
+// (ukulele, mandolin, banjo, alternate guitar tunings) gets shapes from a search.
 
-import { mod12 } from './theory.js';
+import { mod12, QUALITY_BY_ID } from './theory.js';
 
 export const TUNING = [40, 45, 50, 55, 59, 64];
 
@@ -84,17 +87,110 @@ export function guitarShape(root, quality) {
   return cands[0];
 }
 
+// ---------- Any tuning ----------
+
+const STD_GUITAR = TUNING.join();
+let current = null; // the tuning diagrams are drawn for; null = standard guitar
+
+/** Choose the instrument tuning ({strings, short}) that chord diagrams are drawn for; null = standard guitar. */
+export function setDiagramTuning(tuning) {
+  current = tuning && tuning.strings.join() !== STD_GUITAR ? tuning : null;
+}
+
+/** Changes whenever the diagram tuning does (for caches of drawn diagrams). */
+export const diagramTuningKey = () => (current ? `${current.strings.join()}|${current.short ?? ''}` : '');
+
+/** A shape for a chord in a tuning (default: the one set with setDiagramTuning), or null. */
+export function chordShape(root, quality, tuning = current) {
+  if (!tuning || (tuning.strings.join() === STD_GUITAR && tuning.short == null)) return guitarShape(root, quality);
+  return findShape(root, quality, tuning);
+}
+
+const found = new Map();
+/** A playable shape for any tuning, by searching the neck: {frets, barre}, or null. */
+export function findShape(root, quality, tuning) {
+  if (root < 0) return null;
+  const key = `${tuning.strings.join()}|${tuning.short ?? ''}|${mod12(root)}|${quality}`;
+  if (!found.has(key)) found.set(key, searchShape(mod12(root), quality, tuning));
+  return found.get(key);
+}
+
+function searchShape(root, quality, { strings, short }) {
+  const iv = (QUALITY_BY_ID[quality] || QUALITY_BY_ID['']).intervals;
+  const pcs = new Set(iv.map((i) => mod12(root + i)));
+  const n = strings.length;
+  const usable = n - (short == null ? 0 : 1);
+  // The notes that must sound. Players leave out the fifth first, then the root
+  // (the bass has it), then the ninth under a higher tension.
+  let need = iv.length > 2 ? iv.filter((i) => i !== 7) : [...iv];
+  for (const drop of [0, 14]) if (need.length > usable) need = need.filter((i) => i !== drop);
+  if (need.length > usable) return null;
+  const needPcs = [...new Set(need.map((i) => mod12(root + i)))];
+  const ordered = strings.every((m, i) => !i || m > strings[i - 1]);
+  const bassWeight = !ordered ? 0.3 : n >= 6 ? 3 : 1.2;
+  const minSounding = n >= 6 ? 4 : usable;
+
+  let best = null;
+  const frets = new Array(n);
+  const consider = () => {
+    const sounding = [];
+    for (let i = 0; i < n; i++) if (frets[i] >= 0) sounding.push(i);
+    if (sounding.length - (short != null && frets[short] >= 0 ? 1 : 0) < minSounding) return;
+    const heard = new Set(sounding.map((i) => mod12(strings[i] + frets[i])));
+    if (!needPcs.every((p) => heard.has(p))) return;
+    const fretted = sounding.filter((i) => frets[i] > 0);
+    const lo = fretted.length ? Math.min(...fretted.map((i) => frets[i])) : 0;
+    const hi = fretted.length ? Math.max(...fretted.map((i) => frets[i])) : 0;
+    // Fingers: one finger can bar the lowest fret if nothing between is open or muted.
+    // A barre is drawn when the shape needs one (five fretted notes) or bars three strings.
+    const atLo = fretted.filter((i) => frets[i] === lo);
+    let canBarre = atLo.length >= 2;
+    for (let i = atLo[0]; canBarre && i <= atLo[atLo.length - 1]; i++) if (frets[i] < lo) canBarre = false;
+    if (fretted.length > 4 && !(canBarre && 1 + fretted.length - atLo.length <= 4)) return;
+    const barre = canBarre && (fretted.length > 4 || atLo.length >= 3) ? lo : 0;
+    let cost = 0.35 * lo + 0.35 * (hi - lo) + (fretted.length > 4 ? 0.6 : 0);
+    for (let i = 0; i < n; i++) {
+      if (i === short) continue;
+      if (frets[i] < 0) {
+        const inside = sounding.some((j) => j < i) && sounding.some((j) => j > i);
+        cost += inside ? 3 : n >= 6 ? 0.4 : 3;
+      } else if (frets[i] === 0) cost += lo > 4 ? 0.1 : -0.3; // open strings help only near the nut
+    }
+    cost -= 0.2 * sounding.length;
+    const low = sounding.reduce((a, i) => Math.min(a, strings[i] + frets[i]), Infinity);
+    if (mod12(low) !== root) cost += bassWeight;
+    if (!best || cost < best.cost) best = { cost, frets: [...frets], barre };
+  };
+  for (let base = 1; base <= 10; base++) {
+    const options = strings.map((open, i) => {
+      const o = [-1];
+      if (pcs.has(mod12(open))) o.push(0);
+      if (i !== short) for (let f = base; f <= base + 3; f++) if (pcs.has(mod12(open + f))) o.push(f);
+      return o;
+    });
+    const walk = (i) => {
+      if (i === n) { consider(); return; }
+      for (const f of options[i]) { frets[i] = f; walk(i + 1); }
+    };
+    walk(0);
+  }
+  return best && { frets: best.frets, barre: best.barre };
+}
+
+// ---------- Drawing ----------
+
 /** SVG markup (a <g>) for a chord diagram with its top-left corner at (x, y). Width 34, height 46. */
 export function diagramSvg(shape, x, y) {
   const { frets, barre } = shape;
-  const sx = 5.4, fy = 8; // string and fret spacing
+  const ns = frets.length;
+  const sx = 27 / (ns - 1), fy = 8; // string and fret spacing
   const played = frets.filter((f) => f > 0);
   const maxF = played.length ? Math.max(...played) : 0;
   const base = maxF <= 4 ? 1 : Math.min(...played);
   const gx = x + 6, gy = y + 9; // grid origin
-  const W = sx * 5, H = fy * 4;
+  const W = sx * (ns - 1), H = fy * 4;
   let s = `<g class="dg">`;
-  for (let i = 0; i < 6; i++) s += `<line class="dg-l" x1="${gx + i * sx}" y1="${gy}" x2="${gx + i * sx}" y2="${gy + H}"/>`;
+  for (let i = 0; i < ns; i++) s += `<line class="dg-l" x1="${gx + i * sx}" y1="${gy}" x2="${gx + i * sx}" y2="${gy + H}"/>`;
   for (let j = 0; j <= 4; j++) s += `<line class="dg-l" x1="${gx}" y1="${gy + j * fy}" x2="${gx + W}" y2="${gy + j * fy}"/>`;
   if (base === 1) s += `<rect class="dg-nut" x="${gx - 0.5}" y="${gy - 2}" width="${W + 1}" height="2.5"/>`;
   else s += `<text class="dg-fr" x="${gx - 2}" y="${gy + fy * 0.8}" text-anchor="end">${base}</text>`;

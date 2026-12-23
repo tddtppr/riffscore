@@ -2,7 +2,7 @@
 // decoding to mono samples, and synth playback of a transcription.
 
 import { fullVoicing, sendToReverb } from './sound.js';
-import { CHORD_VOICE, MELODY_VOICE, loadSamples, playSample } from './sampler.js';
+import { CHORD_VOICE, MELODY_VOICE, loadSamples, playSample, hz } from './sampler.js';
 import { resample } from './dsp.js';
 import { mod12, bassPc } from './theory.js';
 
@@ -499,7 +499,7 @@ export async function playScore(score, { melody = true, chords = true, bass = tr
   const synth = (midi, start, dur, type, level) => {
     const osc = ac.createOscillator(), g = ac.createGain();
     osc.type = type;
-    osc.frequency.value = 440 * 2 ** ((midi - 69) / 12);
+    osc.frequency.value = hz(midi);
     const a = Math.max(t0 + start, ac.currentTime + 0.1), e = a + Math.max(0.05, dur);
     g.gain.setValueAtTime(0.0001, a);
     g.gain.exponentialRampToValueAtTime(level, a + 0.01);
@@ -570,7 +570,7 @@ export async function playNote(midi, { instrument = 'piano', sound = 'samples', 
   }
   const osc = ac.createOscillator(), g = ac.createGain();
   osc.type = 'triangle';
-  osc.frequency.value = 440 * 2 ** ((midi - 69) / 12);
+  osc.frequency.value = hz(midi);
   const t = ac.currentTime + 0.01;
   g.gain.setValueAtTime(0.0001, t);
   g.gain.exponentialRampToValueAtTime(0.25, t + 0.01);

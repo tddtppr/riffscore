@@ -173,6 +173,10 @@ export const INSTRUMENTS = {
   piano: { label: N_('Piano / keys'), minF: 50, maxF: 2000, clef: 'auto', transpose: 0, program: 0 },
   guitar: { label: N_('Guitar'), minF: 75, maxF: 1400, clef: 'treble', transpose: 12, program: 25 },
   bass: { label: N_('Bass'), minF: 38, maxF: 450, clef: 'bass', transpose: 12, program: 33 },
+  ukulele: { label: N_('Ukulele'), minF: 135, maxF: 1400, clef: 'treble', transpose: 0, program: 24 },
+  mandolin: { label: N_('Mandolin'), minF: 180, maxF: 2700, clef: 'treble', transpose: 0, program: 25 },
+  banjo: { label: N_('Banjo'), minF: 120, maxF: 1400, clef: 'treble', transpose: 12, program: 105 },
+  violin: { label: N_('Violin'), minF: 180, maxF: 3200, clef: 'treble', transpose: 0, program: 40 },
   voice: { label: N_('Voice / whistle'), minF: 70, maxF: 1500, clef: 'auto', transpose: 0, program: 52 },
   other: { label: N_('Other'), minF: 50, maxF: 2000, clef: 'auto', transpose: 0, program: 0 },
 };

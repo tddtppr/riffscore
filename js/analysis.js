@@ -12,9 +12,11 @@ const N_PITCH = 2048; // ~93 ms, enough for ~40 Hz fundamentals
 /**
  * @param {Float32Array} input mono samples
  * @param {number} sr sample rate of input
- * @param {{minF:number,maxF:number}} range pitch range to search
+ * @param {{minF:number,maxF:number,a4?:number}} range pitch range to search, and the
+ *   reference pitch the instrument is tuned to (A4 in Hz, 440 when left out)
  */
 export function extractFeatures(input, sr, range = { minF: 50, maxF: 2000 }) {
+  const a4 = range.a4 || 440;
   const x = resample(input, sr, SR);
   let peak = 0;
   for (let i = 0; i < x.length; i++) peak = Math.max(peak, Math.abs(x[i]));
@@ -86,7 +88,7 @@ export function extractFeatures(input, sr, range = { minF: 50, maxF: 2000 }) {
       const delta = den !== 0 ? (0.5 * (a - cc)) / den : 0;
       const freq = ((k + delta) * SR) / N_CHROMA;
       if (freq < 50 || freq > 2000) continue;
-      const midi = 69 + 12 * Math.log2(freq / 440);
+      const midi = 69 + 12 * Math.log2(freq / a4);
       const pc = ((Math.round(midi) % 12) + 12) % 12;
       const w = Math.sqrt(b);
       chroma[f * 12 + pc] += w;
@@ -96,7 +98,7 @@ export function extractFeatures(input, sr, range = { minF: 50, maxF: 2000 }) {
     // Pitch
     const p = mpm(pitchBuf, tauMin, tauMax);
     if (p.tau > 0) {
-      pitch[f] = 69 + 12 * Math.log2(SR / p.tau / 440);
+      pitch[f] = 69 + 12 * Math.log2(SR / p.tau / a4);
       clarity[f] = p.clarity;
     }
   }

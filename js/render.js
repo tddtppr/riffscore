@@ -6,7 +6,7 @@ import { DIV, layoutMeasures } from './score.js';
 import { LETTERS, keyAlter, spell } from './theory.js';
 import { t } from './i18n.js';
 import { chordLabel } from './names.js';
-import { DIAGRAM_H, DIAGRAM_W, diagramSvg, guitarShape } from './guitar.js';
+import { DIAGRAM_H, DIAGRAM_W, diagramSvg, chordShape } from './guitar.js';
 import { scoreTab } from './tab.js';
 
 const TS = 9; // tab line spacing in px
@@ -49,7 +49,7 @@ export function renderScore(score, { width = 800, measuresPerLine, diagrams = fa
   const repeats = score.repeats || [];
   const repStart = new Set(repeats.map((r) => r.start));
   const repEnd = new Map(repeats.map((r) => [r.end, r.times]));
-  const frets = tab && score.notes.length ? scoreTab(score, tab.strings) : null;
+  const frets = tab && score.notes.length ? scoreTab(score, tab.strings, tab.short) : null;
   const nStr = frets ? tab.strings.length : 0;
   const tabH = (nStr - 1) * TS;
 
@@ -266,13 +266,13 @@ export function renderScore(score, { width = 800, measuresPerLine, diagrams = fa
       const beat0 = m.index * M;
       svg.push(`<rect class="mbox" data-m="${m.index}" data-x="${mx + padL}" data-w="${mw - padL - padR}" data-top="${st}" data-bottom="${lastBottom}" data-line="${li}" x="${mx}" y="${st - 24}" width="${mw}" height="${4 * SP + 40}"/>`);
 
-      // Chord symbols (with optional guitar diagrams)
+      // Chord symbols (with optional chord diagrams)
       for (const c of m.chords) {
         const name = chordLabel(c, fifths);
         const cx = xAt(c.pos) - 4, cy = st + chordRel[j];
         let g = `<g class="ch" data-s="${c.start}" data-e="${c.start + c.dur}">`;
         if (diagrams && c.root >= 0 && cx - 6 >= diagramRight + 4) {
-          const shape = guitarShape(c.root, c.quality);
+          const shape = chordShape(c.root, c.quality);
           if (shape) {
             g += `<g transform="translate(${cx - 6} ${cy - 16 - DH}) scale(${dk})">${diagramSvg(shape, 0, 0)}</g>`;
             diagramRight = cx - 6 + DW;

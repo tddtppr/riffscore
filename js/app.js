@@ -7,7 +7,6 @@ import { resample, median } from './dsp.js';
 import { extractFeatures } from './analysis.js';
 import { renderScore } from './render.js';
 import { beatToTime, timeToBeat } from './score.js';
-import { TAB_TUNINGS } from './tab.js';
 import { toMusicXML } from './musicxml.js';
 import { toMidi } from './midi.js';
 import { MP3_QUALITIES, MP3_RATE, mp3Size, audioChannels, encodeMp3 } from './mp3.js';
@@ -20,6 +19,10 @@ import { Transport } from './transport.js';
 import { pickChord } from './chordpicker.js';
 import { NoteEditor, LENGTHS, noteIcon } from './editor.js';
 import { Tuner } from './tuner.js';
+import { TUNINGS, FRETTED, CHORDAL, pitchRange, stringLetter } from './tunings.js';
+import { a4, setA4, tuning, setTuning, theme, setTheme, applyTheme, diagramFor, setDiagramFor, DIAGRAM_FOR, resetPrefs, A4_MIN, A4_MAX } from './prefs.js';
+import { setDiagramTuning } from './guitar.js';
+import { setPlaybackA4 } from './sampler.js';
 import { ping, fetchStats, weekLine } from './stats.js';
 import { noteError } from './diagnostics.js';
 import {
@@ -88,7 +91,10 @@ const follower = new ScoreFollower($('score'), {
 });
 const transport = new Transport({
   follower,
-  getMix: () => ({ melody: $('play-melody').checked, chords: $('play-chords').checked, bass: $('play-bass').checked, sound: $('play-sound').value }),
+  getMix: () => {
+    setPlaybackA4(takeA4());
+    return { melody: $('play-melody').checked, chords: $('play-chords').checked, bass: $('play-bass').checked, sound: $('play-sound').value };
+  },
   showDiagrams: () => $('diagrams-on').checked,
   toast,
   onMakeRepeat: (a, z) => addRepeat(a, z),
@@ -122,6 +128,27 @@ const closeTuner = () => { $('tuner').open = false; tuner.stop(); };
 $('tuner').querySelector('summary').addEventListener('click', () => { if (!$('tuner').open) audioContext(); });
 $('tuner').addEventListener('toggle', () => ($('tuner').open ? tuner.start() : tuner.stop()));
 document.addEventListener('visibilitychange', () => { if (document.hidden) closeTuner(); });
+
+/** A tuning's name with its strings in the order they sit: "Drop D · D A D G B E". */
+const tuningLabel = (tun) => `${t(tun.label)} · ${tun.strings.map((m) => noteLabel(stringLetter(m))).join(' ')}`;
+/** Fill a select with an instrument's tunings; returns false if it has none. */
+function fillTunings(sel, instrument) {
+  const list = TUNINGS[instrument] || [];
+  sel.replaceChildren(...list.map((tun) => new Option(tuningLabel(tun), tun.id)));
+  if (list.length) sel.value = tuning(instrument).id;
+  return list.length > 0;
+}
+/** The tuning picker in the tuner panel, for the instrument chosen on the Record page. */
+function renderTunerTuning() {
+  $('tu-tuning-row').hidden = !fillTunings($('tu-tuning'), $('instrument').value);
+  tuner.renderStrings();
+}
+$('tu-tuning').addEventListener('change', () => {
+  setTuning($('instrument').value, $('tu-tuning').value);
+  renderTunerTuning();
+  drawScore();
+});
+renderTunerTuning();
 
 // ---------- Views ----------
 
@@ -220,6 +247,69 @@ $('lang-dlg').addEventListener('close', async () => {
   location.reload();
 });
 const REOPEN_KEY = 'riffscore.reopen';
+
+// ---------- Settings ----------
+// Choices apply as they're made and are kept on this device (prefs.js).
+
+for (const [id, inst] of Object.entries(INSTRUMENTS)) $('set-inst').add(new Option(t(inst.label), id));
+for (const id of DIAGRAM_FOR.slice(1)) $('set-diagrams').add(new Option(t(INSTRUMENTS[id].label), id));
+function fillSettings() {
+  $('set-inst').value = $('instrument').value;
+  $('set-tuning-field').hidden = !fillTunings($('set-tuning'), $('set-inst').value);
+  $('set-a4').value = a4();
+  $('set-theme').value = theme();
+  $('set-diagrams').value = diagramFor();
+  $('set-sound').value = $('play-sound').value;
+}
+$('settings-btn').addEventListener('click', () => {
+  fillSettings();
+  $('settings-dlg').showModal();
+});
+$('set-inst').addEventListener('change', () => {
+  $('instrument').value = $('set-inst').value;
+  $('instrument').dispatchEvent(new Event('change'));
+  fillSettings();
+});
+$('set-tuning').addEventListener('change', () => {
+  setTuning($('set-inst').value, $('set-tuning').value);
+  renderTunerTuning();
+  drawScore();
+});
+$('set-a4').addEventListener('change', () => {
+  const v = Number($('set-a4').value);
+  if (!(v >= A4_MIN && v <= A4_MAX)) {
+    toast(t('Choose a reference pitch between {min} and {max} Hz.', { min: A4_MIN, max: A4_MAX }), 3500);
+    $('set-a4').value = a4();
+    return;
+  }
+  setA4(v);
+  $('set-a4').value = a4();
+  tuner.renderStrings();
+});
+$('set-theme').addEventListener('change', () => setTheme($('set-theme').value));
+$('set-diagrams').addEventListener('change', () => {
+  setDiagramFor($('set-diagrams').value);
+  drawScore();
+});
+$('set-sound').addEventListener('change', () => {
+  $('play-sound').value = $('set-sound').value;
+  $('play-sound').dispatchEvent(new Event('change'));
+});
+$('set-lang').addEventListener('click', () => {
+  $('settings-dlg').close();
+  $('lang-btn').click();
+});
+$('set-reset').addEventListener('click', () => {
+  if (!confirm(t('Put the settings back to how they started? Your riffs are kept.'))) return;
+  resetPrefs();
+  $('instrument').value = 'piano';
+  $('instrument').dispatchEvent(new Event('change'));
+  $('play-sound').value = 'samples';
+  $('play-sound').dispatchEvent(new Event('change'));
+  fillSettings();
+  drawScore();
+});
+applyTheme();
 
 $('about-link').addEventListener('click', () => {
   $('about').open = true;
@@ -365,8 +455,7 @@ async function finishDetect() {
     let peak = 0;
     for (let i = 0; i < audio.samples.length; i++) peak = Math.max(peak, Math.abs(audio.samples[i]));
     if (peak < 0.02) { toast(t('Didn’t hear anything. Press Detect, then play a few bars.'), 4000); return; }
-    const inst = INSTRUMENTS[$('instrument').value] || INSTRUMENTS.piano;
-    const F = await runExtraction(audio.samples, audio.sampleRate, { minF: inst.minF, maxF: inst.maxF });
+    const F = await runExtraction(audio.samples, audio.sampleRate, rangeFor($('instrument').value, a4()));
     const sc = transcribe(F, { ...DEFAULT_OPTIONS, instrument: $('instrument').value });
     const bpm = Math.round(sc.tempo);
     if (!Number.isFinite(bpm) || bpm < 40 || bpm > 240) throw new Error(`tempo ${sc.tempo}`);
@@ -387,7 +476,7 @@ async function finishDetect() {
 }
 $('instrument').addEventListener('change', () => {
   localStorage.setItem('riffscore.instrument', $('instrument').value);
-  tuner.renderStrings();
+  renderTunerTuning();
 });
 
 const levels = [];
@@ -862,6 +951,7 @@ async function makeJam(spec, { keep = false, extend = false, title: newTitle = '
   busy(true, t('Making the backing track…'));
   let blob;
   try {
+    setPlaybackA4(a4()); // a backing track is tuned to the reference chosen now
     blob = await renderBacking(jamScore(spec), spec);
   } catch (err) {
     busy(false);
@@ -1014,9 +1104,9 @@ function setMelodyBlob(blob) {
 /** Analysis features of the melody recording (cached for re-aligning). */
 async function melodyFeatures(audio = null) {
   if (state.melodyF) return state.melodyF;
-  const blob = state.melodyBlob, od = state.settings.overdub, inst = INSTRUMENTS[od.instrument] || INSTRUMENTS.voice;
+  const blob = state.melodyBlob, od = state.settings.overdub;
   const a = audio || await decodeToMono(blob);
-  const F = await runExtraction(a.samples, a.sampleRate, { minF: inst.minF, maxF: inst.maxF });
+  const F = await runExtraction(a.samples, a.sampleRate, rangeFor(INSTRUMENTS[od.instrument] ? od.instrument : 'voice', takeA4()));
   if (state.melodyBlob === blob) state.melodyF = F; // not if another take was opened meanwhile
   return F;
 }
@@ -1354,6 +1444,7 @@ async function loadBlob(blob, { metronome = null, title = '', settings = null, i
       skip, // seconds of countdown at the start of the recording
       chordEdits: {},
       instrument: $('instrument').value,
+      ...(a4() !== 440 ? { a4: a4() } : {}), // the reference pitch it was played at
       tempo: metronome ? metronome.bpm : 0,
       rigid: !!metronome,
       beatsPerBar: metronome ? metronome.beatsPerBar : 0,
@@ -1370,6 +1461,19 @@ async function loadBlob(blob, { metronome = null, title = '', settings = null, i
     return;
   }
   await analyze({ save: !id });
+}
+
+/** The pitch range to listen in for an instrument, in its chosen tuning, at a reference pitch. */
+function rangeFor(instrument, ref) {
+  return pitchRange(INSTRUMENTS[instrument] || INSTRUMENTS.piano, tuning(instrument), ref);
+}
+/**
+ * The reference pitch (A4, Hz) of the open riff: a recording keeps the one it was
+ * played at (440 before there was a choice); a backing track or shared score has
+ * no recording to match, so it plays at the one chosen now.
+ */
+function takeA4() {
+  return state.settings.jam || state.settings.shared ? a4() : state.settings.a4 || 440;
 }
 
 let worker = null;
@@ -1396,10 +1500,9 @@ function extractNow(samples, sampleRate, range) {
 
 async function analyze({ save = true } = {}) {
   if (barOne) { barOne = null; setBarOneMode(false); }
-  const inst = INSTRUMENTS[state.settings.instrument] || INSTRUMENTS.piano;
   busy(true, t('Listening for notes and chords…'));
   try {
-    state.features = await runExtraction(state.audio.samples, state.audio.sampleRate, { minF: inst.minF, maxF: inst.maxF });
+    state.features = await runExtraction(state.audio.samples, state.audio.sampleRate, rangeFor(state.settings.instrument, takeA4()));
   } catch (err) {
     busy(false);
     toast(t('Analysis failed: {error}', { error: err.message || err }), 4000);
@@ -1457,16 +1560,25 @@ function syncControls() {
   $('detected').textContent = [tn(sc.notes.length, '{n} note', '{n} notes') + (sc.melodyEdited ? ` ${t('(edited)')}` : ''), tn(chords, '{n} chord symbol', '{n} chord symbols'), s.tempo ? '' : t('tempo detected automatically')].filter(Boolean).join(' · ');
 }
 
-/** The tab tuning to draw under the melody, or null. */
+/** The tab tuning to draw under the melody, or null: the riff's instrument's if it has frets, else guitar. */
 function tabTuning(sc) {
   if (!$('tabs-on').checked || !sc.notes.length) return null;
-  return TAB_TUNINGS[sc.instrument === 'bass' ? 'bass' : 'guitar'];
+  return tuning(FRETTED.includes(sc.instrument) ? sc.instrument : 'guitar');
+}
+
+/** The tuning chord diagrams are drawn for: chosen in Settings, or the riff's instrument if it strums chords. */
+function diagramTuning(sc) {
+  const pick = diagramFor();
+  return tuning(pick !== 'auto' ? pick : CHORDAL.includes(sc?.instrument) ? sc.instrument : 'guitar');
 }
 
 let printing = false;
 function drawScore() {
   const sc = state.score;
-  if (!sc || state.view !== 'score') return;
+  if (!sc) return;
+  setDiagramTuning(diagramTuning(sc)); // also for the playback bar and the chord picker
+  setPlaybackA4(takeA4()); // and for the notes heard while editing
+  if (state.view !== 'score') return;
   $('sheet-meta').textContent = sc.jam
     ? `♩ = ${sc.tempo} · ${sc.beatsPerBar}/4 · ${keyLabel(sc.key)} · ${FEEL_LABELS[sc.jam.feel] ? t(FEEL_LABELS[sc.jam.feel]) : t('backing track')}${state.settings.jam && canSpice(state.settings.jam) && state.settings.jam.spice ? ` · ${t(SPICE_LABELS[state.settings.jam.spice])}` : ''} · ${tn(sc.measures, '{n} bar', '{n} bars')}`
     : `♩ = ${sc.tempo} · ${sc.beatsPerBar}/4 · ${keyLabel(sc.key)} · ${t(INSTRUMENTS[sc.instrument].label)}${(sc.parts || []).map((p) => ` + ${t(p.label)}`).join('')} · ${tn(sc.measures, '{n} bar', '{n} bars')}`;
@@ -2294,6 +2406,7 @@ async function openShareLink() {
     const spec = cleanSpec(data.spec || {});
     busy(true, t('Making the backing track…'));
     let blob;
+    setPlaybackA4(a4());
     try { blob = await renderBacking(jamScore(spec), spec); } catch (err) {
       busy(false); toast(t('Could not make the backing track: {error}', { error: err.message || err }), 4000); return;
     }

@@ -2,16 +2,25 @@
 // a small room reverb and stereo placement.
 
 import { QUALITY_BY_ID, mod12, hasBass } from './theory.js';
-import { guitarShape, TUNING } from './guitar.js';
+import { guitarShape, findShape, TUNING } from './guitar.js';
+import { TUNINGS } from './tunings.js';
+
+// Instruments whose chords are played as their own shapes (standard tuning).
+const STRUMMED = { ukulele: TUNINGS.ukulele[0], mandolin: TUNINGS.mandolin[0], banjo: TUNINGS.banjo[0] };
 
 /**
  * Notes for a chord as a player would voice it.
- * guitar: a real six-string shape. piano: left hand root + 5th or 7th around
+ * guitar: a real six-string shape; ukulele, mandolin and banjo: their own shapes
+ * (the bass under them plays the root). piano: left hand root + 5th or 7th around
  * G2–F#3, right hand the chord in close position above middle C, top doubled.
  * @returns {number[]} MIDI notes, low to high
  */
 export function fullVoicing(chord, voice = 'piano') {
   const iv = (QUALITY_BY_ID[chord.quality] || QUALITY_BY_ID['']).intervals;
+  if (STRUMMED[voice]) {
+    const tun = STRUMMED[voice], shape = findShape(chord.root, chord.quality, tun);
+    if (shape) return shape.frets.map((f, i) => (f < 0 ? -1 : tun.strings[i] + f)).filter((m) => m >= 0).sort((a, b) => a - b);
+  }
   if (voice === 'guitar') {
     const shape = guitarShape(chord.root, chord.quality);
     if (shape) {

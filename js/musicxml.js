@@ -53,7 +53,7 @@ const scorePart = (id, name, program, channel) => `<score-part id="${id}"><part-
  */
 export function toMusicXML(score, title = 'Untitled riff', { tab = null } = {}) {
   const measures = layoutMeasures(score);
-  const frets = tab && score.notes.length ? scoreTab(score, tab.strings) : null;
+  const frets = tab && score.notes.length ? scoreTab(score, tab.strings, tab.short) : null;
   const mu = score.beatsPerBar * DIV;
   const pitchXml = (midi) => {
     const p = spell(midi + (score.transpose || 0), fifths);
